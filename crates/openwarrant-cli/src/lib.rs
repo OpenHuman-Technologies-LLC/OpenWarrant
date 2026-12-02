@@ -6132,7 +6132,7 @@ fn run_plan_member(ctx: &Ctx, command: PlanCommand) -> Result<u8, Box<dyn std::e
             let repository = ctx.open_repo()?;
             // One-shot and read-only: the tree does not move under it (t-eca6).
             gate_cmd::source::remember_tree_reads();
-            let (report, mut f) = frontier::run(&repository, alias.as_deref())?;
+            let (mut report, mut f) = frontier::run(&repository, alias.as_deref())?;
             if alias.is_none() {
                 f.documents = work::Work::read(&repository)
                     .documents()
@@ -6143,6 +6143,20 @@ fn run_plan_member(ctx: &Ctx, command: PlanCommand) -> Result<u8, Box<dyn std::e
                 if let Ok(store) = ticket::Store::open(&repository, None) {
                     let (tickets, _) = store.load_all()?;
                     (f.lanes, f.joins) = ticket::lanes::rows(&tickets);
+                    // The tickets `war status` counts as ready: a frontier
+                    // that listed stages only would read as "nothing ready".
+                    match ticket::ready_rows(&store, &tickets) {
+                        Ok(rows) => {
+                            let lines = ticket::ready_lines(&rows);
+                            f.ready_total = rows.iter().map(|r| r.ticket.as_str()).collect::<std::collections::BTreeSet<_>>().len();
+                            f.ready_tickets = lines.lines().take(frontier::READY_LISTED).map(str::to_owned).collect();
+                        }
+                        Err(e) => report.push(diagnostic::Diagnostic::unknown(
+                            "frontier.tickets-unread",
+                            "docs/work",
+                            format!("ready tickets not read: {e}"),
+                        )),
+                    }
                 }
             }
             match mode {

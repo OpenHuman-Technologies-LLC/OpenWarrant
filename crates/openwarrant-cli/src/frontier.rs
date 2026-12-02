@@ -83,7 +83,20 @@ pub struct Frontier {
     /// Items that wait on two or more lanes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joins: Vec<crate::ticket::lanes::Join>,
+    /// Tickets ready to start (the set `war status` counts): a line each,
+    /// the first few. `ready_total` counts them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ready_tickets: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ready_total: usize,
 }
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// How many ready tickets the frontier lists; the rest are one command away.
+pub const READY_LISTED: usize = 8;
 
 pub const SCHEMA: &str = "oh.war/frontier/v1";
 
@@ -339,6 +352,8 @@ fn frontier_of<'a>(
         documents: Vec::new(),
         lanes: Vec::new(),
         joins: Vec::new(),
+        ready_tickets: Vec::new(),
+        ready_total: 0,
     };
     report.note(format!(
         "{} open, {} claimed, {} done, {} blocked across {} stage(s)",
@@ -433,6 +448,15 @@ pub fn render(f: &Frontier) -> String {
     for line in crate::ticket::lanes::lines(&f.lanes, &f.joins) {
         out.push_str(&line);
         out.push('\n');
+    }
+    if f.ready_total > 0 {
+        out.push_str(&format!("ready tickets: {}\n", f.ready_total));
+        for line in &f.ready_tickets {
+            out.push_str(&format!("  {line}\n"));
+        }
+        if f.ready_total > f.ready_tickets.len() {
+            out.push_str("  more: `war ready`\n");
+        }
     }
     out
 }

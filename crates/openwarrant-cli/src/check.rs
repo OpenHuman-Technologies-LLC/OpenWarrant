@@ -158,11 +158,26 @@ pub fn run_in(
     let mut total_warrants = 0usize;
 
     if dirs.is_empty() {
-        report.push(Diagnostic::warn(
-            "corpus.empty",
-            repo.config.paths.warrants.clone(),
-            "no Warrants found; the Warrant checks have nothing to check (ordinary work needs none)",
-        ));
+        // A repository that tracks its work as tickets has a corpus: the
+        // warning is for one that holds nothing at all.
+        let tracks_tickets = only.is_none()
+            && crate::ticket::Store::open(repo, None)
+                .ok()
+                .and_then(|s| s.load_all().ok())
+                .is_some_and(|(t, _)| !t.is_empty());
+        if !tracks_tickets {
+            let dir = repo.config.paths.warrants.clone();
+            let named = if repo.root.join(&dir).is_dir() {
+                dir
+            } else {
+                crate::init::CONFIG_FILE.to_owned()
+            };
+            report.push(Diagnostic::warn(
+                "corpus.empty",
+                named,
+                "no Warrants or tickets found; the Warrant checks have nothing to check (ordinary work needs none)",
+            ));
+        }
         // Tickets, records, Format 1.0 documents and declared documents are
         // not Warrants: a repository that holds only those is checked for
         // them all the same, and its agent index for drift.
@@ -664,6 +679,38 @@ fn document_checks(shared_corpus: &crate::corpus::Corpus, report: &mut Report) {
     crate::format_doc::check(shared_corpus, report);
     crate::render_cmd::check(shared_corpus, report);
     crate::types::check(shared_corpus, report);
+    ticket_checks(shared_corpus, report);
+}
+
+/// Ticket records the loader refused or set aside (a duplicate alias, an
+/// unreadable document), said by `war check` too: a ticket-only repository
+/// has no other checks. What another check already said is not said twice.
+fn ticket_checks(shared_corpus: &crate::corpus::Corpus, report: &mut Report) {
+    let repo = shared_corpus.repo();
+    let Ok(store) = crate::ticket::Store::open(repo, None) else {
+        return;
+    };
+    let faults = match store.load_all() {
+        Ok((_, faults)) => faults,
+        Err(e) => {
+            report.push(Diagnostic::unknown(
+                "ticket.unread",
+                repo.config.paths.warrants.clone(),
+                format!("tickets could not be read: {e}"),
+            ));
+            return;
+        }
+    };
+    for d in faults {
+        if report
+            .diagnostics
+            .iter()
+            .any(|x| x.rule == d.rule && x.file == d.file && x.message == d.message)
+        {
+            continue;
+        }
+        report.push(d);
+    }
 }
 
 /// `storage.stray-temp` (warning) for each file `atomic::stray` finds under

@@ -90,7 +90,7 @@ pub fn is_id(name: &str) -> bool {
 }
 
 /// The value of `key` in a document's frontmatter, read without parsing it.
-fn frontmatter_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn frontmatter_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next()?.trim_end() != "---" {
         return None;
