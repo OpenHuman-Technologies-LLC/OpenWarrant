@@ -5561,6 +5561,8 @@ fn finish(
     if_rev: Option<&str>,
     mut how: How,
 ) -> Result<Outcome, RepoError> {
+    // Checks that ran before this call (`war evidence go`), not here.
+    let given = matches!(how, How::Ran(_));
     shared::bring_here(store, query)?;
     let (tickets, _) = store.load_all()?;
     let target = match resolve(&tickets, query) {
@@ -5679,13 +5681,26 @@ fn finish(
     // OW-WAR-0148 M13: the level this tick reaches, and the least it must.
     let checks = ladder::checks_of(t);
     // `[tickets] done_test`: where no check of the ticket's own applies, the
-    // repository's test decides the tick. Not run for a tick `observed`
-    // could not earn anyway.
+    // repository's test decides the tick that closes the ticket (OW-ADR-0038):
+    // its last open item, or the document itself. Another item ticks at
+    // claimed, unless its least tick is observed. Not run for a tick
+    // `observed` could not earn anyway.
+    let closes = item_id.as_deref().is_none_or(|id| {
+        t.checklist
+            .items
+            .iter()
+            .all(|i| i.done || i.id.as_deref() == Some(id))
+    });
+    let least = ladder::minimum(store, t, &checks, item_id.as_deref()).0;
+    let by_default = matches!(how, How::Claimed)
+        && least == Level::Observed
+        && !ladder::has_own_check(t, item_id.as_deref());
+    // The close runs it beside the item's own checks, unless the ticket as a
+    // whole has one, or `war evidence go` ran them already.
+    let at_close = closes && !given && least <= Level::Observed && !ladder::has_own_check(t, None);
     let mut default = None;
-    if matches!(how, How::Claimed)
-        && let Some(cmd) = store.done_test.as_deref()
-        && !ladder::has_own_check(t, item_id.as_deref())
-        && ladder::minimum(store, t, &checks, item_id.as_deref()).0 <= Level::Observed
+    if let Some(cmd) = store.done_test.as_deref()
+        && (by_default || at_close)
     {
         match ladder::run_default(store, t, &what, cmd)? {
             Ok(d) => default = Some(d),
@@ -5892,12 +5907,33 @@ fn finish(
     }
     // Every tick says how it was earned (OW-WAR-0148 M13).
     match &round {
-        Some(r) => human.push_str(&format!(
-            "\nticked at observed: {} passed{}",
-            ladder::passed_names(r),
-            reused_note(default.as_ref())
-        )),
+        Some(r) if default.as_ref().is_some_and(|d| d.round.run == r.run) => {
+            human.push_str(&format!(
+                "\nticked at observed: {} passed{}",
+                ladder::passed_names(r),
+                reused_note(default.as_ref())
+            ));
+        }
+        Some(r) => {
+            human.push_str(&format!(
+                "\nticked at observed: {} passed",
+                ladder::passed_names(r)
+            ));
+            if default.is_some() {
+                human.push_str(&format!(
+                    "; {} passed{}",
+                    ladder::DEFAULT_NAME,
+                    reused_note(default.as_ref())
+                ));
+            }
+        }
         None => human.push_str("\nticked as claimed: nothing was checked"),
+    }
+    if closes
+        && default.is_some()
+        && let Some(line) = ladder::untested_line(&t)
+    {
+        human.push_str(&format!("\n{line}"));
     }
     // OW-WAR-0148 M5: the ticket just became done. If it was made from an
     // issue, say so there when write-back is configured.
@@ -5965,11 +6001,10 @@ fn finish(
 }
 
 /// What a reused default pass adds to the line that names it.
-fn reused_note(default: Option<&ladder::DefaultRound>) -> &'static str {
-    if default.is_some_and(|d| d.reused) {
-        " (not rerun: nothing changed since it passed)"
-    } else {
-        ""
+fn reused_note(default: Option<&ladder::DefaultRound>) -> String {
+    match default {
+        Some(d) if d.reused => format!(" at {}, tree unchanged", d.round.run),
+        _ => String::new(),
     }
 }
 
@@ -6218,10 +6253,16 @@ fn finish_ticket(
         !ladder::has_own_check(&t, Some(id))
             && ladder::minimum(store, &t, &checks, Some(id)).0 <= Level::Observed
     };
+    // OW-ADR-0038: the close runs it once, beside the items' own checks,
+    // unless the ticket as a whole has one.
+    let at_close = !matches!(how, How::Ran(_))
+        && !ladder::has_own_check(&t, None)
+        && open
+            .iter()
+            .any(|id| ladder::minimum(store, &t, &checks, Some(id)).0 <= Level::Observed);
     let mut default = None;
-    if matches!(how, How::Claimed)
-        && let Some(cmd) = store.done_test.as_deref()
-        && open.iter().any(by_default)
+    if let Some(cmd) = store.done_test.as_deref()
+        && ((matches!(how, How::Claimed) && open.iter().any(by_default)) || at_close)
     {
         match ladder::run_default(store, &t, &what, cmd)? {
             Ok(d) => default = Some(d),
@@ -6446,6 +6487,18 @@ fn finish_ticket(
         ));
     } else {
         human.push_str(&format!("\nticked at observed: {}", observed.join(", ")));
+    }
+    if defaulted.is_empty() && default.is_some() {
+        human.push_str(&format!(
+            "\n{} passed{}",
+            ladder::DEFAULT_NAME,
+            reused_note(default.as_ref())
+        ));
+    }
+    if default.is_some()
+        && let Some(line) = ladder::untested_line(&t)
+    {
+        human.push_str(&format!("\n{line}"));
     }
     if !raised.is_empty() {
         human.push_str(&format!(

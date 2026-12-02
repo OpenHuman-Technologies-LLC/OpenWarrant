@@ -305,3 +305,55 @@ pub fn capture(root: &Utf8Path, evidence: &Utf8Path) -> Result<Basis, String> {
         digest: openwarrant_core::format::sha256(&canonical),
     })
 }
+
+/// OW-ADR-0038: the git tree of the work at `root`, as the done gate's cache
+/// key: tracked changes and new files git does not ignore, staged into a
+/// private copy of the index (the real one keeps its bytes), with runtime
+/// state and work records ([`is_record`]) left out, so a tick never changes
+/// it. Unlike [`capture`] it names no commit: committing the same bytes keeps
+/// the same tree.
+pub fn work_tree(root: &Utf8Path) -> Result<String, String> {
+    let root = root.canonicalize_utf8().map_err(|e| e.to_string())?;
+    let index = crate::gate_cmd::source::ReadIndex::new(&root)?;
+    let file = index.file().to_string_lossy().into_owned();
+    let env = [("GIT_INDEX_FILE", file.as_str())];
+    let git = |args: &[&str]| crate::go::git::git_env(&root, args, &env);
+    // Runtime state is left out below, with the records: a pathspec
+    // excluding an ignored path would make `git add` refuse.
+    let add = ["add", "-A", "--", "."];
+    let added = git(&add);
+    if !added.ok {
+        return Err(format!("work tree unavailable: {}", added.why()));
+    }
+    let listed = git(&["ls-files", "-z"]);
+    if !listed.ok {
+        return Err(format!("work tree unavailable: {}", listed.why()));
+    }
+    let records: Vec<&str> = listed
+        .stdout
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .filter(|p| {
+            let path = Utf8Path::new(p);
+            runtime(&root, &root.join(path), &root.join(".git")) || is_record(&root, path)
+        })
+        .collect();
+    for chunk in records.chunks(256) {
+        let mut rm = vec!["rm", "--cached", "-q", "--ignore-unmatch", "--"];
+        rm.extend(chunk.iter().copied());
+        let removed = crate::go::git::git_env(
+            &root,
+            &rm,
+            &[("GIT_INDEX_FILE", file.as_str()), ("GIT_LITERAL_PATHSPECS", "1")],
+        );
+        if !removed.ok {
+            return Err(format!("work tree unavailable: {}", removed.why()));
+        }
+    }
+    let tree = git(&["write-tree"]);
+    let sha = tree.stdout.trim();
+    if !tree.ok || sha.is_empty() {
+        return Err(format!("work tree unavailable: {}", tree.why()));
+    }
+    Ok(sha.to_owned())
+}
