@@ -87,3 +87,14 @@ builds, a limit on worktrees, an everyday cleanup, and a lane that does the pass
   `24h`, `0` off) is idle and removable, and the row names that signal. A newer
   file keeps it. Claims, a dirty tree and unmerged commits keep it regardless.
 - A slot is per clone (its common dir), not per machine.
+
+## Amendment 2026-12-02: the cleanup pass is opt-in and one ticket
+
+The Argos pair round (#465) found that the default cleanup lane, three tickets run
+after the gate, cost a fourth stretch of context and time with no benefit visible in
+the blind review. Decision 6 now reads: `[lanes] cleanup` defaults to **false**. With
+`cleanup = true`, `war plan lane new` ensures one ordinary ticket named `cleanup`
+(not a lane) that `depends_on` every work lane and carries a 3-line checklist: docs
+match what changed; each new type or module checked against existing ones; `war
+admin cleanup --apply`, its one line in the done message. Ensuring it is idempotent.
+A cleanup lane made by alpha.9 keeps working and is not rewritten.

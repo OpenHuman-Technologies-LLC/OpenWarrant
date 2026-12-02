@@ -14,8 +14,8 @@
 //!
 //! OW-ADR-0037: a lane's items share one worktree (`war start --worktree`);
 //! `war.reuse` names what a lane builds on (not critical); and with `[lanes]
-//! cleanup = true`, the default, every lane plan ends in one `cleanup` lane
-//! after every work lane.
+//! cleanup = true` (default false) every lane plan ends in one `cleanup`
+//! ticket with a 3-line checklist, after every work lane.
 
 use std::collections::BTreeSet;
 
@@ -32,13 +32,13 @@ pub const LANE_KEY: &str = "war.lane";
 pub const FOR_KEY: &str = "war.for";
 /// What a lane builds on: paths or modules to reuse. Not critical.
 pub const REUSE_KEY: &str = "war.reuse";
-/// The lane every lane plan ends in, with `[lanes] cleanup = true`.
+/// The ticket every lane plan ends in, with `[lanes] cleanup = true`.
 pub const CLEANUP: &str = "cleanup";
-/// Its items, in order.
+/// Its checklist.
 pub const CLEANUP_ITEMS: [&str; 3] = [
-    "docs pass: docs match what changed",
-    "architecture pass: each new type or module checked against existing ones; merge duplicates into the existing one or justify them",
-    "resource pass: `war admin cleanup --apply`, scratch removed",
+    "docs match what changed",
+    "each new type or module checked against existing ones; duplicates merged or justified",
+    "`war admin cleanup --apply`; its one line goes in the done message",
 ];
 /// The journal event of a widening.
 pub const WIDENED: &str = "lane.widened";
@@ -534,7 +534,7 @@ pub fn new(
         }
     }
     // Its ancestors run before it; every other lane not done runs beside it,
-    // but the cleanup lane, which is about to run after it.
+    // (the cleanup ticket is no lane).
     let cleanup =
         crate::resources::cleanup_lane(&store.root) && !name.eq_ignore_ascii_case(CLEANUP);
     let ancestor = |id: &str| after_ids.iter().any(|a| reaches(&lanes, a, id));
@@ -628,9 +628,10 @@ fn blocker_ref(b: &Blocker) -> String {
     }
 }
 
-/// With `[lanes] cleanup = true`: one `cleanup` lane after every work lane,
-/// with [`CLEANUP_ITEMS`]. Idempotent: what exists is kept, what is missing
-/// is added. `Ok(Some(line))` says what changed; `Err` a refusal on the way.
+/// With `[lanes] cleanup = true`: one `cleanup` ticket after every work lane
+/// (the join), checklist [`CLEANUP_ITEMS`]. Not a lane. Idempotent: what
+/// exists is kept, a lane it does not yet wait on is added. `Ok(Some(line))`
+/// says what changed; `Err` is a refusal on the way.
 fn ensure_cleanup(store: &Store) -> Result<Result<Option<String>, Outcome>, RepoError> {
     let (tickets, _) = store.load_all()?;
     let lanes = all(&tickets);
@@ -642,93 +643,54 @@ fn ensure_cleanup(store: &Store) -> Result<Result<Option<String>, Outcome>, Repo
     if work.is_empty() {
         return Ok(Ok(None));
     }
-    let mut said = Vec::new();
-    let id = if let Some(c) = lanes.iter().find(|l| l.is_cleanup()) {
-        let have: Vec<String> = c.t.depends_on.iter().map(blocker_ref).collect();
-        let missing: Vec<String> = work.iter().filter(|w| !have.contains(w)).cloned().collect();
-        if !missing.is_empty() {
-            let mut all_after = have.clone();
-            all_after.extend(missing.iter().cloned());
-            let mut changes = serde_json::Map::new();
-            changes.insert("depends_on".into(), serde_json::json!(all_after));
-            let edited = authoring::edit(store, c.t, &changes, None)?;
-            if edited.is_refused() {
-                return Ok(Err(edited));
-            }
-            said.push(format!(
-                "cleanup lane {}: after + {}",
-                c.id(),
-                missing.join(", ")
-            ));
-        }
-        c.id().to_owned()
-    } else {
-        let args = CreateArgs {
-            title: CLEANUP.to_owned(),
-            summary: None,
-            items: Vec::new(),
-            body: None,
-            priority: None,
-            kind: None,
-            labels: Vec::new(),
-            part_of: None,
-            issue: None,
-            scope: authoring::Scope {
-                paths: vec!["**".to_owned()],
-                after: work.clone(),
-                lane: true,
-                ..authoring::Scope::default()
-            },
-            tests: Vec::new(),
-            force: true,
-        };
-        let made = super::create(store, &args)?;
-        if made.is_refused() {
-            return Ok(Err(made));
-        }
-        let id = made.result["id"].as_str().unwrap_or_default().to_owned();
-        said.push(format!(
-            "cleanup lane {id}: after every work lane; run it with a different runner"
-        ));
-        id
-    };
-    let (tickets, _) = store.load_all()?;
-    let titles: Vec<String> = super::children_of(&tickets, &id)
+    let join = tickets
         .iter()
-        .map(|t| t.manifest.title.clone())
-        .collect();
-    let mut added = 0;
-    for item in CLEANUP_ITEMS {
-        if titles.iter().any(|t| t == item) {
-            continue;
+        .find(|t| !is_lane(t) && t.manifest.title.eq_ignore_ascii_case(CLEANUP));
+    if let Some(c) = join {
+        let have: Vec<String> = c.depends_on.iter().map(blocker_ref).collect();
+        let missing: Vec<String> = work.iter().filter(|w| !have.contains(w)).cloned().collect();
+        if missing.is_empty() {
+            return Ok(Ok(None));
         }
-        let mut args = CreateArgs {
-            title: item.to_owned(),
-            summary: None,
-            items: Vec::new(),
-            body: None,
-            priority: None,
-            kind: None,
-            labels: Vec::new(),
-            part_of: None,
-            issue: None,
-            scope: authoring::Scope::default(),
-            tests: Vec::new(),
-            force: true,
-        };
-        if let Err(refusal) = place(store, &id, &mut args)? {
-            return Ok(Err(refusal));
+        let mut all_after = have;
+        all_after.extend(missing.iter().cloned());
+        let mut changes = serde_json::Map::new();
+        changes.insert("depends_on".into(), serde_json::json!(all_after));
+        let edited = authoring::edit(store, c, &changes, None)?;
+        if edited.is_refused() {
+            return Ok(Err(edited));
         }
-        let made = super::create(store, &args)?;
-        if made.is_refused() {
-            return Ok(Err(made));
-        }
-        added += 1;
+        return Ok(Ok(Some(format!(
+            "cleanup {}: after + {}",
+            c.id(),
+            missing.join(", ")
+        ))));
     }
-    if added > 0 && said.is_empty() {
-        said.push(format!("cleanup lane {id}: + {added} item(s)"));
+    let args = CreateArgs {
+        title: CLEANUP.to_owned(),
+        summary: None,
+        items: CLEANUP_ITEMS.iter().map(|s| (*s).to_owned()).collect(),
+        body: None,
+        priority: None,
+        kind: None,
+        labels: Vec::new(),
+        part_of: None,
+        issue: None,
+        scope: authoring::Scope {
+            after: work,
+            ..authoring::Scope::default()
+        },
+        tests: Vec::new(),
+        force: true,
+    };
+    let made = super::create(store, &args)?;
+    if made.is_refused() {
+        return Ok(Err(made));
     }
-    Ok(Ok((!said.is_empty()).then(|| said.join("\n"))))
+    let id = made.result["id"].as_str().unwrap_or_default();
+    Ok(Ok(Some(format!(
+        "cleanup {id}: one ticket after every lane, 3-line checklist"
+    ))))
 }
 
 /// Whether `from` runs after `to`, directly or through other lanes.
