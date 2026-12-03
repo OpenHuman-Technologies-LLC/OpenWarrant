@@ -190,7 +190,14 @@ struct Cursor {
 
 fn cursor_path(store: &Store, harness: &Harness) -> Utf8PathBuf {
     let dir = store.claims_dir.with_file_name("usage-cursors");
-    let tag = &harness.digest()["sha256:".len()..][..24];
+    // One cursor per (session, workspace): parallel agents of one session,
+    // each in its own worktree, settle only the claim held there (#457).
+    let key = format!(
+        "{}\0{}",
+        harness.id(),
+        crate::ticket::scopes::workspace(store)
+    );
+    let tag = &openwarrant_compiler::sha256_hex(key.as_bytes())[..24];
     dir.join(format!("{}-{tag}.json", harness.source()))
 }
 

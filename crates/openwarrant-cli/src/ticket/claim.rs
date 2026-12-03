@@ -84,6 +84,11 @@ pub struct Claim {
     /// written to a lock or a published claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elsewhere: Option<String>,
+    /// Set only as read: the workspace this claim names is not a live
+    /// worktree of this clone, so nobody works there. It lapses like an
+    /// expired lease (#458). Never written.
+    #[serde(skip)]
+    pub gone: bool,
 }
 
 impl Claim {
@@ -98,7 +103,7 @@ impl Claim {
     /// so an agent that died never strands ordinary work.
     #[must_use]
     pub fn reserves(&self, now: u64) -> bool {
-        self.declared_writer() || !self.lease_expired(now)
+        !self.gone && (self.declared_writer() || !self.lease_expired(now))
     }
 
     /// Whether this claim names the paths its writer will touch.
@@ -114,7 +119,18 @@ impl Claim {
     /// never has.
     #[must_use]
     pub fn lease_expired(&self, now: u64) -> bool {
-        self.lease_until_unix.is_some_and(|end| now >= end)
+        self.gone || self.lease_until_unix.is_some_and(|end| now >= end)
+    }
+
+    /// Why a claim no longer holds, for a view: `expired 26m ago` or
+    /// `workspace gone`. `None` while it is live.
+    #[must_use]
+    pub fn lapse(&self, now: u64) -> Option<String> {
+        if self.gone {
+            return Some("workspace gone".to_owned());
+        }
+        let end = self.lease_until_unix.filter(|end| now >= *end)?;
+        Some(format!("expired {} ago", super::render::ago(now - end)))
     }
 
     /// Seconds left on the lease at `now`.
@@ -751,11 +767,29 @@ mod tests {
             lease_until_unix: None,
             coordination: None,
             elsewhere: None,
+            gone: false,
         }
     }
 
     /// Thirty-two threads claim one item at once: exactly one wins, and every
     /// loser reads the winner by name.
+    /// #458: a lapsed claim says why; a live one says nothing.
+    #[test]
+    fn a_gone_workspace_or_a_spent_lease_lapses_a_live_claim_does_not() {
+        let now = 10_000;
+        let mut c = claim("a", now - 60);
+        c.lease_until_unix = Some(now + 600);
+        assert_eq!(c.lapse(now), None);
+        assert!(c.reserves(now));
+        c.lease_until_unix = Some(now - 120);
+        assert_eq!(c.lapse(now).as_deref(), Some("expired 2m ago"));
+        assert!(!c.reserves(now));
+        c.lease_until_unix = Some(now + 600);
+        c.gone = true;
+        assert_eq!(c.lapse(now).as_deref(), Some("workspace gone"));
+        assert!(c.lease_expired(now) && !c.reserves(now));
+    }
+
     #[test]
     fn of_concurrent_claims_exactly_one_wins() {
         for round in 0..20 {
