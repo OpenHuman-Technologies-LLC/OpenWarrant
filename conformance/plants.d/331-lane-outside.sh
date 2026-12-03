@@ -38,7 +38,7 @@ lp_git add -A && lp_git commit -qm seed
 [[ -n "$LP_I" && -n "$LP_FREE" ]] || { printf 'PLANT SETUP FAILED: items\n' >&2; exit 9; }
 LP_DOC=$(grep -rl "^alias: $LP_I\$" "$LP_T/docs" | head -1)
 LP_LANE=$(grep -rl '^war.lane: true' "$LP_T/docs" | xargs grep -l '^# api$' | head -1)
-lp_state() { cat "$LP_DOC" "$LP_LANE" $(find "$LP_T/docs" -name 'journal*' -type f | sort) 2>/dev/null | sha256sum; }
+lp_state() { cat "$LP_DOC" "$LP_LANE" $(find "$LP_T/docs" "$LP_T/.git/openwarrant/events" -name 'journal*' -type f 2>/dev/null | sort) 2>/dev/null | sha256sum; }
 lp_war start --lane api >/dev/null
 echo b >>"$LP_T/src/api/a.rs"
 echo e >>"$LP_T/src/db/d.rs" && lp_git commit -qam "outside, committed"
