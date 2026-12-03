@@ -500,6 +500,16 @@ impl Standing {
     /// The `## Official` section `war view show` appends.
     #[must_use]
     pub fn section(&self, policy: &Policy) -> String {
+        // Under `vibe` nothing asks for a review or a signature: an unofficial
+        // ticket says nothing here (the JSON still carries the standing), and
+        // an official one says so in one line.
+        if policy.preset_name() == "vibe" {
+            return if self.official == Some(true) {
+                format!("\n{}\n", self.line())
+            } else {
+                String::new()
+            };
+        }
         let mut s = format!(
             "\n## Official\n\n{}\nkind: {} ({})\nGitHub review: {}\n",
             self.line(),

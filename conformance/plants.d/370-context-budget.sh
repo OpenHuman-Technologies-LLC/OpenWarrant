@@ -1,0 +1,103 @@
+# shellcheck shell=bash
+# Everyday output stays inside a byte budget (#467).
+#
+# Every byte a command prints is paid again on every later model turn (Argos
+# v0.7 pair round: ~97% of tokens were cache reads), so a command that grows
+# is a cost nobody chose. One scripted ticket-and-lane session, each command's
+# stdout+stderr bytes measured, a compact table printed, and each command
+# held to a budget. A budget is the issue's where the binary is under it. Target
+# `-` means the issue named none (init, lane new, status --verbose): measured +
+# ~10%. `start --json` measures ~6.2 KB against the issue's 4,096 target; trimming
+# that envelope is product work, so its budget is 7,000 until it lands.
+#
+# Each claim beside its refusal:
+# - Every command stays within its budget, over a `done` refused for an
+#   outside path with 500 planted files (the list is capped, not 500 names).
+# - Refused: a synthetic output past a budget is flagged (the check can go
+#   red), and the 500-path refusal names a few paths, not all of them.
+
+echo "== everyday output stays inside a byte budget (#467) =="
+unset OPENWARRANT_SESSION_ID KATANA_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID OPENCODE_SESSION_ID OPENCODE
+BG_WAR="$REPO_ROOT/${WAR#./}"
+bg_ok()   { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
+bg_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
+BG_T=$(mktemp -d) || { printf 'PLANT SETUP FAILED: mktemp\n' >&2; exit 9; }
+SCRATCH_CORPORA+=("$BG_T")
+BG_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE -u OPENWARRANT_VERBOSE OPENWARRANT_ACTOR=runner
+    GIT_AUTHOR_NAME=plant GIT_AUTHOR_EMAIL=plant@invalid GIT_COMMITTER_NAME=plant
+    GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1)
+BG_R="$BG_T/repo"
+BG_ROWS=()
+BG_OVER=0
+bg_in() { (cd "$BG_R" && "${BG_ENV[@]}" "$@" </dev/null 2>&1); }
+# bg_over BYTES BUDGET: true when the output is past its budget.
+bg_over() { [[ "$1" -gt "$2" ]]; }
+# bg_run NAME BUDGET TARGET CMD...: run, record bytes (stdout+stderr), judge.
+bg_run() {
+    local name=$1 budget=$2 target=$3; shift 3
+    bg_in "$@" >"$BG_T/out" 2>&1
+    local bytes; bytes=$(wc -c <"$BG_T/out")
+    cp "$BG_T/out" "$BG_T/last"
+    local verdict=ok
+    if bg_over "$bytes" "$budget"; then verdict=OVER; BG_OVER=$((BG_OVER + 1)); fi
+    BG_ROWS+=("$(printf '%-26s %7s %7s %7s  %s' "$name" "$bytes" "$budget" "$target" "$verdict")")
+}
+
+mkdir -p "$BG_R/src/api" "$BG_R/src/db" && echo a >"$BG_R/src/api/a.rs" && echo d >"$BG_R/src/db/d.rs"
+(cd "$BG_R" && "${BG_ENV[@]}" git init -q -b main) || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
+
+#            name                     budget target
+bg_run "init"                          1000     -  "$BG_WAR" init
+bg_run "lane new api"                   200     -  "$BG_WAR" plan lane new api --paths 'src/api/**'
+bg_run "lane new db"                    200     -  "$BG_WAR" plan lane new db --paths 'src/db/**'
+bg_run "create (2 items, test)"         200   200  "$BG_WAR" create "api one" --lane api --item "do a" --item "do b" --test true
+BG_ID=$(awk '{print $1; exit}' "$BG_T/last")
+bg_run "create (db, 1 item, test)"      200   200  "$BG_WAR" create "db one" --lane db --item "do c" --test true
+[[ "$BG_ID" == w-* ]] || { printf 'PLANT SETUP FAILED: create said: %s\n' "$(head -c 200 "$BG_T/last")" >&2; exit 9; }
+(cd "$BG_R" && "${BG_ENV[@]}" git add -A && "${BG_ENV[@]}" git commit -qm seed) >/dev/null 2>&1
+bg_run "start --lane"                  2048  2048  "$BG_WAR" start --lane api
+grep -q "^claimed by runner" "$BG_T/last" || { printf 'PLANT SETUP FAILED: start said: %s\n' "$(head -c 200 "$BG_T/last")" >&2; exit 9; }
+
+# 500 files outside the lane; the refusal must not list them all.
+for i in $(seq 1 500); do echo "$i" >"$BG_R/new$i.txt"; done
+bg_run "done (refused, 500 paths)"     1536  1536  "$BG_WAR" done --note x
+BG_REF=$(cat "$BG_T/last")
+rm -f "$BG_R"/new*.txt
+bg_run "done (pass)"                    400   400  "$BG_WAR" done --note "did it"
+BG_PASS=$(cat "$BG_T/last")
+bg_run "status"                        1536  1536  "$BG_WAR" status
+bg_run "status --verbose"              3600     -  "$BG_WAR" status --verbose
+bg_run "view prime"                    2560  2560  "$BG_WAR" view prime
+bg_run "start --json"                  7000  4096  "$BG_WAR" start --lane db --json
+
+printf '%-26s %7s %7s %7s  %s\n' command bytes budget target verdict
+printf '%s\n' "${BG_ROWS[@]}"
+
+# Claim: the session ran as scripted (the table measures the real thing).
+if [[ "$BG_REF" == *"lane.outside-paths"* && "$BG_REF" == *"500 in all"* && "$BG_PASS" == done\ * ]]; then
+    bg_ok "the session ran as scripted" "outside-path refusal over 500 files, then a passing done"
+else
+    bg_fail "the session ran as scripted" "refused: $(head -c 160 <<<"$BG_REF") | pass: $(head -c 100 <<<"$BG_PASS")"
+fi
+
+# Claim: every command inside its budget.
+if [[ $BG_OVER -eq 0 ]]; then
+    bg_ok "every command inside its budget" "${#BG_ROWS[@]} commands measured"
+else
+    bg_fail "every command inside its budget" "$BG_OVER over: $(printf '%s\n' "${BG_ROWS[@]}" | grep ' OVER$' | awk '{print $1,$2,$3,$4,$5}' | head -n 3 | tr '\n' '|')"
+fi
+
+# Refusal: the list is capped, not 500 names.
+if [[ "$BG_REF" == *"and 490 more"* && "$BG_REF" != *new499.txt* && "$BG_REF" != *new250.txt* ]]; then
+    bg_ok "the path list is capped" "10 names and 'and 490 more', not 500"
+else
+    bg_fail "the path list is capped" "$(head -c 300 <<<"$BG_REF")"
+fi
+
+# Refusal: the budget check goes red on an oversized output, and stays green on one inside.
+BG_BIG=$(head -c 5000 /dev/zero | wc -c)
+if bg_over "$BG_BIG" 1536 && ! bg_over 1536 1536 && bg_over 4097 4096; then
+    bg_ok "an oversized output is flagged" "5000 B over 1536, 4097 over 4096; at the budget passes"
+else
+    bg_fail "an oversized output is flagged" "bg_over does not separate over from within"
+fi

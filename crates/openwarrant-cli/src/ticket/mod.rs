@@ -2007,25 +2007,14 @@ pub(crate) fn claim_on<'a>(
 /// target someone else holds, naming the holder.
 pub(crate) fn claimed_by_other(file: impl Into<String>, message: impl Into<String>) -> Outcome {
     let rule = crate::work_rules::CLAIMED_BY_OTHER;
-    Outcome::refused(
-        rule,
-        file,
-        format!("{}{}", message.into(), crate::work_rules::formerly(rule)),
-    )
+    Outcome::refused(rule, file, message.into())
 }
 
 /// Who holds `name` (for a message), or `somebody` for a lock that names nobody.
-fn holder(c: Option<&claim::Claim>, now: u64) -> String {
+fn holder(c: Option<&claim::Claim>, _now: u64) -> String {
     c.map_or_else(
         || "somebody (the lock file does not parse)".to_owned(),
-        |c| {
-            format!(
-                "{} since {} ({} ago)",
-                c.actor,
-                c.since,
-                render::ago(c.age(now))
-            )
-        },
+        |c| c.actor.clone(),
     )
 }
 
@@ -2283,9 +2272,8 @@ fn stale_revision(
         format!(
             "{what} changed since you read it: you passed revision {given}, and it is now \
              {current}. Nothing was written. Read it again (`war view show {} --json`) and retry \
-             with the revision it gives{}",
+             with the revision it gives",
             t.id(),
-            crate::work_rules::formerly(rule)
         ),
     )
 }
@@ -4267,19 +4255,20 @@ pub(crate) fn claim_scoped_at(
                 } else {
                     c.as_ref().map_or_else(String::new, |c| {
                         format!(
-                            ". Its lease runs out in {}{} unless {} renews it; then `war admin claim \
-                             {what}` takes it",
+                            "{}, free in {}; then war admin claim {what}",
+                            c.coordination.as_ref().map_or(String::new(), |co| format!(
+                                " ({})",
+                                Utf8Path::new(&co.workspace)
+                                    .file_name()
+                                    .unwrap_or(&co.workspace)
+                            )),
                             render::ago(c.lease_left(now)),
-                            c.coordination
-                                .as_ref()
-                                .map_or(String::new(), |co| format!(" (workspace {})", co.workspace)),
-                            c.actor
                         )
                     })
                 };
                 return Ok(claimed_by_other(
                     store.rel(&held_at),
-                    format!("{what} is claimed by {}{hint}", holder(c.as_ref(), now)),
+                    format!("{what} claimed by {}{hint}", holder(c.as_ref(), now)),
                 ));
             }
             let judged = c.clone();
@@ -5116,9 +5105,8 @@ fn remote_unreachable(store: &Store, remote: &str, what: &str, why: &str, doing:
             "{what}: the claims remote `{remote}` could not be reached ({why}), so {doing}. \
              With [claims] remote set in {} a claim holds only once that remote has it; retry \
              when `git push {remote}` works, or remove [claims] remote to claim on this \
-             machine alone{}",
+             machine alone",
             crate::init::CONFIG_FILE,
-            crate::work_rules::formerly(rule)
         ),
     )
 }
@@ -5130,11 +5118,7 @@ fn claim_unsettled(store: &Store, remote: &str, what: &str, why: &str, lease: u6
     Outcome::unknown(
         rule,
         store.rel(&store.root.join(crate::init::CONFIG_FILE)),
-        format!(
-            "{}{}",
-            unsettled_message(what, remote, why, &render::ago(lease)),
-            crate::work_rules::formerly(rule)
-        ),
+        unsettled_message(what, remote, why, &render::ago(lease)),
     )
 }
 
@@ -5712,6 +5696,136 @@ pub fn done_ran(
         None,
         round.map_or(How::Claimed, How::Ran),
     )
+}
+
+/// `war done <target> --dry-run`: what `war done` would run, and nothing else.
+/// It runs, claims, ticks and writes nothing. Refused where `war done` is
+/// refused before it runs anything: an unknown target, one someone else
+/// holds, one nobody may finish (an unclaimed one is fine under `vibe`, as
+/// `war done` claims it).
+pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
+    if let Some(refusal) = place_refusal(store, query, "Finish it")? {
+        return Ok(refusal);
+    }
+    let (tickets, _) = store.load_all()?;
+    let target = match resolve(&tickets, query) {
+        Ok(t) => t,
+        Err(d) => return Ok(Outcome::from_diagnostic(d)),
+    };
+    let (index, item_id) = match target {
+        Target::Item(n, id) => (n, Some(id)),
+        Target::Ticket(n) => (n, None),
+    };
+    let t = &tickets[index];
+    let what = item_id
+        .as_ref()
+        .map_or_else(|| t.id().to_owned(), |i| format!("{}/{i}", t.id()));
+    let done = |what: &str| {
+        Outcome::ok(
+            format!("{what} is already done"),
+            serde_json::json!({"schema": "oh.war/ticket-done-dry-run/v1", "target": what, "already_done": true}),
+        )
+    };
+    let checks = ladder::checks_of(t);
+    // The items this done would judge.
+    let ids: Vec<String> = match &item_id {
+        Some(id) => {
+            if t.item(id).is_some_and(|i| i.done) {
+                return Ok(done(&what));
+            }
+            vec![id.clone()]
+        }
+        None => {
+            let ids: Vec<String> = t
+                .checklist
+                .items
+                .iter()
+                .filter(|i| !i.done)
+                .filter_map(|i| i.id.clone())
+                .filter(|id| ladder::minimum(store, t, &checks, Some(id)).0 < Level::Signed)
+                .collect();
+            if ids.is_empty() && t.is_done() {
+                return Ok(done(&what));
+            }
+            ids
+        }
+    };
+    let held: Vec<Option<&str>> = if ids.is_empty() {
+        vec![None]
+    } else {
+        ids.iter().map(|i| Some(i.as_str())).collect()
+    };
+    for id in &held {
+        let name = id.map_or_else(|| t.id().to_owned(), |i| format!("{}/{i}", t.id()));
+        if let Err(refusal) = may_finish(store, t, *id, &name) {
+            let unclaimed = refusal
+                .report
+                .diagnostics
+                .iter()
+                .any(|d| d.rule == "ticket.not-claimed");
+            if !(unclaimed && store.preset == Some(crate::preset::Preset::Vibe)) {
+                return Ok(*refusal);
+            }
+        }
+    }
+    let report = ladder::ticks_of(&ladder::Reader::new(store), t);
+    let mut lines = Vec::new();
+    let mut items = Vec::new();
+    for id in &ids {
+        let tests: Vec<String> = report
+            .checks
+            .tests
+            .iter()
+            .filter(|c| c.item.as_deref() == Some(id.as_str()))
+            .map(|c| c.cmd.clone())
+            .collect();
+        if tests.is_empty() {
+            lines.push(format!("item {id}: no test"));
+        }
+        for cmd in &tests {
+            lines.push(format!("item {id}: {cmd}"));
+        }
+        items.push(serde_json::json!({"id": id, "tests": tests}));
+    }
+    for c in report.checks.tests.iter().filter(|c| c.item.is_none()) {
+        lines.push(format!("ticket {}: {}", t.id(), c.cmd));
+    }
+    let closes = item_id.as_deref().is_none_or(|id| {
+        t.checklist.items.iter().all(|i| {
+            i.done
+                || i.id.as_deref() == Some(id)
+                || ladder::minimum(store, t, &checks, i.id.as_deref()).0 >= Level::Signed
+        })
+    });
+    let least_ok = held
+        .iter()
+        .all(|id| ladder::minimum(store, t, &checks, *id).0 <= Level::Observed);
+    let mut at_close = serde_json::Value::Null;
+    if let Some(cmd) = store.done_test.as_deref()
+        && closes
+        && least_ok
+        && !ladder::has_own_check(t, None)
+    {
+        let cmd = ticket::one_line(cmd);
+        let cached = ladder::has_cached_pass(store, &cmd);
+        lines.push(format!(
+            "at close: {cmd}{}",
+            if cached {
+                " (passed on this tree, cached)"
+            } else {
+                ""
+            }
+        ));
+        at_close = serde_json::json!({"cmd": cmd, "cached": cached});
+    }
+    if lines.is_empty() {
+        lines.push(format!("{what}: nothing to run"));
+    }
+    Ok(Outcome::ok(
+        lines.join("\n"),
+        serde_json::json!({"schema": "oh.war/ticket-done-dry-run/v1", "target": what,
+            "items": items, "at_close": at_close}),
+    ))
 }
 
 /// How a tick is earned.

@@ -43,7 +43,7 @@ CC_ERR=$(cc_war "$CC_WT" claim "$CC_T/$CC_I1" --as bob 2>&1 >/dev/null); CC_S2=$
 CC_LOCK="$CC_COMMON/openwarrant/claims/$CC_T--$CC_I1.lock"
 CC_HELD=0; [[ -f "$CC_LOCK" ]] && CC_HELD=1
 if [[ $CC_S1 -eq 0 && $CC_S2 -eq 2 && $CC_HELD -eq 1 ]] && grep -q 'work.claimed-by-other' <<<"$CC_ERR" \
-    && grep -q "claimed by alice since" <<<"$CC_ERR" \
+    && grep -q "claimed by alice" <<<"$CC_ERR" \
     && [[ ! -e "$CC_ROOT/.openwarrant/state/claims/$CC_T--$CC_I1.lock" ]]; then
     cc_ok "two worktrees, one claim" "bob in the second worktree refused by name; alice's lock under $(basename "$CC_COMMON")/openwarrant/claims"
 else
@@ -120,7 +120,7 @@ cc_offered() { cc_field "$(cc_json "$CC_ROOT" ready --as ivy)" '",".join(("expir
 CC_C=$(cc_json "$CC_ROOT" claim "$CC_L/$CC_LA" --as hank)
 CC_LEASE=$(cc_field "$CC_C" 'v["result"]["claim"]["lease_until_unix"] - v["result"]["claim"]["since_unix"]')
 CC_ERR=$(cc_war "$CC_ROOT" claim "$CC_L/$CC_LA" --as ivy 2>&1 >/dev/null); CC_S=$?
-if [[ "$CC_LEASE" == 60 && $CC_S -eq 2 ]] && grep -q 'claimed by hank' <<<"$CC_ERR" && grep -q 'lease runs out in' <<<"$CC_ERR"; then
+if [[ "$CC_LEASE" == 60 && $CC_S -eq 2 ]] && grep -q 'claimed by hank' <<<"$CC_ERR" && grep -q ', free in ' <<<"$CC_ERR"; then
     cc_ok "a claim carries its lease" "lease_until 60 s after since; ivy refused by name while it runs"
 else
     cc_fail "a claim carries its lease" "lease $CC_LEASE s; ivy exit $CC_S: $CC_ERR"

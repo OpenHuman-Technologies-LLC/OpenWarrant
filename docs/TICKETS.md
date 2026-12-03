@@ -713,9 +713,8 @@ and `war view show` say so with a warning, `work.tick-unbacked`.
 
 ### Rule ids renamed
 
-Format 1.0 draft 3 names the tracker's refusals under `work.`. For one
-release every message also names the id it had before, `(formerly ...)`,
-so a script matching the old id still finds it:
+Format 1.0 draft 3 names the tracker's refusals under `work.`. These are the
+ids they had before; messages no longer repeat the old id:
 
 | now | formerly |
 |---|---|

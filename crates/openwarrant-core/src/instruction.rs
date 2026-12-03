@@ -87,7 +87,7 @@ pub const LANES_RECIPE: [&str; 6] = [
     "war plan lane new <name> --paths '<glob>'… [--after <lane>] [--for <who>]",
     "war create \"<ticket>\" --lane <name> --item \"<step>\" --test \"<cmd that proves it>\"",
     "war start --lane <name>        # claims the next ready ticket, prints its brief",
-    "war done <item|ticket> --note \"…\"   # runs the item's test; the ticket close runs done_test",
+    "war done <item|ticket> --note \"…\"   # runs the item's test; the ticket close runs done_test; --dry-run lists what it runs",
     "war plan lane widen <name> '<glob>'   # when the work truly needs another path",
     "war status                     # lanes, next items, what waits on what",
 ];

@@ -948,6 +948,9 @@ enum DailyCommand {
         /// Pick what you hold and say what was done. Needs a terminal.
         #[arg(short = 'I', long)]
         interactive: bool,
+        /// List what `war done` would run, and run nothing.
+        #[arg(long, conflicts_with_all = ["note", "check", "release", "reopen", "usage", "if_rev"])]
+        dry_run: bool,
         /// Give the claim back without finishing it: `war admin release`.
         #[arg(long, requires = "target", conflicts_with_all = ["note", "check", "reopen"])]
         release: bool,
@@ -4454,6 +4457,23 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                 actor,
             },
         ),
+        DailyCommand::Done {
+            target,
+            dry_run: true,
+            actor,
+            ..
+        } => {
+            let (_, store) = ctx.tickets(actor.as_deref())?;
+            let target = match target {
+                Some(t) => t,
+                None => match ticket::held_target(&store)? {
+                    Ok(t) => t,
+                    Err(refusal) => return Ok(ticket_answer(mode, "done", &refusal)),
+                },
+            };
+            let outcome = ticket::done_dry_run(&store, &target)?;
+            Ok(ticket_answer(mode, "done", &outcome))
+        }
         DailyCommand::Done {
             target,
             note,
