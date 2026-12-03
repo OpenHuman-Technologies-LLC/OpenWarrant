@@ -288,8 +288,8 @@ fn lines(ix: &Index, toplevel: &str, rel: &str) -> Option<String> {
 /// # Errors
 /// A cold build that cannot read the corpus; the caller stays silent.
 pub fn run(paths: &[String]) -> Result<Vec<(String, String)>, RepoError> {
-    let cwd = Utf8PathBuf::from_path_buf(std::env::current_dir().unwrap_or_default())
-        .unwrap_or_default();
+    let cwd =
+        Utf8PathBuf::from_path_buf(std::env::current_dir().unwrap_or_default()).unwrap_or_default();
     let Some(root) = find_root(&cwd) else {
         return Ok(Vec::new());
     };
@@ -357,7 +357,10 @@ mod tests {
     fn a_proposed_amendment_is_not_in_force() {
         let body = "# ADR\n\n## Decision\n\nx\n\n## Amendment 1: y\n\nz\n";
         let line = adr_line("OW-ADR-1", body).unwrap();
-        assert!(line.starts_with("in force: base text; proposed: am-1"), "{line}");
+        assert!(
+            line.starts_with("in force: base text; proposed: am-1"),
+            "{line}"
+        );
     }
 
     #[test]

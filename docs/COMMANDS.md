@@ -178,6 +178,7 @@ so it stays there. Its top-level spelling is what retires.
 | The corpus timeline (`oh.war/corpus-timeline/v1`): every journal event by day. The same as `war status --timeline`, and its envelope's command is `status`, as that one's is | `war status --timeline` | `war view timeline` | often | duplicate; retiring |
 | Inventory workspaces and conservatively reclaim only finished tool-owned ones | `war admin worktrees` | `war worktrees` | rare | group; `war worktrees` retiring |
 | Remove finished managed worktrees and merged, unclaimed `war-go/*` branches; a dry run unless `--apply` (OW-ADR-0037) | `war admin cleanup` | `war cleanup` | often | new; `war cleanup` kept, the everyday spelling |
+| One line for each governed path an agent just read, nothing for the rest (post-tool hooks, #478) | `war admin annotate` | none | rare | new; hidden; for hooks |
 | Build the shared cache once: `[resources] seed` in the main checkout, with `[resources.env]`; records the seeded revision and the workspace members, so `war start --worktree` seeds a worktree's own build dir with dependencies only (OW-ADR-0037) | `war admin seed` | `war seed` | rare | new; `war seed` retiring |
 | Print the configuration: the file as written, or `--effective` with every default filled in (`war init` writes only non-default keys) | `war admin config` | `war config` | rare | new; `war config` retiring |
 | Take an item or a whole Warrant, so no other agent works it | `war start <id> --claim` | `war admin claim`, `war claim` | daily | flag added; `war claim` retiring |
