@@ -13,6 +13,7 @@ pub mod acceptance;
 pub mod adr_amendments;
 pub mod alias;
 pub mod amendment_id;
+pub mod annotate;
 pub mod apply_cmd;
 pub mod attest;
 pub mod authority_check;
@@ -2426,6 +2427,13 @@ enum AdminCommand {
         /// The full configuration with every default filled in.
         #[arg(long)]
         effective: bool,
+    },
+    /// One line for each governed path, nothing for the rest (for post-tool hooks).
+    #[command(hide = true)]
+    Annotate {
+        /// Files an agent just read or searched.
+        #[arg(value_name = "PATH", required = true)]
+        paths: Vec<String>,
     },
     /// Inventory workspaces and conservatively reclaim only finished tool-owned ones.
     Worktrees {
@@ -8326,6 +8334,27 @@ fn run_admin(ctx: &Ctx, command: AdminCommand) -> Result<u8, Box<dyn std::error:
                 text.trim_end(),
                 serde_json::json!({"effective": effective, "toml": text}),
             );
+            Ok(EXIT_OK)
+        }
+        AdminCommand::Annotate { paths } => {
+            // A hook runs this on every Read: any failure is silence.
+            let found = annotate::run(&paths).unwrap_or_default();
+            if matches!(mode, output::Mode::Human) {
+                for (p, l) in &found {
+                    if paths.len() > 1 {
+                        println!("{p}: {l}");
+                    } else {
+                        println!("{l}");
+                    }
+                }
+            } else {
+                output::emit(
+                    mode,
+                    "annotate",
+                    "",
+                    serde_json::json!({"schema": "oh.war/annotate/v1", "lines": found.iter().map(|(p, l)| serde_json::json!({"path": p, "line": l})).collect::<Vec<_>>()}),
+                );
+            }
             Ok(EXIT_OK)
         }
         AdminCommand::Worktrees {

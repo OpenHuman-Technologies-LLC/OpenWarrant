@@ -140,11 +140,40 @@ pub struct AdrDoc {
     pub current_rule: Option<CurrentRule>,
 }
 
-/// `N` of a heading `Amendment N…`.
-fn amendment_number(title: &str) -> Option<u32> {
-    let rest = title.strip_prefix("Amendment ")?;
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok()
+/// What an amendment heading says of its number.
+enum Numbered {
+    /// `Amendment N…`.
+    Is(u32),
+    /// `Amendment`, `Amendment (2026-12-02)`, `Amendment 2026-12-02: …`,
+    /// `Amendment: …`: an amendment with no number of its own.
+    Unnumbered,
+    /// Not an amendment heading.
+    No,
+}
+
+/// `N` of a heading `Amendment N…`. A date is not a number: a heading whose
+/// digits open a date (`2026-12-02`) is unnumbered.
+fn amendment_number(title: &str) -> Numbered {
+    let Some(rest) = title.strip_prefix("Amendment") else {
+        return Numbered::No;
+    };
+    if !(rest.is_empty() || rest.starts_with([' ', ':', '(', '\u{2014}'])) {
+        return Numbered::No;
+    }
+    let digits: String = rest
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let after = rest.trim_start()[digits.len()..].chars();
+    let date = digits.len() == 4 && {
+        let mut a = after;
+        a.next() == Some('-') && a.next().is_some_and(|c| c.is_ascii_digit())
+    };
+    match digits.parse() {
+        Ok(n) if !date && rest.starts_with(' ') => Numbered::Is(n),
+        _ => Numbered::Unnumbered,
+    }
 }
 
 /// The words of `s`, lowercase.
@@ -270,6 +299,7 @@ pub fn parse(text: &str) -> AdrDoc {
         .collect();
     let mut amendments = Vec::new();
     let mut current_rule = None;
+    let mut next = 1;
     for u in &units {
         let span = [u.start, u.end];
         if u.level == 2 && u.title.trim().eq_ignore_ascii_case("current rule") {
@@ -293,9 +323,17 @@ pub fn parse(text: &str) -> AdrDoc {
             });
             continue;
         }
-        let Some(n) = amendment_number(&u.title).filter(|_| u.level == 2) else {
+        if u.level != 2 {
             continue;
+        }
+        // An unnumbered amendment takes the next number after the one before
+        // it, so it can be named (`am-3`) and superseded like any other.
+        let n = match amendment_number(&u.title) {
+            Numbered::Is(n) => n,
+            Numbered::Unnumbered => next,
+            Numbered::No => continue,
         };
+        next = n + 1;
         let heading_status = heading_status(&u.title);
         let mut am = Amendment {
             n,
@@ -698,6 +736,13 @@ mod tests {
     use super::*;
 
     const ADR: &str = "---\nlocal_alias: X-ADR-0001\n---\n\n# ADR 1 — t\n\n## Status\n\nAccepted.\n\n## Decision (proposed)\n\nOld rule.\n\n## Amendment 1 (accepted 2026-10-01): one\n\nFirst.\n\n## Amendment 2 (accepted 2026-10-02; superseded by amendment 3): two\n\nSecond.\n\n## Amendment 3 (accepted 2026-10-03) — three; supersedes amendment 2, partly supersedes amendment 1\n\nThird.\n\n## Amendment 4 (proposed 2026-10-04) — four\n\nFourth.\n";
+
+    #[test]
+    fn a_date_is_not_an_amendment_number() {
+        let t = "# A\n\n## Amendment 2026-12-02: one\n\nx\n\n## Amendment (2026-12-03)\n\ny\n\n## Amendment 7 (accepted)\n\nz\n\n## Amendment: next\n\nw\n";
+        let ns: Vec<u32> = parse(t).amendments.iter().map(|a| a.n).collect();
+        assert_eq!(ns, [1, 2, 7, 8]);
+    }
 
     #[test]
     fn headings_draft_status_date_and_supersedes() {

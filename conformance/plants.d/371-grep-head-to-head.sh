@@ -21,7 +21,7 @@
 # - Refused: a war path that reprints bodies (a synthetic one 20 KB long) loses.
 #
 # Questions that wait for the features that answer them (added by those PRs):
-#   ADR current rule (#473), may I edit this file (#478 hook), what changed (#477).
+#   ADR current rule (#473), what changed (#477).
 
 echo "== war beats the grep path on calls and carried bytes (#479) =="
 unset OPENWARRANT_SESSION_ID KATANA_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID OPENCODE_SESSION_ID OPENCODE
@@ -130,6 +130,36 @@ HP_GREQ=('done_test = "cargo test --quiet"' 'run: cargo test db')
 HP_WARC=("\"$HP_WAR\" done $HP_C --dry-run")
 HP_WREQ=('at close: cargo test --quiet' 'cargo test db')
 hp_question "what must it pass before done"
+
+# ---- may I edit this file ------------------------------------------------------
+# A file a RESOLVED Warrant pins. Grep path: the shortest search over the
+# deliverables plus the file that says whether the Warrant is resolved. War path:
+# the line the post-tool hook adds to the Read the agent made anyway (#478), so
+# it costs no call of its own: scored as 0 calls, its bytes carried from the Read.
+HP_PIN="src/pinned.rs"
+mkdir -p "$HP_R/docs/warrants" && cp -r "$REPO_ROOT/docs/warrants/OW-WAR-0033" "$HP_R/docs/warrants/OW-WAR-0033" \
+    && sed -i "s#^target_ref = \"crates/openwarrant-cli/src/show.rs\"#target_ref = \"$HP_PIN\"#" "$HP_R/docs/warrants/OW-WAR-0033/deliverables.toml" \
+    && echo p >"$HP_R/$HP_PIN" || { printf 'PLANT SETUP FAILED: a pinned file\n' >&2; exit 9; }
+HP_GREP=("grep -l '$HP_PIN' docs/warrants/*/deliverables.toml; ls docs/warrants/*/resolution.toml")
+HP_GREQ=("OW-WAR-0033/deliverables.toml" "OW-WAR-0033/resolution.toml")
+HP_WARC=("\"$HP_WAR\" admin annotate $HP_PIN")
+HP_WREQ=("pinned by OW-WAR-0033; edits need a signed correction")
+hp_score "${HP_GREP[@]}"; gc=$HP_CALLS; gk=$HP_CARRY; gout=$HP_OUT
+hp_score "${HP_WARC[@]}"; wk=$((${#HP_OUT} * (HP_H - 1))); wout=$HP_OUT
+HP_TABLE+=("$(printf '%-34s grep %d call(s) %7d   war %d call(s) %7d' "may I edit this file" "$gc" "$gk" 0 "$wk")")
+if ! hp_has "$gout" "${HP_GREQ[@]}"; then
+    hp_fail "may I edit this file" "grep path does not reach the answer (no /$MISSING/)"
+elif ! hp_has "$wout" "${HP_WREQ[@]}"; then
+    hp_fail "may I edit this file" "war path does not reach the answer (no /$MISSING/): $(head -c 200 <<<"$wout" | tr '\n' '|')"
+elif hp_loses 0 "$wk" "$gc" "$gk"; then
+    hp_fail "may I edit this file" "war loses: war 0 calls / $wk carried, grep $gc calls / $gk carried"
+else
+    hp_ok "may I edit this file" "war 0 calls / $wk carried, grep $gc calls / $gk carried"
+fi
+# Refused: a file no resolved Warrant pins gets no line, so the grep path is not
+# beaten by an annotation that says something about every file.
+hp_score "\"$HP_WAR\" admin annotate src/api/a.rs"
+[[ -z "${HP_OUT//[[:space:]]/}" ]] && hp_ok "an unpinned file gets no line" "silent" || hp_fail "an unpinned file gets no line" "$HP_OUT"
 
 printf '%s\n' "${HP_TABLE[@]}"
 
