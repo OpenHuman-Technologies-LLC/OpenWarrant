@@ -4,12 +4,12 @@
 
 ## AGENTS.md
 > -
-- md:AGENTS.md#the-default-work-loop · instruction · - · The default work loop · AGENTS.md:11
-- md:AGENTS.md#read-the-context-needed-for-this-task · instruction · - · Read the context needed for this task · AGENTS.md:32
-- md:AGENTS.md#fit-the-hosts-context-documents · instruction · - · Fit the host's context documents · AGENTS.md:74
-- md:AGENTS.md#apply-the-right-work-and-assurance-model · instruction · - · Apply the right work and assurance model · AGENTS.md:95
-- md:AGENTS.md#preserve-truthful-records · instruction · - · Preserve truthful records · AGENTS.md:108
-- md:AGENTS.md#stops-and-handoff · instruction · - · Stops and handoff · AGENTS.md:120
+- md:AGENTS.md#read-the-context-the-task-needs · instruction · - · Read the context the task needs · AGENTS.md:11
+- md:AGENTS.md#the-work-loop · instruction · - · The work loop · AGENTS.md:48
+- md:AGENTS.md#truthful-records · instruction · - · Truthful records · AGENTS.md:64
+- md:AGENTS.md#work-and-assurance · instruction · - · Work and assurance · AGENTS.md:84
+- md:AGENTS.md#the-hosts-context-documents · instruction · - · The host's context documents · AGENTS.md:102
+- md:AGENTS.md#stops-and-handoff · instruction · - · Stops and handoff · AGENTS.md:122
 
 ## CHANGELOG.md
 > -
@@ -343,6 +343,22 @@
 > -
 - OW-ADR-0033 · adr · - · ADR OW-0033: Mission Control, with Herdr as an optional adapter · docs/adr/atoms/OW-ADR-0033-mission-control-and-herdr.md:1
 
+## docs/adr/atoms/OW-ADR-0034-answer-authority-follows-the-ladder.md
+> -
+- OW-ADR-0034 · adr · - · ADR OW-0034: Who may answer a question follows the ladder · docs/adr/atoms/OW-ADR-0034-answer-authority-follows-the-ladder.md:1
+
+## docs/adr/atoms/OW-ADR-0035-format-revision-4-masters-and-ladder.md
+> -
+- OW-ADR-0035 · adr · - · ADR OW-0035: Format 1.0 revision 4: masters in docs/work, hash ids, one ladder · docs/adr/atoms/OW-ADR-0035-format-revision-4-masters-and-ladder.md:1
+
+## docs/adr/atoms/OW-ADR-0036-lanes.md
+> -
+- OW-ADR-0036 · adr · - · ADR OW-0036: Lanes: ordered paths of work that do not collide · docs/adr/atoms/OW-ADR-0036-lanes.md:1
+
+## docs/adr/atoms/OW-ADR-0037-resources.md
+> -
+- OW-ADR-0037 · adr · - · ADR OW-0037: Resources: one build cache, build slots, few worktrees, a cleanup lane · docs/adr/atoms/OW-ADR-0037-resources.md:1
+
 ## docs/adr/atoms/OW-ADR-alpha6-unified-work-8956e.md
 > -
 - OW-ADR-alpha6-unified-work-8956e · adr · - · One Warrant model and a small daily loop · docs/adr/atoms/OW-ADR-alpha6-unified-work-8956e.md:1
@@ -377,7 +393,7 @@
 
 ## docs/agents/legacy-warrant-workflow.md
 > -
-- doc:docs/agents/legacy-warrant-workflow.md · document · - · Working in this repository · docs/agents/legacy-warrant-workflow.md:1
+- doc:docs/agents/legacy-warrant-workflow.md · document · - · Warrant workflow: the full rules · docs/agents/legacy-warrant-workflow.md:1
 
 ## docs/agents/triage-labels.md
 > -
@@ -451,6 +467,10 @@
 > -
 - doc:docs/design/context-projection-and-shared-warrant-model.md · document · - · Context views and shared cross-project Warrants · docs/design/context-projection-and-shared-warrant-model.md:1
 
+## docs/design/current-model.md
+> -
+- doc:docs/design/current-model.md · document · - · Current model and implementation baseline · docs/design/current-model.md:1
+
 ## docs/design/delivery-adoption-20261016/README.md
 > -
 - doc:docs/design/delivery-adoption-20261016/README.md · document · - · SDK delivery adoption proposals · docs/design/delivery-adoption-20261016/README.md:1
@@ -474,6 +494,10 @@
 ## docs/design/native-verifier-exec-contention.md
 > -
 - doc:docs/design/native-verifier-exec-contention.md · document · - · Native verifier startup contention · docs/design/native-verifier-exec-contention.md:1
+
+## docs/design/one-format.md
+> -
+- doc:docs/design/one-format.md · document · - · One format, one model, masters and views · docs/design/one-format.md:1
 
 ## docs/design/one-view.md
 > -
@@ -667,6 +691,14 @@
 ## docs/releases/alpha7.md
 > -
 - doc:docs/releases/alpha7.md · document · - · OpenWarrant 1.0.0-alpha.7: One Item, Three Levels · docs/releases/alpha7.md:1
+
+## docs/releases/alpha8.md
+> -
+- doc:docs/releases/alpha8.md · document · - · OpenWarrant 1.0.0-alpha.8: Checked Completion and Shared Work · docs/releases/alpha8.md:1
+
+## docs/releases/alpha9.md
+> -
+- doc:docs/releases/alpha9.md · document · - · OpenWarrant 1.0.0-alpha.9: Lanes and Shared Resources · docs/releases/alpha9.md:1
 
 ## docs/releases/candidate-rehearsal.md
 > -
@@ -1971,6 +2003,10 @@
 ## docs/tickets/t-b9610/manifest.toml
 > Reject stale independent verification after its reviewed subject changes
 - t-b9610 · ticket · in_progress · Reject stale independent verification after its reviewed subject changes · docs/tickets/t-b9610/manifest.toml:1
+
+## docs/tickets/t-bf7d8a.md
+> Route legacy directory completion without false ticket errors or claims
+- t-bf7d8a · ticket · open · Route legacy directory completion without false ticket errors or claims · docs/tickets/t-bf7d8a.md:1
 
 ## docs/tickets/t-c0078/manifest.toml
 > Refuse special backup nodes before batch rollback

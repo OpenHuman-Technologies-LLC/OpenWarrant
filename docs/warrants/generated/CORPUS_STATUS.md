@@ -68,7 +68,7 @@ Warrants blocked on each requirement. Names, not a score: this says what to fix.
 | every required obligation is dispositioned | 145 |
 | independence requirements are met | 145 |
 | every required gate has admissible result | 116 |
-| artifact digests verify | 92 |
+| artifact digests verify | 94 |
 | no blocker remains | 88 |
 | no required unknown remains | 88 |
 | required judgments exist | 57 |
@@ -180,7 +180,7 @@ Warrants blocked on each requirement. Names, not a score: this says what to fix.
 | `OW-WAR-0026` Implement the Katana runtime seam, capabilities, and receipts | draft | unknown | 1 | 0 of 3 | every required obligation is dispositioned |
 | `OW-WAR-0027` Implement the BLUT adapter: PlanSpec lowering and lineage receipt | draft | unknown | 0 | 0 of 3 | every required obligation is dispositioned |
 | `OW-WAR-0028` Implement Knowledge Fabric typed actions and the controlled-action envelope | draft | unknown | 0 | 0 of 3 | every required obligation is dispositioned |
-| `OW-WAR-0029` Implement KF registration, global identity allocation, and federation | draft | unknown | 0 | 0 of 4 | every required obligation is dispositioned |
+| `OW-WAR-0029` Implement KF registration, global identity allocation, and federation | draft | unknown | 0 | 0 of 4 | artifact digests verify |
 | `OW-WAR-0030` Implement portable preservation: one-file export and round trip | draft | unknown | 0 | 0 of 3 | every required obligation is dispositioned |
 | `OW-WAR-0031` Implement the local draft journal | resolved | unknown | 0 | 0 of 3 | artifact digests verify |
 | `OW-WAR-0032` Generate the schema pack and implement protocol versioning | draft | unknown | 0 | 0 of 4 | required deliverables exist |
@@ -201,7 +201,7 @@ Warrants blocked on each requirement. Names, not a score: this says what to fix.
 | `OW-WAR-0047` Discharge the Phase 7 exit: compatible WARs execute without duplicating BLUT | draft | unknown | 0 | 0 of 3 | every required obligation is dispositioned |
 | `OW-WAR-0048` Discharge the Phase 8 exit: measured adapter parity and the two-host canonical run | draft | unknown | 0 | 0 of 4 | required deliverables exist |
 | `OW-WAR-0049` Close the alpha residue: the gaps alpha carried forward and one false claim | draft | unknown | 0 | 0 of 4 | required deliverables exist |
-| `OW-WAR-0050` Governed Bonsai evidence for pull-request workflow | draft | unknown | 1 | 0 of 2 | every required obligation is dispositioned |
+| `OW-WAR-0050` Governed Bonsai evidence for pull-request workflow | draft | unknown | 1 | 0 of 2 | artifact digests verify |
 | `OW-WAR-0055` Compute the goal hierarchy: war status and the corpus projection | resolved | unknown | 0 | 0 of 4 | artifact digests verify |
 | `OW-WAR-0056` Compile a real Stage Dispatch (§47) | resolved | unknown | 0 | 0 of 3 | artifact digests verify |
 | `OW-WAR-0057` The viewer: a static page over the corpus projection | resolved | unknown | 0 | 0 of 2 | artifact digests verify |
