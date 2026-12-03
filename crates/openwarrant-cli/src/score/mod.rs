@@ -633,7 +633,16 @@ pub fn next_steps(dims: &[Dimension]) -> Vec<String> {
 }
 
 impl Score {
-    /// The block `war status` prints after the projection.
+    /// The score in one line; `war admin score` has the table and the steps.
+    #[must_use]
+    pub fn render_line(&self) -> String {
+        format!(
+            "## Score\n\n{} / 1000, level {} ({}); `war admin score` shows the table and next steps.\n",
+            self.score, self.level.number, self.level.name
+        )
+    }
+
+    /// The block `war admin score` prints.
     #[must_use]
     pub fn render(&self) -> String {
         let mut md = format!(

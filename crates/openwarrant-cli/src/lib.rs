@@ -4789,7 +4789,14 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                         };
                         print!("{}", asked_of_you(&repository));
                         if bare {
-                            print!("{}", status_brief::Brief::read(&repository).render());
+                            // `--verbose` is already asked for: drop the line
+                            // that points at it.
+                            print!(
+                                "{}",
+                                status_brief::Brief::read(&repository)
+                                    .render()
+                                    .replace("`war status --verbose` shows everything.\n", "")
+                            );
                         } else {
                             println!("{text}");
                         }
@@ -4835,7 +4842,14 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                         // OW-WAR-0148 M17: the score, scorecard, level and
                         // next steps, after the projection and never in it.
                         let scored = score::compute(&score::measure(&repository));
-                        println!("\n{}", scored.render().trim_end());
+                        // With no Warrant, requirement or objective the table says
+                        // nothing a ticket's agent acts on: one line.
+                        let scored_text = if bare {
+                            scored.render_line()
+                        } else {
+                            scored.render()
+                        };
+                        println!("\n{}", scored_text.trim_end());
                         if let Some(t) = score::trend_summary(&repository.root) {
                             println!("\n{t}");
                         }

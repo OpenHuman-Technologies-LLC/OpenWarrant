@@ -50,6 +50,7 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- `war status --verbose` in a repository with tickets and no Warrant, requirement or objective: 971 B, was about 3.3 KB. The Official block is one line each, the score is one line (`war admin score` has the table and next steps), and the line pointing at `--verbose` is gone.
 - `war init` writes a 24-line `openwarrant.toml` (one-line comments, no per-key prose) and prints 4 lines (430 B, was 901 B): what was created, the one way to start tracking work, the name and namespace, and the preset.
 - `war start` hands over pointers, not record bodies (#476): a block of at most about ten lines
   after the ticket, `path:line — id: what it says` for each rule that governs it (what the ticket

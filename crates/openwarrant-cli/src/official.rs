@@ -548,7 +548,8 @@ pub fn corpus(repo: &Repository, policy: &Policy) -> Vec<Standing> {
     out
 }
 
-/// The `## Official` block `war status` prints after the projection.
+/// The `## Official` block `war status` prints after the projection: one
+/// line each; what a Warrant needs is `war view show <id>`'s.
 #[must_use]
 pub fn corpus_block(standings: &[Standing], policy: &Policy) -> String {
     let official = standings
@@ -556,8 +557,7 @@ pub fn corpus_block(standings: &[Standing], policy: &Policy) -> String {
         .filter(|s| s.official == Some(true))
         .count();
     let mut s = format!(
-        "## Official\n\npreset {}: {official} of {} Warrant(s) official from this checkout; an \
-         approving GitHub review is read only in CI (`war check --pr`).\n\n",
+        "## Official\n\npreset {}: {official} of {} official here (a GitHub review counts only in CI: `war check --pr`); `war view show <id>` says what one needs.\n\n",
         policy.preset_name(),
         standings.len()
     );
@@ -568,10 +568,7 @@ pub fn corpus_block(standings: &[Standing], policy: &Policy) -> String {
             st.subject.kind,
             match (st.official, st.basis) {
                 (Some(true), Some(b)) => format!("official ({b})"),
-                _ => format!(
-                    "not established here; {}",
-                    st.remedy.as_deref().unwrap_or("an approval")
-                ),
+                _ => "not official here".to_owned(),
             }
         ));
     }
