@@ -585,8 +585,9 @@ paths = [
     "crates/openwarrant-cli/src/status_brief.rs", "crates/openwarrant-cli/src/show.rs",
     "crates/openwarrant-cli/src/next.rs", "crates/openwarrant-cli/src/capped.rs",
     "crates/openwarrant-cli/src/context/**", "crates/openwarrant-cli/src/init/**",
+    "crates/openwarrant-cli/src/seen.rs", "crates/openwarrant-cli/src/output.rs",
 ]
-plants = ["370-context-budget.sh", "371-grep-head-to-head.sh"]
+plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-delta-output.sh", "260-one-place.sh"]
 
 [[rule]]
 name = "the stop hook"

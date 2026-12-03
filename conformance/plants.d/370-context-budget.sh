@@ -7,8 +7,9 @@
 # stdout+stderr bytes measured, a compact table printed, and each command
 # held to a budget. A budget is the issue's where the binary is under it. Target
 # `-` means the issue named none (init, lane new, status --verbose): measured +
-# ~10%. `start --json` measures ~6.2 KB against the issue's 4,096 target; trimming
-# that envelope is product work, so its budget is 7,000 until it lands.
+# ~10%. `start --json` is held to the issue's 4,096 (compact, without what the
+# brief and the packet say twice); a repeat `war start` by the same agent session
+# to 400 (#477: parts it already gave are `unchanged (<digest8>)`).
 #
 # Each claim beside its refusal:
 # - Every command stays within its budget, over a `done` refused for an
@@ -25,7 +26,8 @@ BG_T=$(mktemp -d) || { printf 'PLANT SETUP FAILED: mktemp\n' >&2; exit 9; }
 SCRATCH_CORPORA+=("$BG_T")
 BG_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE -u OPENWARRANT_VERBOSE OPENWARRANT_ACTOR=runner
     GIT_AUTHOR_NAME=plant GIT_AUTHOR_EMAIL=plant@invalid GIT_COMMITTER_NAME=plant
-    GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1)
+    GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1
+    OPENWARRANT_SESSION_ID=plant-370)
 BG_R="$BG_T/repo"
 BG_ROWS=()
 BG_OVER=0
@@ -58,6 +60,9 @@ bg_run "create (db, 1 item, test)"      200   200  "$BG_WAR" create "db one" --l
 bg_run "start --lane"                  2048  2048  "$BG_WAR" start --lane api
 grep -q "^claimed by runner" "$BG_T/last" || { printf 'PLANT SETUP FAILED: start said: %s\n' "$(head -c 200 "$BG_T/last")" >&2; exit 9; }
 
+bg_run "repeat start --lane api"        400   400  "$BG_WAR" start --lane api
+BG_REPEAT=$(cat "$BG_T/last")
+
 # 500 files outside the lane; the refusal must not list them all.
 for i in $(seq 1 500); do echo "$i" >"$BG_R/new$i.txt"; done
 bg_run "done (refused, 500 paths)"     1536  1536  "$BG_WAR" done --note x
@@ -68,7 +73,7 @@ BG_PASS=$(cat "$BG_T/last")
 bg_run "status"                        1536  1536  "$BG_WAR" status
 bg_run "status --verbose"              3600     -  "$BG_WAR" status --verbose
 bg_run "view prime"                    2560  2560  "$BG_WAR" view prime
-bg_run "start --json"                  7000  4096  "$BG_WAR" start --lane db --json
+bg_run "start --json"                  4096  4096  "$BG_WAR" start --lane db --json
 
 printf '%-26s %7s %7s %7s  %s\n' command bytes budget target verdict
 printf '%s\n' "${BG_ROWS[@]}"
@@ -85,6 +90,13 @@ if [[ $BG_OVER -eq 0 ]]; then
     bg_ok "every command inside its budget" "${#BG_ROWS[@]} commands measured"
 else
     bg_fail "every command inside its budget" "$BG_OVER over: $(printf '%s\n' "${BG_ROWS[@]}" | grep ' OVER$' | awk '{print $1,$2,$3,$4,$5}' | head -n 3 | tr '\n' '|')"
+fi
+
+# Claim: the repeat is the one-line parts, not the brief again.
+if [[ "$BG_REPEAT" == *"unchanged ("* && "$BG_REPEAT" != *"## To do"* ]]; then
+    bg_ok "a repeat start says unchanged" "$(head -n 1 <<<"$BG_REPEAT")"
+else
+    bg_fail "a repeat start says unchanged" "$(head -c 200 <<<"$BG_REPEAT")"
 fi
 
 # Refusal: the list is capped, not 500 names.

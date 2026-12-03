@@ -21,7 +21,8 @@
 # - Refused: a war path that reprints bodies (a synthetic one 20 KB long) loses.
 #
 # Questions that wait for the features that answer them (added by those PRs):
-#   ADR current rule (#473), may I edit this file (#478 hook), what changed (#477).
+#   may I edit this file (#478 hook). The rule that governs a path (#476) and what
+#   changed since I started (#477) are below.
 
 echo "== war beats the grep path on calls and carried bytes (#479) =="
 unset OPENWARRANT_SESSION_ID KATANA_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID OPENCODE_SESSION_ID OPENCODE
@@ -130,6 +131,35 @@ HP_GREQ=('done_test = "cargo test --quiet"' 'run: cargo test db')
 HP_WARC=("\"$HP_WAR\" done $HP_C --dry-run")
 HP_WREQ=('at close: cargo test --quiet' 'cargo test db')
 hp_question "what must it pass before done"
+
+# ---- #476/#477: what rule governs a path now; what changed since I started ----------
+# A ticket that implements an ADR whose `## Current rule` is a paragraph, as one is,
+# worked in an agent session (OPENWARRANT_SESSION_ID names it for `war`).
+# What governs: grep reads the ADR for the path, then the in-force section; war's
+# first `start` points at the section's line, with its first line.
+# What changed: grep reads the status, the diff and the ticket again; war's repeat
+# `start` in the same session prints what changed and `unchanged` for the rest.
+HP_SE=hp-371
+mkdir -p "$HP_R/docs/adr/atoms" "$HP_R/docs/work/t-0371" "$HP_R/src/rules"
+echo r >"$HP_R/src/rules/limit.rs"
+printf -- '---\nschema: oh.war/atom/v1\nadr_uuid: 01a239b1-960f-79c5-bec4-5b100977ad71\nlocal_alias: CT-ADR-0071\nrole: adr\njurisdiction: bound\norder: 30\nclassification: internal\nstatus: accepted\n---\n\n# ADR CT-0071: Request limits\n\n## Status\n\nAccepted 2026-10-01. Applies to src/rules/**.\n\n## Decision\n\nRequests are limited per client.\n\n## Current rule\nbuilt_from am-1\n\nA client MUST NOT exceed 100 requests a minute on any route under src/rules.\nThe limit is counted per client key, not per address, over a sliding window of\nsixty seconds. A request over the limit MUST be refused with status 429 and a\nRetry-After header naming the seconds until the window admits it. A batch counts\nas one request per member. Health checks, and requests carrying the operator\ncredential, are not counted. A limit change MUST ship with a test that\nexercises both sides of the new limit, and MUST NOT lower the limit for an\nexisting client without the notice period the contract names.\n\n## Amendment 1 (accepted 2026-11-01) — batch counting\nstatus: accepted\ndate: 2026-11-01\n\nBatches count per member.\n' >"$HP_R/docs/adr/atoms/CT-ADR-0071-limits.md"
+printf -- '---\nformat: openwarrant/1.0\nprofile: ticket\nalias: t-0371\nuuid: 01a0e1c2-0b7d-7c11-8f2e-5d6c7b8a9e71\nsummary: Enforce the request limit.\nimplements: CT-ADR-0071\npaths: src/rules/**\n---\n# Enforce the request limit\n\n## Intent\nRefuse the 101st request in a minute.\n\n## Checklist\n- [ ] Count per client key (i-7101)\n- [ ] Refuse with 429 (i-7102)\n' >"$HP_R/docs/work/t-0371/t-0371-limit.md"
+(cd "$HP_R" && "${HP_ENV[@]}" git add -A && "${HP_ENV[@]}" git commit -qm limits) >/dev/null 2>&1
+[[ -f "$HP_R/docs/work/t-0371/t-0371-limit.md" ]] || { printf 'PLANT SETUP FAILED: t-0371\n' >&2; exit 9; }
+
+HP_GREP=("rg -n 'src/rules' docs/adr" "sed -n '/^## Current rule/,/^## Amendment/p' docs/adr/atoms/CT-ADR-0071-limits.md")
+HP_GREQ=('CT-ADR-0071-limits.md:[0-9]+:' 'MUST NOT exceed 100 requests a minute' 'Retry-After')
+HP_WARC=("OPENWARRANT_SESSION_ID=$HP_SE \"$HP_WAR\" start t-0371")
+HP_WREQ=('CT-ADR-0071-limits.md:[0-9]+ — current rule: A client MUST NOT exceed 100 requests a minute')
+hp_question "what rule governs src/rules/limit.rs"
+
+# A change since it started: a teammate adds an item to the ticket file.
+sed -i 's/^- \[ \] Refuse with 429 (i-7102)$/&\n- [ ] Log each refusal (i-7103)/' "$HP_R/docs/work/t-0371/t-0371-limit.md"
+HP_GREP=("git status --short; git diff --stat; cat docs/work/t-0371/t-0371-limit.md")
+HP_GREQ=('t-0371-limit.md' 'Log each refusal')
+HP_WARC=("OPENWARRANT_SESSION_ID=$HP_SE \"$HP_WAR\" start t-0371")
+HP_WREQ=('^\+ - \[ \] Log each refusal' 'close: unchanged \([0-9a-f]{8}\)')
+hp_question "what changed since I started"
 
 printf '%s\n' "${HP_TABLE[@]}"
 
