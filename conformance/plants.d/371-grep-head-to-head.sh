@@ -58,14 +58,10 @@ hp_loses() { [[ "$1" -gt "$3" || "$2" -gt "$4" ]]; }
 HP_TABLE=()
 # hp_question NAME: score HP_GREP and HP_WARC (arrays of calls). Every regex in
 # HP_GREQ must match the grep path's output and every one in HP_WREQ the war
-# path's, or that path has not reached the answer. A question named in HP_KNOWN
-# is a loss today (reported, not failed); it fails once war stops losing, so
-# the entry is removed with the fix.
-HP_KNOWN=("who holds it, may I take it" "what must it pass before done")
+# path's, or that path has not reached the answer.
 hp_has() { local o=$1 r; shift; for r in "$@"; do grep -qE -- "$r" <<<"$o" || { MISSING=$r; return 1; }; done; }
 hp_question() {
-    local name=$1 gc wc gk wk gout wout known=0 k
-    for k in "${HP_KNOWN[@]}"; do [[ "$k" == "$name" ]] && known=1; done
+    local name=$1 gc wc gk wk gout wout
     hp_score "${HP_GREP[@]}"; gc=$HP_CALLS; gk=$HP_CARRY; gout=$HP_OUT
     hp_score "${HP_WARC[@]}"; wc=$HP_CALLS; wk=$HP_CARRY; wout=$HP_OUT
     HP_TABLE+=("$(printf '%-34s grep %d call(s) %7d   war %d call(s) %7d' "$name" "$gc" "$gk" "$wc" "$wk")")
@@ -74,14 +70,7 @@ hp_question() {
     elif ! hp_has "$wout" "${HP_WREQ[@]}"; then
         hp_fail "$name" "war path does not reach the answer (no /$MISSING/): $(head -c 200 <<<"$wout" | tr '\n' '|')"
     elif hp_loses "$wc" "$wk" "$gc" "$gk"; then
-        if [[ $known -eq 1 ]]; then
-            printf 'LOSS  %-34s %s\n' "$name" "war $wc calls / $wk carried, grep $gc calls / $gk carried (known, #479)"
-            PASSED=$((PASSED + 1))
-        else
-            hp_fail "$name" "war loses: war $wc calls / $wk carried, grep $gc calls / $gk carried"
-        fi
-    elif [[ $known -eq 1 ]]; then
-        hp_fail "$name" "war no longer loses (war $wc / $wk, grep $gc / $gk): remove it from HP_KNOWN"
+        hp_fail "$name" "war loses: war $wc calls / $wk carried, grep $gc calls / $gk carried"
     else
         hp_ok "$name" "war $wc calls / $wk carried, grep $gc calls / $gk carried"
     fi
@@ -138,8 +127,8 @@ hp_question "who holds it, may I take it"
 # ---- what must this ticket pass before done -----------------------------------
 HP_GREP=("grep -rnE 'done_test|^run:|^on:' openwarrant.toml docs/work/$HP_C")
 HP_GREQ=('done_test = "cargo test --quiet"' 'run: cargo test db')
-HP_WARC=("\"$HP_WAR\" start $HP_C; \"$HP_WAR\" view show $HP_C")
-HP_WREQ=('`cargo test --quiet`' 'cargo test db')
+HP_WARC=("\"$HP_WAR\" view show $HP_C")
+HP_WREQ=('cargo test --quiet' 'cargo test db')
 hp_question "what must it pass before done"
 
 printf '%s\n' "${HP_TABLE[@]}"

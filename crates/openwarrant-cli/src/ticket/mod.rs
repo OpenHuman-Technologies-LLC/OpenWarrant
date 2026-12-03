@@ -2000,21 +2000,16 @@ pub(crate) fn claimed_by_other(file: impl Into<String>, message: impl Into<Strin
     Outcome::refused(
         rule,
         file,
-        format!("{}{}", message.into(), crate::work_rules::formerly(rule)),
+        message.into(),
     )
 }
 
 /// Who holds `name` (for a message), or `somebody` for a lock that names nobody.
-fn holder(c: Option<&claim::Claim>, now: u64) -> String {
+fn holder(c: Option<&claim::Claim>, _now: u64) -> String {
     c.map_or_else(
         || "somebody (the lock file does not parse)".to_owned(),
         |c| {
-            format!(
-                "{} since {} ({} ago)",
-                c.actor,
-                c.since,
-                render::ago(c.age(now))
-            )
+            c.actor.clone()
         },
     )
 }
@@ -2273,9 +2268,8 @@ fn stale_revision(
         format!(
             "{what} changed since you read it: you passed revision {given}, and it is now \
              {current}. Nothing was written. Read it again (`war view show {} --json`) and retry \
-             with the revision it gives{}",
+             with the revision it gives",
             t.id(),
-            crate::work_rules::formerly(rule)
         ),
     )
 }
@@ -4257,19 +4251,18 @@ pub(crate) fn claim_scoped_at(
                 } else {
                     c.as_ref().map_or_else(String::new, |c| {
                         format!(
-                            ". Its lease runs out in {}{} unless {} renews it; then `war admin claim \
-                             {what}` takes it",
+                            "{}, lease runs out in {}; then `war admin claim {what}`",
+                            c.coordination.as_ref().map_or(String::new(), |co| format!(
+                                " (workspace {})",
+                                Utf8Path::new(&co.workspace).file_name().unwrap_or(&co.workspace)
+                            )),
                             render::ago(c.lease_left(now)),
-                            c.coordination
-                                .as_ref()
-                                .map_or(String::new(), |co| format!(" (workspace {})", co.workspace)),
-                            c.actor
                         )
                     })
                 };
                 return Ok(claimed_by_other(
                     store.rel(&held_at),
-                    format!("{what} is claimed by {}{hint}", holder(c.as_ref(), now)),
+                    format!("{what} claimed by {}{hint}", holder(c.as_ref(), now)),
                 ));
             }
             let judged = c.clone();
@@ -5106,9 +5099,8 @@ fn remote_unreachable(store: &Store, remote: &str, what: &str, why: &str, doing:
             "{what}: the claims remote `{remote}` could not be reached ({why}), so {doing}. \
              With [claims] remote set in {} a claim holds only once that remote has it; retry \
              when `git push {remote}` works, or remove [claims] remote to claim on this \
-             machine alone{}",
+             machine alone",
             crate::init::CONFIG_FILE,
-            crate::work_rules::formerly(rule)
         ),
     )
 }
@@ -5120,11 +5112,7 @@ fn claim_unsettled(store: &Store, remote: &str, what: &str, why: &str, lease: u6
     Outcome::unknown(
         rule,
         store.rel(&store.root.join(crate::init::CONFIG_FILE)),
-        format!(
-            "{}{}",
-            unsettled_message(what, remote, why, &render::ago(lease)),
-            crate::work_rules::formerly(rule)
-        ),
+        unsettled_message(what, remote, why, &render::ago(lease)),
     )
 }
 

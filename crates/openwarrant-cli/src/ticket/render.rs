@@ -979,9 +979,19 @@ pub fn show(store: &Store, query: &str) -> Result<Outcome, RepoError> {
     } else {
         super::ladder::standings(&report.checks, &super::ladder::backing(t).kpi_runs)
     };
-    if !report.checks.is_empty() {
-        md.push_str(&checks_section(t, &report, &standings));
+    let mut gate = if report.checks.is_empty() {
+        String::new()
+    } else {
+        checks_section(t, &report, &standings)
+    };
+    // The close runs `[tickets] done_test` too: the whole gate is in one block.
+    if let Some(test) = store.done_test.as_deref() {
+        if gate.is_empty() {
+            gate.push_str("\n## Checks\n\n");
+        }
+        gate.push_str(&format!("- at close: `{}` (done_test)\n", test.split_whitespace().collect::<Vec<_>>().join(" ")));
     }
+    md.push_str(&gate);
     if let Some(c) = &r.ticks {
         md.push_str(&format!(
             "\nTicks: {}. claimed < observed < independent < signed; a claimed tick is the \
