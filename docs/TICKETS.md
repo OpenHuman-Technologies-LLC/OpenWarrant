@@ -420,8 +420,7 @@ a claim is also published to that git remote as the ref
 `refs/openwarrant/claims/<ticket>--<item>` (a commit whose message is the
 claim), pushed with `git push --atomic --force-with-lease`, so the remote is
 the compare-and-set: of two machines claiming one item, exactly one push
-lands, and the other is refused by name (`claimed on the remote origin by
-...`) and keeps no lock. The lock on this machine is taken first, so the
+lands, and the other is refused by name (`<id> claimed by bob on origin, free in ...`) and keeps no lock. The lock on this machine is taken first, so the
 worktrees of one clone settle among themselves before anything is pushed.
 `war done` first checks the remote still gives the claim to you (a lease that
 ran out there may have been taken from another machine), then deletes the
@@ -469,7 +468,7 @@ On the other machine, `git pull`. From then on:
 war start t-1a2b                    # claims it here and on origin
 # machine A
 war view ready                      # t-1a2b is not offered; `held elsewhere: t-1a2b by bob (on origin, ...)`
-war start t-1a2b                    # refused (work.claimed-by-other): claimed on the remote `origin` by bob ...
+war start t-1a2b                    # refused (work.claimed-by-other): <id> claimed by bob on origin, free in ...
 ```
 
 A change pushed to the default branch from A reaches the claims on B it

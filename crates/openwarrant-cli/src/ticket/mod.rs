@@ -5294,15 +5294,14 @@ impl Store {
         }
         let hint = last_holder.as_ref().map_or_else(String::new, |c| {
             format!(
-                ". Its lease runs out in {} unless {} renews it; then `war admin claim {what}` takes it",
-                render::ago(c.lease_left(now)),
-                c.actor
+                ", free in {}; then war admin claim {what}",
+                render::ago(c.lease_left(now))
             )
         });
         Err(Box::new(claimed_by_other(
             format!("{remote_name}:{refname}"),
             format!(
-                "{what} is claimed on the remote `{remote_name}` by {}{hint}",
+                "{what} claimed by {} on {remote_name}{hint}",
                 holder(last_holder.as_ref(), now)
             ),
         )))

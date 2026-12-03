@@ -186,7 +186,7 @@ ST_OUT=$(st_war "$ST_TMP/c1" claim "$ST_V" --as heir 2>&1); ST_S3=$?
 ST_VREF=$(git -C "$ST_TMP/bare.git" log -1 --format=%B "refs/openwarrant/claims/${ST_V/\//--}" 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["actor"])' 2>/dev/null)
 ST_VJ=$(grep '"work.claim_reclaimed"' "$(ev "$ST_TMP/c1" "${ST_V%%/*}")")
-if [[ $ST_S -eq 0 && $ST_S2 -eq 2 && $ST_S3 -eq 0 && "$ST_VREF" == heir ]] && grep -q 'claimed on the remote .origin. by victim' <<<"$ST_ERR" \
+if [[ $ST_S -eq 0 && $ST_S2 -eq 2 && $ST_S3 -eq 0 && "$ST_VREF" == heir ]] && grep -q 'claimed by victim on origin' <<<"$ST_ERR" \
     && grep -q 'reclaimed from victim' <<<"$ST_OUT" && grep -q '"from":"victim"' <<<"$ST_VJ"; then
     st_ok "a killed holder's item is reclaimed" "6 s in, heartbeating: heir refused by name; killed, its 5 s lease ran out: heir reclaimed it across the remote, journalled from victim"
 else
