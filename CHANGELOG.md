@@ -8,6 +8,7 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- `war done --dry-run` prints `would refuse: lane.outside-paths (N files; first: <dir>/…)` for a lane item with changes outside its paths, from the same read-only judgement and with no report file, and `enforce: not evaluated in a dry run` where the enforce gate could refuse.
 - `war admin annotate <path>...` and a post-tool hook for Claude Code (`PostToolUse` on
   `Read|Grep|Glob`) and opencode (`.opencode/plugins/war-annotate/server.js`, written by `war init` where
   opencode is configured): one line added to the agent's own read or grep of a governed file (an

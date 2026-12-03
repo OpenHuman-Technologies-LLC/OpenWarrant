@@ -183,7 +183,42 @@ else
     dg_fail "done --dry-run is refused as done is" "dry $DG_S: $(tr '\n' '|' <<<"$DG_ERR" | cut -c1-200); done $DG_S2: $(tr '\n' '|' <<<"$DG_ERR2" | cut -c1-200)"
 fi
 
+# ---- the dry run names the lane refusal done would hit, and writes nothing --------
+# Claim: for a lane item with 12 files changed outside its paths (more than a
+# list shows, so `war done` would write a full-list report), the dry run prints
+# `would refuse: lane.outside-paths (12 files; first: ...)` and every byte
+# under .git/openwarrant and the ticket is unchanged (no report file).
+# Refusals: with the files removed the line is gone; and `war done` itself
+# refuses with the same rule, so the line names what really happens.
+dg_all() { { find "$DG_R/.git/openwarrant" -type f 2>/dev/null | sort | xargs -r sha256sum; sha256sum "$1"; } | sha256sum; }
+mkdir -p "$DG_R/src/api" && : > "$DG_R/src/api/a.rs"
+dgw plan lane new api --paths 'src/api/**' >/dev/null 2>&1
+read -r DG_LID _ <<<"$(dgw --json create "Lane one" --lane api -i x --test true | dg_id)"
+dg_git add -A; dg_git commit -qm lane
+dgw start --lane api >/dev/null 2>&1
+mkdir -p "$DG_R/outside/deep"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "$i" > "$DG_R/outside/deep/f$i"; done
+DG_LDOC=$(tk "$DG_R/docs/tickets/$DG_LID.md")
+DG_BEFORE=$(dg_all "$DG_LDOC")
+DG_OUT=$(dgw done "$DG_LID" --dry-run 2>&1); DG_S=$?
+DG_AFTER=$(dg_all "$DG_LDOC")
+if [[ $DG_S -eq 0 && "$DG_BEFORE" == "$DG_AFTER" ]] \
+    && grep -qxF 'would refuse: lane.outside-paths (12 files; first: outside/deep/…)' <<<"$DG_OUT" \
+    && [[ ! -d "$DG_R/.git/openwarrant/reports" ]]; then
+    dg_ok "dry run names the lane refusal" "12 outside files: one line, no report file, bytes unchanged"
+else
+    dg_fail "dry run names the lane refusal" "exit $DG_S, hash same: $([[ "$DG_BEFORE" == "$DG_AFTER" ]] && echo yes || echo no): $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-300)"
+fi
+DG_REAL=$(dgw done "$DG_LID" 2>&1); DG_S=$?
+command rm -rf "$DG_R/outside"
+DG_OUT=$(dgw done "$DG_LID" --dry-run 2>&1); DG_S2=$?
+if [[ $DG_S -eq 2 ]] && grep -qF 'lane.outside-paths' <<<"$DG_REAL" \
+    && [[ $DG_S2 -eq 0 ]] && ! grep -qF 'would refuse' <<<"$DG_OUT"; then
+    dg_ok "the named refusal is the real one" "done refused lane.outside-paths; clean tree: no would-refuse line"
+else
+    dg_fail "the named refusal is the real one" "done $DG_S: $(tr '\n' '|' <<<"$DG_REAL" | cut -c1-160); dry $DG_S2: $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-160)"
+fi
+
 command rm -rf "$DG_T"
 unset DG_T DG_WAR DG_R DG_AS DG_AT DG_ID DG_A DG_B DG_X DG_Y DG_Z DG_N DG_S DG_S2 DG_S3 DG_OUT DG_OUT2 DG_ERR \
-    DG_DOC DG_WARM DG_BEFORE DG_AFTER DG_ERR2 DG_CACHE DG_DIFF DG_DIFF2 DG_LEAK DG_READY
-unset -f dg_ok dg_fail dgw dg_id dg_runs dg_git
+    DG_DOC DG_LID DG_LDOC DG_REAL DG_WARM DG_BEFORE DG_AFTER DG_ERR2 DG_CACHE DG_DIFF DG_DIFF2 DG_LEAK DG_READY
+unset -f dg_ok dg_fail dgw dg_id dg_runs dg_git dg_all

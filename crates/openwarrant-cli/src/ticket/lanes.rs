@@ -1002,15 +1002,86 @@ pub(super) fn outside_refusal(
     t: &Ticket,
     what: &str,
 ) -> Result<Option<Outcome>, RepoError> {
+    let file = store.rel(&t.intent_path);
+    Ok(match outside_state(store, tickets, t, what)? {
+        Outside::Clear => None,
+        Outside::Unknown(why) => Some(Outcome::unknown(OUTSIDE, file, why)),
+        Outside::Out {
+            name,
+            base,
+            workspace,
+            paths,
+            files,
+        } => {
+            let top = crate::capped::top_dir(&files);
+            Some(Outcome::refused(
+                OUTSIDE,
+                file,
+                format!(
+                    "{what} is in lane {name} ({}); changed outside it since {}: {}. Undo those (`git checkout -- {top}` when they are only reformatted), or `war plan lane widen {name} <glob>`; nothing was written",
+                    crate::capped::cap(&paths, &workspace, &format!("{name}-lane")),
+                    &base[..base.len().min(12)],
+                    crate::capped::cap(&files, &workspace, &format!("{name}-outside"))
+                ),
+            ))
+        }
+    })
+}
+
+/// `war done --dry-run` on a lane item: the one line `war done` would refuse
+/// with, from the same judgement and writing nothing (no full-list report).
+pub(super) fn outside_dry_line(
+    store: &Store,
+    tickets: &[Ticket],
+    t: &Ticket,
+    what: &str,
+) -> Result<Option<String>, RepoError> {
+    Ok(match outside_state(store, tickets, t, what)? {
+        Outside::Clear => None,
+        Outside::Unknown(_) => Some(format!("would refuse: {OUTSIDE} (UNKNOWN)")),
+        Outside::Out { files, .. } => {
+            let first = files.first().map_or_else(String::new, |f| {
+                f.rsplit_once('/')
+                    .map_or_else(|| f.clone(), |(d, _)| format!("{d}/…"))
+            });
+            Some(format!(
+                "would refuse: {OUTSIDE} ({} files; first: {first})",
+                files.len()
+            ))
+        }
+    })
+}
+
+/// What the lane's paths say about the changes since the claim's base.
+enum Outside {
+    /// Not a lane item, or nothing outside.
+    Clear,
+    /// It cannot be established; the reason.
+    Unknown(String),
+    Out {
+        name: String,
+        base: String,
+        workspace: camino::Utf8PathBuf,
+        paths: Vec<String>,
+        files: Vec<String>,
+    },
+}
+
+/// Read-only: git is asked, nothing is written.
+fn outside_state(
+    store: &Store,
+    tickets: &[Ticket],
+    t: &Ticket,
+    what: &str,
+) -> Result<Outside, RepoError> {
     if t.manifest.part_of.is_none() {
-        return Ok(None);
+        return Ok(Outside::Clear);
     }
     let lanes = all(tickets);
     let Some(lane) = lane_of(&lanes, t) else {
-        return Ok(None);
+        return Ok(Outside::Clear);
     };
     let name = lane.name().to_owned();
-    let file = store.rel(&t.intent_path);
     let coordination = store
         .claims()?
         .values()
@@ -1021,24 +1092,16 @@ pub(super) fn outside_refusal(
         let base = c.base_revision?;
         Some((base, camino::Utf8PathBuf::from(c.workspace)))
     }) else {
-        return Ok(Some(Outcome::unknown(
-            OUTSIDE,
-            file,
-            format!(
-                "{what} is in lane {name}; no claim of yours records the revision it started from, so a change outside the lane's paths cannot be ruled out. Take it with `war start --lane {name}`"
-            ),
+        return Ok(Outside::Unknown(format!(
+            "{what} is in lane {name}; no claim of yours records the revision it started from, so a change outside the lane's paths cannot be ruled out. Take it with `war start --lane {name}`"
         )));
     };
     let files = match changed(&workspace, &base) {
         Ok(f) => f,
         Err(why) => {
-            return Ok(Some(Outcome::unknown(
-                OUTSIDE,
-                file,
-                format!(
-                    "{what}: what changed since {} is UNKNOWN: {why}",
-                    &base[..base.len().min(12)]
-                ),
+            return Ok(Outside::Unknown(format!(
+                "{what}: what changed since {} is UNKNOWN: {why}",
+                &base[..base.len().min(12)]
             )));
         }
     };
@@ -1052,19 +1115,15 @@ pub(super) fn outside_refusal(
     let paths = lane_paths(store, lane);
     let out = outside(&paths, &files, &exempt);
     if out.is_empty() {
-        return Ok(None);
+        return Ok(Outside::Clear);
     }
-    let top = crate::capped::top_dir(&out);
-    Ok(Some(Outcome::refused(
-        OUTSIDE,
-        file,
-        format!(
-            "{what} is in lane {name} ({}); changed outside it since {}: {}. Undo those (`git checkout -- {top}` when they are only reformatted), or `war plan lane widen {name} <glob>`; nothing was written",
-            crate::capped::cap(&paths, &workspace, &format!("{name}-lane")),
-            &base[..base.len().min(12)],
-            crate::capped::cap(&out, &workspace, &format!("{name}-outside"))
-        ),
-    )))
+    Ok(Outside::Out {
+        name,
+        base,
+        workspace,
+        paths,
+        files: out,
+    })
 }
 
 /// `war lane held`: the paths the edit guard allows, for the lanes whose

@@ -5854,7 +5854,19 @@ pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
             }
         }
     }
-    let (mut lines, items) = test_lines(store, t, &ids);
+    // What `war done` would refuse before it ran anything. Read-only: the
+    // outside-paths verdict asks git and writes no report; the enforce gate
+    // scans for notices and writes, so it is not evaluated here.
+    let mut would: Vec<String> = Vec::new();
+    if let Some(line) = lanes::outside_dry_line(store, &tickets, t, &what)? {
+        would.push(line);
+    }
+    if crate::work::ticket_level(store, t) != crate::work::Level::Ticket {
+        would.push("enforce: not evaluated in a dry run".to_owned());
+    }
+    let (test_lines, items) = test_lines(store, t, &ids);
+    let mut lines = would.clone();
+    lines.extend(test_lines);
     let closes = item_id.as_deref().is_none_or(|id| {
         t.checklist.items.iter().all(|i| {
             i.done
@@ -5883,13 +5895,13 @@ pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
         ));
         at_close = serde_json::json!({"cmd": cmd, "cached": cached});
     }
-    if lines.is_empty() {
+    if lines.len() == would.len() {
         lines.push(format!("{what}: nothing to run"));
     }
     Ok(Outcome::ok(
         lines.join("\n"),
         serde_json::json!({"schema": "oh.war/ticket-done-dry-run/v1", "target": what,
-            "items": items, "at_close": at_close}),
+            "items": items, "at_close": at_close, "would_refuse": would}),
     ))
 }
 
