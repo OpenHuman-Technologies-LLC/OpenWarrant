@@ -6,6 +6,25 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- The done gate runs per ticket (OW-ADR-0038, #459). An item tick runs only that item's own
+  test, and with none ticks at `claimed`; the tick that closes the ticket (its last item, or
+  `war done <ticket>`) runs `[tickets] done_test` once, beside the items' own checks, and a
+  failure refuses the close. An item whose least tick is `observed` still runs it.
+- A `done_test` pass is kept under the git common dir by command and work tree
+  (`openwarrant/done-test/`), shared by every worktree; an unchanged tree says
+  `default passed at <run>, tree unchanged` and does not run it.
+- The close names what `done_test` alone stands for: `N of M items have no test of their own;
+  done_test is the only evidence` (#462).
+- Claim, release, steal and usage events go to `openwarrant/events/<id>/journal.jsonl` under
+  the git common dir, never the tracked journal (#453, #454): `war start` leaves no diff, and
+  no absolute path or session id reaches a tracked file. Estimates and usage read both;
+  claim lines already committed stay and are read.
+- Done rides in the work's branch: closing a ticket on a branch other than the default one
+  keeps it out of `ready` elsewhere, and refuses a claim naming the branch, until the branch
+  is gone (#453).
+
 ## [1.0.0-alpha.9] — 2026-11-21
 
 ### Added
