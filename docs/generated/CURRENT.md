@@ -958,7 +958,7 @@ SAS revision **1.3.0** (accepted), sha256:`97c69198140b6312e0f4da4b19a5cd16a87ea
 
 ## Decisions
 
-11 accepted decision(s), expanded; 31 proposed, one line each.
+10 accepted decision(s), expanded; 28 proposed, one line each.
 
 ### OW-ADR-0001 — ADR OW-0001: Adopt `serde_jcs` as the RFC 8785 canonical JSON implementation
 
@@ -2156,103 +2156,6 @@ as before.
 The SAS stays accepted at 1.3.0 as rationale. New Warrants cite record ids
 and Format sections, not SAS `§` numbers.
 
-### OW-ADR-0035 — ADR OW-0035: Format 1.0 revision 4: masters in docs/work, hash ids, one ladder
-
-[source](../../docs/adr/atoms/OW-ADR-0035-format-revision-4-masters-and-ladder.md)
-
-# ADR OW-0035: Format 1.0 revision 4: masters in docs/work, hash ids, one ladder
-
-## Status
-
-Accepted 2026-11-18 by the repository owner, as editor and decider, after the 7-day
-review `docs/format/GOVERNANCE.md` requires. The owner approved these amendments on
-2026-11-07 as the direction for FORMAT-1.0 revision 4; a performer drafted the text and
-this record. FORMAT-1.0 as a whole stays a draft.
-
-## Context
-
-`docs/design/one-format.md` (#407) built one loader for every layout and listed
-normative text that waited for the editor:
-
-- §5 had no hash ids, no fixed ids and no rule for slugs or human numbers;
-- §4.1 and §4.3 named only `docs/warrants/` and `docs/tickets/`;
-- C.3 defines a subject digest, while `authorize` and `resolve` responses carry the
-  contract digest, a different value;
-- §4.1 had no wording for a document split across files.
-
-Separately, work and documents had no common ranking. `war` already derives a work
-order's level (Ticket, Warrant, Order) from two facts, a trigger and a required
-signature. Documents (specifications, ADRs, designs, guides) had no equivalent, two
-repositories had no named way to coordinate, and nothing said which of two
-disagreeing items governs or which a context compiler gives first.
-
-## Decision
-
-Revision 4 of FORMAT-1.0:
-
-1. **§5 ids.** New work orders are `w-<hex>`, new documents `d-<hex>`, the head of the
-   SHA-256 of a fresh UUIDv7. `spec` and `roadmap` are the only fixed ids. The slug is
-   in the file name only. A human number is a display ordinal from the main-only index
-   `docs/generated/numbers.tsv`, never in a file name.
-2. **§4.1, §4.3 layout.** Every new item is a master, `docs/work/<id>/<id>-<slug>.md`,
-   always a directory, its state beside it. `docs/` otherwise holds views generated
-   only on the main line. Older places stay readable and nothing moves.
-3. **C.3.** `authorize` and `resolve` responses carry the contract digest, which binds
-   every byte of the document; equal contract digests give equal subject digests. A
-   reader requires each digest a response carries to match, so a response that carries
-   the contract digest alone, as every earlier one does, still verifies.
-4. **§4.1 split masters.** A master may keep its sections in further files only when
-   joining them gives exactly the bytes a signature covers.
-5. **§4.6 the ladder.** Two kinds, shown by the id: work orders and documents. One
-   four-tier ladder, derived and never stored: Spec / Roadmap (the singletons), ADR /
-   Order (a required signature), Design / Warrant (a trigger), Guide / Ticket (nothing
-   extra). Documents declare `type:` (`spec`, `adr`, `design`, `guide`, `interface`),
-   checked against the derived tier (`format.type-tier`); a `kind:` that disagrees with
-   the id is refused (`format.kind-mismatch`). An interface is a Design-tier document
-   and the way two repositories coordinate. Every work order belongs to the Roadmap. A
-   signature on the Spec or the Roadmap covers its own text, never the items under it.
-   Higher tiers take precedence and are ranked first by the context compiler (§10.3).
-   Two built-in profiles, `design` and `guide`, give the lower document tiers a
-   profile.
-6. **Answers.** Who may answer a question follows the ladder: on a Ticket or a
-   Warrant, any actor but the asker; on an Order, or a question that asks for a person,
-   a person.
-7. **§10.3, §10.4 the context default.** Approved by the owner 2026-11-14 after the
-   alpha.7 field report: `war context` filled its 16000 bytes with completed sibling
-   phases, rejected options and specification frontmatter. Without `--preset`, a work
-   document or an item of one is compiled under `agent.min`: depth 2 over
-   `out:implements`, `in:constrains` and `in:evaluates`, and the parent's intent at
-   distance 1 (step `parent-intent`, walked no further), budget 16000. Any other
-   target keeps `agent`; `--full` is `agent` with no budget.
-
-### Options considered
-
-- **Kind from the profile's `form`.** Rejected: the Roadmap is a work order while the
-  `roadmap` profile's form is `document`, and a kind read from two places can disagree.
-  The id already carries the kind.
-- **A stored tier.** Rejected for the reason `war`'s levels are derived: a stored tier
-  can disagree with the fields that make it one.
-- **Tier ahead of distance in context order.** Rejected: it would give a distant Spec
-  record before the target's own text. Tier breaks ties within a distance.
-- **Every document type a profile.** Rejected: `adr` and `spec` already exist, and an
-  interface differs from a design in purpose, not in rules.
-
-## Consequences
-
-- Two branches never mint the same id, and renaming a slug moves no digest.
-- `war check` refuses a second Spec or Roadmap, a `type` that is not the derived
-  tier's, and a `kind` that disagrees with the id. Conformance cases 069-071 pass and
-  174-177 refuse, under `war` and the Python reader.
-- The repository's own `docs/sas/` and `docs/roadmap/` stay where they are; moving them
-  is a migration tool's job, and nothing signed moves.
-- Splitting a master (§4.1) is defined but not built: no tool writes or joins parts
-  yet, and a reader that meets `<id>.<NN>.md` today ignores it.
-- Conformance cases 311 and 312 hold the context default under `war` and
-  `context.py`: a work document gets `agent.min` with its parent's intent and no
-  sibling or rejected option; a requirement still gets `agent`'s walk.
-- The `--needs-human` question flag and the enforcement of who may answer are built
-  separately (agent/a8-questions); this revision gives the rule.
-
 ### Proposed
 
 - [OW-ADR-0009](../../docs/adr/atoms/OW-ADR-0009-openwarrant-bonsai-authority-seam.md) — ADR OW-0009: OpenWarrant owns work authority; Bonsai owns repository checks
@@ -2277,9 +2180,6 @@ Revision 4 of FORMAT-1.0:
 - [OW-ADR-0030](../../docs/adr/atoms/OW-ADR-0030-reviewed-subject-binding.md) — ADR OW-0030: Bind a verdict to the subject that was reviewed
 - [OW-ADR-0031](../../docs/adr/atoms/OW-ADR-0031-typed-records.md) — ADR OW-0031: Documents are typed records; a document's type selects its capabilities
 - [OW-ADR-0033](../../docs/adr/atoms/OW-ADR-0033-mission-control-and-herdr.md) — ADR OW-0033: Mission Control, with Herdr as an optional adapter
-- [OW-ADR-0034](../../docs/adr/atoms/OW-ADR-0034-answer-authority-follows-the-ladder.md) — ADR OW-0034: Who may answer a question follows the ladder
-- [OW-ADR-0036](../../docs/adr/atoms/OW-ADR-0036-lanes.md) — ADR OW-0036: Lanes: ordered paths of work that do not collide
-- [OW-ADR-0037](../../docs/adr/atoms/OW-ADR-0037-resources.md) — ADR OW-0037: Resources: one build cache, build slots, few worktrees, a cleanup lane
 - [OW-ADR-alpha6-unified-work-8956e](../../docs/adr/atoms/OW-ADR-alpha6-unified-work-8956e.md) — One Warrant model and a small daily loop
 - [OW-ADR-native-acceptance-7d21adfa](../../docs/adr/atoms/OW-ADR-native-acceptance-7d21adfa.md) — Version native acceptance separately from legacy resolution
 - [OW-ADR-native-inputs-98b57f41](../../docs/adr/atoms/OW-ADR-native-inputs-98b57f41.md) — Retain native verifier inputs as inert archive data
@@ -9709,7 +9609,7 @@ the app shows a `human` remedy and stops.
 | D-024 | allowed_signers.example states the rule | `docs/authority/allowed_signers.example` | verified |
 | D-025 | RESOLVING.md states the rule | `docs/RESOLVING.md` | drift |
 | D-026 | QUICKSTART.md: three questions, two signatures | `QUICKSTART.md` | drift |
-| D-027 | The init plants | `conformance/plants.d/99-init.sh` | drift |
+| D-027 | The init plants | `conformance/plants.d/99-init.sh` | verified |
 | D-028 | ratatui and crossterm, exact versions | `Cargo.toml` | drift |
 | D-029 | The lockfile | `Cargo.lock` | drift |
 | D-030 | The app | `crates/openwarrant-cli/src/tui/mod.rs` | drift |
@@ -10972,7 +10872,7 @@ assert it with.
 | D-008 | core: the phase range from the record | `crates/openwarrant-core/src/traceability.rs` | drift |
 | D-009 | core: status types and the corrected fallback | `crates/openwarrant-core/src/status.rs` | verified |
 | D-010 | cli: the loader | `crates/openwarrant-cli/src/repo.rs` | drift |
-| D-011 | cli: war roadmap | `crates/openwarrant-cli/src/roadmap_cmd.rs` | drift |
+| D-011 | cli: war roadmap | `crates/openwarrant-cli/src/roadmap_cmd.rs` | verified |
 | D-012 | cli: the edit machine | `crates/openwarrant-cli/src/roadmap_edit.rs` | verified |
 | D-013 | cli: the four checks | `crates/openwarrant-cli/src/check.rs` | drift |
 | D-014 | cli: Objectives from the record | `crates/openwarrant-cli/src/status.rs` | not_content_addressed |
@@ -12216,12 +12116,12 @@ would answer the owner's question with a number nobody measured.
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | The synthetic corpus generator | `tools/scale/synth-corpus.sh` | drift |
+| D-001 | The synthetic corpus generator | `tools/scale/synth-corpus.sh` | verified |
 | D-002 | The declared budget | `tools/scale/budget.toml` | verified |
 | D-003 | The budget gate | `tools/scale/budget.sh` | verified |
 | D-004 | The 1,000-Warrant measurement | `docs/scale/baseline-1000.json` | verified |
 | D-005 | Journals, archiving and the budget, answered from the numbers | `docs/RETENTION.md` | drift |
-| D-006 | The retention plants | `conformance/plants.d/52-retention.sh` | drift |
+| D-006 | The retention plants | `conformance/plants.d/52-retention.sh` | verified |
 
 #### OW-WAR-0121 — Storage: atomic writes, crash recovery, and migration of retained artifacts
 
@@ -12925,7 +12825,7 @@ breaking the corpus.
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | The grammar of the SAS 1.1.0 atom format: standard and tool conformance, divergences, proposed SAS text | `docs/GRAMMAR.md` | drift |
+| D-001 | The grammar of the SAS 1.1.0 atom format: standard and tool conformance, divergences, proposed SAS text | `docs/GRAMMAR.md` | verified |
 | D-002 | atom.header: the atom header checked against its manifest entry | `crates/openwarrant-cli/src/repo.rs` | drift |
 | D-003 | The grammar plants: header, reader, positive controls, drift control | `conformance/plants.d/57-grammar.sh` | verified |
 | D-004 | The dispatch-bundle test fixture writes a well-formed atom header (AM-001) | `crates/openwarrant-cli/tests/dispatch_bundle_cli.rs` | verified |
@@ -15745,7 +15645,7 @@ Required at `basic`. The load-bearing obligations are OBL-002 and OBL-003:
 | D-008 | The second friction baseline, with intake | `docs/friction/baseline-2.json` | verified |
 | D-009 | Intake against a prompt and a Jira ticket | `docs/FRICTION.md` | verified |
 | D-010 | How an issue becomes a Warrant, and what closes it | `docs/agents/issue-tracker.md` | drift |
-| D-011 | The intake plants | `conformance/plants.d/54-intake.sh` | drift |
+| D-011 | The intake plants | `conformance/plants.d/54-intake.sh` | verified |
 | D-012 | war plan --issue / --issue-file flags and their wiring into the plan handler (AM-002) | `crates/openwarrant-cli/src/lib.rs` | drift |
 | D-013 | Open intake questions as human answer acts in war next (AM-002) | `crates/openwarrant-cli/src/next.rs` | drift |
 | D-014 | An issue input on the war_plan_* MCP tools (AM-002) | `crates/openwarrant-cli/src/mcp/tools.rs` | drift |
@@ -16118,7 +16018,7 @@ the working form is what keeps the contract corpus unchanged.
 | D-001 | The ticket profile: a working form of delivery | `profiles/ticket.toml` | verified |
 | D-002 | The registry's working form (form, core_roles, BadForm) | `crates/openwarrant-core/src/role.rs` | drift |
 | D-003 | A Warrant naming a working-form profile is refused | `crates/openwarrant-core/src/manifest.rs` | verified |
-| D-004 | Ticket manifest, hash ids, checklist parser and writer | `crates/openwarrant-core/src/ticket.rs` | drift |
+| D-004 | Ticket manifest, hash ids, checklist parser and writer | `crates/openwarrant-core/src/ticket.rs` | verified |
 | D-005 | The ticket module | `crates/openwarrant-core/src/lib.rs` | drift |
 | D-006 | The ticket commands | `crates/openwarrant-cli/src/ticket/mod.rs` | drift |
 | D-007 | Claims: hard-link locks, steal, release | `crates/openwarrant-cli/src/ticket/claim.rs` | drift |
@@ -19907,7 +19807,7 @@ The Identifier Registry does not exist. Until it does, an allocated enterprise I
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | Identity allocation and the unallocated enterprise id (§101.5) | `crates/openwarrant-core/src/identity.rs` | drift |
+| D-001 | Identity allocation and the unallocated enterprise id (§101.5) | `crates/openwarrant-core/src/identity.rs` | verified |
 
 #### OW-WAR-0030 — Implement portable preservation: one-file export and round trip
 
@@ -27977,7 +27877,7 @@ responder must not read as "waiting normally".
 | D-002 | war perform: question, spend and attempt admission; perform.ended | `crates/openwarrant-cli/src/perform.rs` | verified |
 | D-003 | [perform] allow_unmetered, hard_spend_cap, max_repairs, max_recoveries | `crates/openwarrant-core/src/config.rs` | not_content_addressed |
 | D-004 | This repository's allow_unmetered = true | `openwarrant.toml` | drift |
-| D-005 | How the hotline blocks, who can answer, and the time, spend and attempt defaults | `docs/HOTLINE.md` | drift |
+| D-005 | How the hotline blocks, who can answer, and the time, spend and attempt defaults | `docs/HOTLINE.md` | verified |
 | D-006 | The hotline-defaults plants | `conformance/plants.d/52-hotline-defaults.sh` | verified |
 | D-007 | The cancel plants state allow_unmetered for their scratch config (AM-002) | `conformance/plants.d/60-perform-cancel.sh` | verified |
 | D-008 | The token plants state allow_unmetered for their scratch config (AM-002) | `conformance/plants.d/83-tokens.sh` | verified |
@@ -30028,7 +29928,7 @@ and human administrator confirmation of GitHub settings.
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | Warrant-bound Bonsai evidence adapter | `crates/openwarrant-cli/src/bonsai.rs` | drift |
+| D-001 | Warrant-bound Bonsai evidence adapter | `crates/openwarrant-cli/src/bonsai.rs` | verified |
 | D-002 | Machine scope bound into the compilation basis | `bonsai.toml` | verified |
 
 #### OW-WAR-0059 — Commit gate receipts as evidence and record the first resolutions
@@ -37916,7 +37816,7 @@ once, at acceptance, after the blind verifier.
 | D-011 | cli: the batch act carries class acts | `crates/openwarrant-cli/src/batch_cmd.rs` | not_content_addressed |
 | D-012 | cli: no covered path taken from work in flight | `crates/openwarrant-cli/src/ownership.rs` | drift |
 | D-013 | cli: a covered Warrant is never resolved by a policy service | `crates/openwarrant-cli/src/resolve.rs` | verified |
-| D-014 | the plants | `conformance/plants.d/69-standing.sh` | drift |
+| D-014 | the plants | `conformance/plants.d/69-standing.sh` | verified |
 | D-015 | docs/SIGNING.md: routine work under a standing authorization | `docs/SIGNING.md` | verified |
 | D-016 | CONTEXT.md: the term | `CONTEXT.md` | drift |
 | D-017 | cli: the class acts and the covered verdict | `crates/openwarrant-cli/src/authority_check.rs` | not_content_addressed |
@@ -38626,16 +38526,16 @@ OBL-004's.
 |---|---|---|---|
 | D-001 | Build identity: gather and classify, shared by build.rs and the crate | `crates/openwarrant-cli/src/build_identity.rs` | verified |
 | D-002 | build.rs: the identity embedded at build time; a release build that is not what it says does not build | `crates/openwarrant-cli/build.rs` | verified |
-| D-003 | install.rs: identity, precedence, default channel, verification before switching, update.unmanaged, remedy | `crates/openwarrant-cli/src/install.rs` | drift |
+| D-003 | install.rs: identity, precedence, default channel, verification before switching, update.unmanaged, remedy | `crates/openwarrant-cli/src/install.rs` | verified |
 | D-004 | notice.rs: the cached, detached, opt-out release notice | `crates/openwarrant-cli/src/notice.rs` | verified |
 | D-005 | lib.rs: the version string, version --probe, __release-check, the notice hook, update's default channel | `crates/openwarrant-cli/src/lib.rs` | drift |
 | D-006 | tui/mod.rs binary_row: compares identity, names the remedy | `crates/openwarrant-cli/src/tui/mod.rs` | drift |
-| D-007 | install.sh against the current release contract, into the managed layout | `install.sh` | drift |
+| D-007 | install.sh against the current release contract, into the managed layout | `install.sh` | verified |
 | D-008 | release.yml: OPENWARRANT_RELEASE_TAG at build, install.sh attached | `.github/workflows/release.yml` | drift |
 | D-009 | The install document | `docs/INSTALL.md` | drift |
 | D-010 | README.md: a pointer to docs/INSTALL.md | `README.md` | drift |
 | D-011 | QUICKSTART.md step 0: a pointer to docs/INSTALL.md | `QUICKSTART.md` | drift |
-| D-012 | The update, notice, bootstrap and identity plants | `conformance/plants.d/61-update.sh` | drift |
+| D-012 | The update, notice, bootstrap and identity plants | `conformance/plants.d/61-update.sh` | verified |
 
 #### OW-WAR-0144 — Amending an authorization keeps the superseded one beside it, as a retired response is kept
 

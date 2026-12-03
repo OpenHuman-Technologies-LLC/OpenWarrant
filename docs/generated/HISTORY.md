@@ -4075,363 +4075,6 @@ never holds a key, and what it cannot answer reads UNKNOWN, not as a shorter fle
 - Herdr's API moving can break the adapter and nothing else. Conformance holds this with
   a stub daemon, and a real terminal run of the app needs neither Herdr nor an agent.
 
-### OW-ADR-0034 — ADR OW-0034: Who may answer a question follows the ladder (`proposed`)
-
-[source](../../docs/adr/atoms/OW-ADR-0034-answer-authority-follows-the-ladder.md)
-
-# ADR OW-0034: Who may answer a question follows the ladder
-
-## Status
-
-Proposed, for the owner's signing queue. A performer wrote it from the owner's
-decisions of 2026-11-07. It supersedes OW-WAR-0069's rule that only a human answers,
-for Tickets and Warrants; for an Order that rule stands.
-
-## Context
-
-OW-WAR-0069 (the hotline) let an agent ask and only a person answer, through
-`docs/authority/roles.toml` by actor kind. The ladder came later: an item is a
-Ticket, a Warrant or an Order (`CONTEXT.md`), and only an Order needs a person.
-
-In a multi-agent session, an orchestrating agent could not answer its worker's design
-question on a Warrant: `war plan answer` refused it as an agent, and the repository had
-no roles file at all, so nobody could answer. The question also reached nobody; the
-orchestrator had to go looking for it.
-
-The owner decided: "The answer should follow the same level of work, the same ladder
-as everyone else", and "Make it so questions are easily picked up and found,
-automatically go to orchestrators like humans or other agents, and are done quickly."
-
-## Decision
-
-Who may answer follows the level of the work the question is on:
-
-- **Ticket or Warrant:** any actor except the asker. The answer records who answered and
-  their kind, `agent` or `person`. A Warrant's trigger still decides when it is done.
-- **Order, or signed text:** a person. A directory Warrant past `draft` counts as signed
-  text. An intake question, which asks what a person's input meant, needs a person too.
-- **Any level, asked with `--needs-human`:** a person.
-- **A level that cannot be read:** a person. The level is never guessed down.
-- **The asker answering itself:** refused by name, `question.own`.
-
-Who is a person: with a register (`docs/authority/roles.toml`), the register decides, by
-the actor's assignment, and an agent session cannot answer as a person it names. With
-none, a person is whoever is at a terminal, with a git identity, in no agent session
-(one of the harness session ids `war` already reads). Every other caller is an agent.
-An answer's `answered_by` is an attribution, not a proof, as before: a signature binds
-an act, and an answer is not one.
-
-Asking names a party. It is the holder of the parent work (`part_of`), else the actor
-that dispatched the session (`war start --worktree` records it as
-`OPENWARRANT_DISPATCHER`), else the work's creator, else anyone. It is never the asker,
-and a question that needs a person is asked of a person. Both halves are W3 notices
-(`ticket/live.rs`): the party sees the question in `war status`, `war status --next`,
-`war view prime` and Mission Control until it is answered. The asker hears the answer
-once. One spelling serves agents and people, `war plan note <id> --ask` and
-`--answer`, and MCP `war_note` takes the same arguments.
-
-## Consequences
-
-- An orchestrator answers its workers without a roles file, and without a person in
-  the loop for work that never needed one.
-- The frontier's `question.no-responder` fires only when a register exists and names no
-  person: with none, the person at a terminal can answer.
-- A ticket's questions live in `docs/questions/<id>/`, outside the ticket store. An
-  answer is written where the question was asked, in another worktree of the same clone
-  too. Another clone hears the notice, but answers once the record reaches it.
-- A terminal and a git identity are weak evidence of a person. They are as strong as an
-  `--as` name in a register, which was the bar before, and an Order still ends in a
-  signature that is strong evidence.
-- OW-WAR-0069's delivered text says only a human answers. That stays true for Orders.
-  For Tickets and Warrants this ADR replaces it.
-
-### OW-ADR-0035 — ADR OW-0035: Format 1.0 revision 4: masters in docs/work, hash ids, one ladder (`accepted`)
-
-[source](../../docs/adr/atoms/OW-ADR-0035-format-revision-4-masters-and-ladder.md)
-
-# ADR OW-0035: Format 1.0 revision 4: masters in docs/work, hash ids, one ladder
-
-## Status
-
-Accepted 2026-11-18 by the repository owner, as editor and decider, after the 7-day
-review `docs/format/GOVERNANCE.md` requires. The owner approved these amendments on
-2026-11-07 as the direction for FORMAT-1.0 revision 4; a performer drafted the text and
-this record. FORMAT-1.0 as a whole stays a draft.
-
-## Context
-
-`docs/design/one-format.md` (#407) built one loader for every layout and listed
-normative text that waited for the editor:
-
-- §5 had no hash ids, no fixed ids and no rule for slugs or human numbers;
-- §4.1 and §4.3 named only `docs/warrants/` and `docs/tickets/`;
-- C.3 defines a subject digest, while `authorize` and `resolve` responses carry the
-  contract digest, a different value;
-- §4.1 had no wording for a document split across files.
-
-Separately, work and documents had no common ranking. `war` already derives a work
-order's level (Ticket, Warrant, Order) from two facts, a trigger and a required
-signature. Documents (specifications, ADRs, designs, guides) had no equivalent, two
-repositories had no named way to coordinate, and nothing said which of two
-disagreeing items governs or which a context compiler gives first.
-
-## Decision
-
-Revision 4 of FORMAT-1.0:
-
-1. **§5 ids.** New work orders are `w-<hex>`, new documents `d-<hex>`, the head of the
-   SHA-256 of a fresh UUIDv7. `spec` and `roadmap` are the only fixed ids. The slug is
-   in the file name only. A human number is a display ordinal from the main-only index
-   `docs/generated/numbers.tsv`, never in a file name.
-2. **§4.1, §4.3 layout.** Every new item is a master, `docs/work/<id>/<id>-<slug>.md`,
-   always a directory, its state beside it. `docs/` otherwise holds views generated
-   only on the main line. Older places stay readable and nothing moves.
-3. **C.3.** `authorize` and `resolve` responses carry the contract digest, which binds
-   every byte of the document; equal contract digests give equal subject digests. A
-   reader requires each digest a response carries to match, so a response that carries
-   the contract digest alone, as every earlier one does, still verifies.
-4. **§4.1 split masters.** A master may keep its sections in further files only when
-   joining them gives exactly the bytes a signature covers.
-5. **§4.6 the ladder.** Two kinds, shown by the id: work orders and documents. One
-   four-tier ladder, derived and never stored: Spec / Roadmap (the singletons), ADR /
-   Order (a required signature), Design / Warrant (a trigger), Guide / Ticket (nothing
-   extra). Documents declare `type:` (`spec`, `adr`, `design`, `guide`, `interface`),
-   checked against the derived tier (`format.type-tier`); a `kind:` that disagrees with
-   the id is refused (`format.kind-mismatch`). An interface is a Design-tier document
-   and the way two repositories coordinate. Every work order belongs to the Roadmap. A
-   signature on the Spec or the Roadmap covers its own text, never the items under it.
-   Higher tiers take precedence and are ranked first by the context compiler (§10.3).
-   Two built-in profiles, `design` and `guide`, give the lower document tiers a
-   profile.
-6. **Answers.** Who may answer a question follows the ladder: on a Ticket or a
-   Warrant, any actor but the asker; on an Order, or a question that asks for a person,
-   a person.
-7. **§10.3, §10.4 the context default.** Approved by the owner 2026-11-14 after the
-   alpha.7 field report: `war context` filled its 16000 bytes with completed sibling
-   phases, rejected options and specification frontmatter. Without `--preset`, a work
-   document or an item of one is compiled under `agent.min`: depth 2 over
-   `out:implements`, `in:constrains` and `in:evaluates`, and the parent's intent at
-   distance 1 (step `parent-intent`, walked no further), budget 16000. Any other
-   target keeps `agent`; `--full` is `agent` with no budget.
-
-### Options considered
-
-- **Kind from the profile's `form`.** Rejected: the Roadmap is a work order while the
-  `roadmap` profile's form is `document`, and a kind read from two places can disagree.
-  The id already carries the kind.
-- **A stored tier.** Rejected for the reason `war`'s levels are derived: a stored tier
-  can disagree with the fields that make it one.
-- **Tier ahead of distance in context order.** Rejected: it would give a distant Spec
-  record before the target's own text. Tier breaks ties within a distance.
-- **Every document type a profile.** Rejected: `adr` and `spec` already exist, and an
-  interface differs from a design in purpose, not in rules.
-
-## Consequences
-
-- Two branches never mint the same id, and renaming a slug moves no digest.
-- `war check` refuses a second Spec or Roadmap, a `type` that is not the derived
-  tier's, and a `kind` that disagrees with the id. Conformance cases 069-071 pass and
-  174-177 refuse, under `war` and the Python reader.
-- The repository's own `docs/sas/` and `docs/roadmap/` stay where they are; moving them
-  is a migration tool's job, and nothing signed moves.
-- Splitting a master (§4.1) is defined but not built: no tool writes or joins parts
-  yet, and a reader that meets `<id>.<NN>.md` today ignores it.
-- Conformance cases 311 and 312 hold the context default under `war` and
-  `context.py`: a work document gets `agent.min` with its parent's intent and no
-  sibling or rejected option; a requirement still gets `agent`'s walk.
-- The `--needs-human` question flag and the enforcement of who may answer are built
-  separately (agent/a8-questions); this revision gives the rule.
-
-### OW-ADR-0036 — ADR OW-0036: Lanes: ordered paths of work that do not collide (`proposed`)
-
-[source](../../docs/adr/atoms/OW-ADR-0036-lanes.md)
-
-# ADR OW-0036: Lanes: ordered paths of work that do not collide
-
-## Status
-
-Proposed 2026-11-20. Directed by the repository owner the same day: lanes decide
-what work goes first and last, one runner works each lane, and agents stay where
-they are best. Lanes ship in alpha.9 as the `war` extension (FORMAT-1.0 section 7),
-which needs no format revision. They are put to the editor for the core, as a
-minor version, only after the Argos release rounds have tested them.
-
-## Context
-
-The owner's working method is plan doc → lane briefs → lanes → gate → tag and
-release. Tickets say what to do but not where. Two agents with good tickets can
-still edit the same module. When one model writes an abstraction, a second
-extends it and a third replaces it, the intent is lost.
-
-Most of what a lane needs already exists:
-
-- `paths` is a core key (FORMAT-1.0 3.3): the globs a piece of work touches.
-- A claim carries its `paths` (`ticket::scopes::Coordination`), and
-  `scopes::conflict` already refuses two overlapping claims when work is scheduled.
-- `part_of` and `depends_on` are core relations. `war frontier` and `ready` follow
-  them.
-- `war done` holds an item to its level (`ticket::enforce`). For a Warrant, its
-  trigger is the completion gate.
-
-What is missing: a named, ordered path of work for one runner; overlap checked
-when the plan is written, not only when work is taken; and a check that the work
-stayed inside its paths.
-
-## Decision
-
-1. **A lane is a parent work item marked `war.lane: true`.** Its items are
-   `part_of` it and run in `depends_on` order. One runner, an agent or an
-   orchestrator, works a lane from start to end. An item may be a ticket or a
-   Warrant. A Warrant's gate is its completion trigger, so the runner cannot pass it
-   until the gate passes.
-2. **The lane's `paths` are what it owns.** An item's own `paths`, if it has any,
-   must sit inside its lane's.
-3. **`war.for`** names who the work suits: an agent (`claude`, `codex`, `gemini`)
-   or a role (`data-engineer`). It works on a lane or on any item. It is a
-   recommendation only: nothing refuses an agent that does not match it.
-4. **Lanes do not overlap.** `war check` refuses two lanes whose `paths` overlap
-   (`lane.overlap`, using `scopes::overlaps`) unless one depends on the other.
-   Lanes in sequence may share files. Lanes running at the same time may not.
-5. **A lane's work stays in its paths.** `war done` on a lane item compares the
-   lane claim's `base_revision` with the working tree. If any changed file lies
-   outside the lane's `paths`, it refuses (`lane.outside-paths`) and names each
-   file. Before any write, as `enforce` does.
-6. **Widening is recorded, not silent.** `war lane widen <lane> <glob>` adds the
-   glob to the lane's `paths` and journals `lane.widened` with its actor. It is
-   refused if the lane would then overlap another lane running at the same time.
-   It needs no signature.
-7. **A join** is an item that `depends_on` the last item of several lanes: a gate,
-   a tag, a release. Its actor is whoever the item names, so CI or a person.
-8. **`war.lane` is critical** (FORMAT-1.0 7.3): ignoring it would make `war done`
-   more permissive. A lane document therefore lists `requires: [war.lane]`, and
-   `war` writes that line for you. `war.for` refuses nothing, so it is not critical.
-9. **Commands:**
-   - `war lane new <name> --paths <glob>… [--for <who>] [--after <lane>]`
-   - `war create … --lane <name>` places the item last in the lane.
-   - `war start --lane <name>` hands over the lane's next ready item and claims
-     the lane's paths.
-   - `war ready --for <who>` filters by `war.for`.
-   - `war frontier` and `war status` show each lane, its next item and the joins.
-   - The Claude Code plugin's edit guard also denies edits outside the held
-     lane's paths.
-
-## Options considered
-
-- **New core keys `lane` and `for` (FORMAT revision 5).** The cleanest result, but
-  it costs a 7-day review before alpha.9 could ship lanes, and before anyone has
-  used them. Taken later, once tested.
-- **Ownership on each ticket instead of on the lane.** Rejected. Inside a lane
-  the work is sequential and cannot collide. Collisions happen between lanes, so
-  ownership belongs there.
-- **Warn instead of refuse when work leaves its paths.** Rejected. The agents
-  this is for are the ones that ignore warnings. `widen` is the honest way out.
-- **Restrict by symbol, not by file.** Deferred. Globs can be checked for every
-  harness and language today.
-
-## Consequences
-
-- Lanes need no new format version. A reader that does not know `war.lane` reports
-  every check over a lane document `UNKNOWN`, not `PASS`.
-- `paths` on an item that is not in a lane keeps its current meaning: coordination,
-  never a refusal at `war done`.
-- Work outside lanes is unchanged. Ordinary coding still needs no item.
-- The `war` prefix is listed in FORMAT-1.0 Appendix D by the editor. Until then,
-  `war check` warns `format.prefix-unregistered`.
-
-### OW-ADR-0037 — ADR OW-0037: Resources: one build cache, build slots, few worktrees, a cleanup lane (`proposed`)
-
-[source](../../docs/adr/atoms/OW-ADR-0037-resources.md)
-
-# ADR OW-0037: Resources: one build cache, build slots, few worktrees, a cleanup lane
-
-## Status
-
-Proposed 2026-11-20. Directed by the repository owner the same day: agents should
-use the machine well. One shared or seeded build cache, not ten cold builds; no
-forgotten worktrees; no new abstraction where one exists. The cleanup pass after
-the work (docs, architecture, resources) must always be possible, and it is the
-default. Ships in alpha.9 as `war` configuration and the `war` extension; no format
-revision.
-
-## Context
-
-Most of it exists. `worktrees.rs` registers every worktree `war` makes
-(`oh.war/managed-workspace/v1`, under the git common dir) and prunes conservatively.
-`war start` writes the harness settings `env` and `.openwarrant/session.json` in
-the worktree. Lanes (OW-ADR-0036) order the work. A claim lock is a temp file and a
-hard link. What is missing: a cache every worktree shares, a limit on concurrent
-builds, a limit on worktrees, an everyday cleanup, and a lane that does the pass.
-
-## Decision
-
-1. **`[resources.env]`**: variables every `war`-made worktree gets. `{common}` is the
-   clone's git common dir, so `CARGO_BUILD_BUILD_DIR = "{common}/openwarrant/build"`
-   is one cache for all of them. `war start` writes them to the Claude settings `env`
-   and to `.openwarrant/env` (`KEY=VALUE`, shell-quoted), and names them in one line
-   of the brief.
-2. **`war admin seed`** runs `[resources] seed` once in the main checkout with that
-   env and records the revision in `{common}/openwarrant/seed.json`. `war start`
-   adds one line when the seed is missing or its revision is not an ancestor of the
-   base. Nothing builds on its own.
-3. **Slots.** `war run <slot> -- CMD…` (canonically `war evidence run`) runs CMD with
-   the env while holding a slot: lock files `{common}/openwarrant/slots/<slot>.<n>.json`,
-   taken by hard link. `[resources.slots] build = 1` sets how many; an unconfigured
-   slot holds one. Waiting, it says once who holds it (actor, pid, since). A holder
-   whose pid is gone (or reused, by start time) is taken over, and that is said; a
-   holder in another pid namespace is never judged dead. The exit code is CMD's. A
-   holder that cannot be read is UNKNOWN: CMD does not run.
-4. **Worktrees.** A lane's items share one managed worktree on `war-go/<lane>`
-   (`war start --worktree <item>`, or `war start --lane <l> --worktree`).
-   `[resources] max_worktrees = N` refuses worktree N+1 (`resources.worktree-limit`),
-   naming the idle managed ones.
-5. **`war admin cleanup`** (also `war cleanup`) is the prune of `war admin worktrees`
-   with branches added: a dry run by default; `--apply` removes finished managed
-   worktrees and deletes `war-go/*` branches merged into the integration revision,
-   checked out nowhere and unclaimed (a compare-and-delete on the ref). `war done` on
-   a lane's last item and the plugin's Stop hook print at most one line about
-   leftovers. Neither blocks.
-6. **The cleanup lane.** With `[lanes] cleanup = true` (the default), `war plan lane
-   new` ensures one lane named `cleanup` that `depends_on` every work lane, owns `**`,
-   and holds three items: the docs pass, the architecture pass and the resource pass.
-   Its `war.for` is unset and its brief recommends a different runner. Ensuring it
-   is idempotent.
-7. **`war.reuse`**: a lane's list of paths or modules to build on, set with `war
-   plan lane new --reuse`, named in its runner's brief as `Reuse: …`. It refuses
-   nothing, so it is **not critical** (FORMAT-1.0 7.3) and is not listed in
-   `requires`.
-
-## Options considered
-
-- **A new verb for slots.** `war run` already names the service-stage run; a slot run
-  is told apart by `--`. A seventh daily verb would break the small surface (M12).
-- **Remove worktrees by age.** Rejected: an old worktree may hold work. The existing
-  conservative prune decides. File age is only the second signal for unknown
-  process activity, after every other rule has passed (see Consequences).
-- **Build automatically on `war start`.** Rejected: the owner asked for builds to be
-  deliberate. `war start` only says the seed is stale.
-
-## Consequences
-
-- A repository without `[resources]` is unchanged, except that `war plan lane new`
-  now adds the cleanup lane; `[lanes] cleanup = false` turns that off.
-- On a host that hides a same-user process, activity is UNKNOWN. Then, and only
-  then, a second signal decides: a worktree that passes every other rule and
-  nothing in which (`.git` aside) changed for `[resources] idle_after` (default
-  `24h`, `0` off) is idle and removable, and the row names that signal. A newer
-  file keeps it. Claims, a dirty tree and unmerged commits keep it regardless.
-- A slot is per clone (its common dir), not per machine.
-
-## Amendment 2026-12-02: the cleanup pass is opt-in and one ticket
-
-The Argos pair round (#465) found that the default cleanup lane, three tickets run
-after the gate, cost a fourth stretch of context and time with no benefit visible in
-the blind review. Decision 6 now reads: `[lanes] cleanup` defaults to **false**. With
-`cleanup = true`, `war plan lane new` ensures one ordinary ticket named `cleanup`
-(not a lane) that `depends_on` every work lane and carries a 3-line checklist: docs
-match what changed; each new type or module checked against existing ones; `war
-admin cleanup --apply`, its one line in the done message. Ensuring it is idempotent.
-A cleanup lane made by alpha.9 keeps working and is not rewritten.
-
 ### OW-ADR-alpha6-unified-work-8956e — One Warrant model and a small daily loop (`proposed`)
 
 [source](../../docs/adr/atoms/OW-ADR-alpha6-unified-work-8956e.md)
@@ -10904,7 +10547,7 @@ The Identifier Registry does not exist. Until it does, an allocated enterprise I
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | Identity allocation and the unallocated enterprise id (§101.5) | `crates/openwarrant-core/src/identity.rs` | drift |
+| D-001 | Identity allocation and the unallocated enterprise id (§101.5) | `crates/openwarrant-core/src/identity.rs` | verified |
 
 ### OW-WAR-0030 — Implement portable preservation: one-file export and round trip
 
@@ -15965,7 +15608,7 @@ and human administrator confirmation of GitHub settings.
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | Warrant-bound Bonsai evidence adapter | `crates/openwarrant-cli/src/bonsai.rs` | drift |
+| D-001 | Warrant-bound Bonsai evidence adapter | `crates/openwarrant-cli/src/bonsai.rs` | verified |
 | D-002 | Machine scope bound into the compilation basis | `bonsai.toml` | verified |
 
 ### OW-WAR-0055 — Compute the goal hierarchy: war status and the corpus projection
@@ -27491,7 +27134,7 @@ the app shows a `human` remedy and stops.
 | D-024 | allowed_signers.example states the rule | `docs/authority/allowed_signers.example` | verified |
 | D-025 | RESOLVING.md states the rule | `docs/RESOLVING.md` | drift |
 | D-026 | QUICKSTART.md: three questions, two signatures | `QUICKSTART.md` | drift |
-| D-027 | The init plants | `conformance/plants.d/99-init.sh` | drift |
+| D-027 | The init plants | `conformance/plants.d/99-init.sh` | verified |
 | D-028 | ratatui and crossterm, exact versions | `Cargo.toml` | drift |
 | D-029 | The lockfile | `Cargo.lock` | drift |
 | D-030 | The app | `crates/openwarrant-cli/src/tui/mod.rs` | drift |
@@ -28754,7 +28397,7 @@ assert it with.
 | D-008 | core: the phase range from the record | `crates/openwarrant-core/src/traceability.rs` | drift |
 | D-009 | core: status types and the corrected fallback | `crates/openwarrant-core/src/status.rs` | verified |
 | D-010 | cli: the loader | `crates/openwarrant-cli/src/repo.rs` | drift |
-| D-011 | cli: war roadmap | `crates/openwarrant-cli/src/roadmap_cmd.rs` | drift |
+| D-011 | cli: war roadmap | `crates/openwarrant-cli/src/roadmap_cmd.rs` | verified |
 | D-012 | cli: the edit machine | `crates/openwarrant-cli/src/roadmap_edit.rs` | verified |
 | D-013 | cli: the four checks | `crates/openwarrant-cli/src/check.rs` | drift |
 | D-014 | cli: Objectives from the record | `crates/openwarrant-cli/src/status.rs` | not_content_addressed |
@@ -30576,12 +30219,12 @@ would answer the owner's question with a number nobody measured.
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | The synthetic corpus generator | `tools/scale/synth-corpus.sh` | drift |
+| D-001 | The synthetic corpus generator | `tools/scale/synth-corpus.sh` | verified |
 | D-002 | The declared budget | `tools/scale/budget.toml` | verified |
 | D-003 | The budget gate | `tools/scale/budget.sh` | verified |
 | D-004 | The 1,000-Warrant measurement | `docs/scale/baseline-1000.json` | verified |
 | D-005 | Journals, archiving and the budget, answered from the numbers | `docs/RETENTION.md` | drift |
-| D-006 | The retention plants | `conformance/plants.d/52-retention.sh` | drift |
+| D-006 | The retention plants | `conformance/plants.d/52-retention.sh` | verified |
 
 ### OW-WAR-0121 — Storage: atomic writes, crash recovery, and migration of retained artifacts
 
@@ -31285,7 +30928,7 @@ breaking the corpus.
 
 | id | title | target | digest |
 |---|---|---|---|
-| D-001 | The grammar of the SAS 1.1.0 atom format: standard and tool conformance, divergences, proposed SAS text | `docs/GRAMMAR.md` | drift |
+| D-001 | The grammar of the SAS 1.1.0 atom format: standard and tool conformance, divergences, proposed SAS text | `docs/GRAMMAR.md` | verified |
 | D-002 | atom.header: the atom header checked against its manifest entry | `crates/openwarrant-cli/src/repo.rs` | drift |
 | D-003 | The grammar plants: header, reader, positive controls, drift control | `conformance/plants.d/57-grammar.sh` | verified |
 | D-004 | The dispatch-bundle test fixture writes a well-formed atom header (AM-001) | `crates/openwarrant-cli/tests/dispatch_bundle_cli.rs` | verified |
@@ -34830,7 +34473,7 @@ responder must not read as "waiting normally".
 | D-002 | war perform: question, spend and attempt admission; perform.ended | `crates/openwarrant-cli/src/perform.rs` | verified |
 | D-003 | [perform] allow_unmetered, hard_spend_cap, max_repairs, max_recoveries | `crates/openwarrant-core/src/config.rs` | not_content_addressed |
 | D-004 | This repository's allow_unmetered = true | `openwarrant.toml` | drift |
-| D-005 | How the hotline blocks, who can answer, and the time, spend and attempt defaults | `docs/HOTLINE.md` | drift |
+| D-005 | How the hotline blocks, who can answer, and the time, spend and attempt defaults | `docs/HOTLINE.md` | verified |
 | D-006 | The hotline-defaults plants | `conformance/plants.d/52-hotline-defaults.sh` | verified |
 | D-007 | The cancel plants state allow_unmetered for their scratch config (AM-002) | `conformance/plants.d/60-perform-cancel.sh` | verified |
 | D-008 | The token plants state allow_unmetered for their scratch config (AM-002) | `conformance/plants.d/83-tokens.sh` | verified |
@@ -38560,7 +38203,7 @@ Required at `basic`. The load-bearing obligations are OBL-002 and OBL-003:
 | D-008 | The second friction baseline, with intake | `docs/friction/baseline-2.json` | verified |
 | D-009 | Intake against a prompt and a Jira ticket | `docs/FRICTION.md` | verified |
 | D-010 | How an issue becomes a Warrant, and what closes it | `docs/agents/issue-tracker.md` | drift |
-| D-011 | The intake plants | `conformance/plants.d/54-intake.sh` | drift |
+| D-011 | The intake plants | `conformance/plants.d/54-intake.sh` | verified |
 | D-012 | war plan --issue / --issue-file flags and their wiring into the plan handler (AM-002) | `crates/openwarrant-cli/src/lib.rs` | drift |
 | D-013 | Open intake questions as human answer acts in war next (AM-002) | `crates/openwarrant-cli/src/next.rs` | drift |
 | D-014 | An issue input on the war_plan_* MCP tools (AM-002) | `crates/openwarrant-cli/src/mcp/tools.rs` | drift |
@@ -39409,7 +39052,7 @@ once, at acceptance, after the blind verifier.
 | D-011 | cli: the batch act carries class acts | `crates/openwarrant-cli/src/batch_cmd.rs` | not_content_addressed |
 | D-012 | cli: no covered path taken from work in flight | `crates/openwarrant-cli/src/ownership.rs` | drift |
 | D-013 | cli: a covered Warrant is never resolved by a policy service | `crates/openwarrant-cli/src/resolve.rs` | verified |
-| D-014 | the plants | `conformance/plants.d/69-standing.sh` | drift |
+| D-014 | the plants | `conformance/plants.d/69-standing.sh` | verified |
 | D-015 | docs/SIGNING.md: routine work under a standing authorization | `docs/SIGNING.md` | verified |
 | D-016 | CONTEXT.md: the term | `CONTEXT.md` | drift |
 | D-017 | cli: the class acts and the covered verdict | `crates/openwarrant-cli/src/authority_check.rs` | not_content_addressed |
@@ -40119,16 +39762,16 @@ OBL-004's.
 |---|---|---|---|
 | D-001 | Build identity: gather and classify, shared by build.rs and the crate | `crates/openwarrant-cli/src/build_identity.rs` | verified |
 | D-002 | build.rs: the identity embedded at build time; a release build that is not what it says does not build | `crates/openwarrant-cli/build.rs` | verified |
-| D-003 | install.rs: identity, precedence, default channel, verification before switching, update.unmanaged, remedy | `crates/openwarrant-cli/src/install.rs` | drift |
+| D-003 | install.rs: identity, precedence, default channel, verification before switching, update.unmanaged, remedy | `crates/openwarrant-cli/src/install.rs` | verified |
 | D-004 | notice.rs: the cached, detached, opt-out release notice | `crates/openwarrant-cli/src/notice.rs` | verified |
 | D-005 | lib.rs: the version string, version --probe, __release-check, the notice hook, update's default channel | `crates/openwarrant-cli/src/lib.rs` | drift |
 | D-006 | tui/mod.rs binary_row: compares identity, names the remedy | `crates/openwarrant-cli/src/tui/mod.rs` | drift |
-| D-007 | install.sh against the current release contract, into the managed layout | `install.sh` | drift |
+| D-007 | install.sh against the current release contract, into the managed layout | `install.sh` | verified |
 | D-008 | release.yml: OPENWARRANT_RELEASE_TAG at build, install.sh attached | `.github/workflows/release.yml` | drift |
 | D-009 | The install document | `docs/INSTALL.md` | drift |
 | D-010 | README.md: a pointer to docs/INSTALL.md | `README.md` | drift |
 | D-011 | QUICKSTART.md step 0: a pointer to docs/INSTALL.md | `QUICKSTART.md` | drift |
-| D-012 | The update, notice, bootstrap and identity plants | `conformance/plants.d/61-update.sh` | drift |
+| D-012 | The update, notice, bootstrap and identity plants | `conformance/plants.d/61-update.sh` | verified |
 
 ### OW-WAR-0144 — Amending an authorization keeps the superseded one beside it, as a retired response is kept
 
@@ -41087,7 +40730,7 @@ the working form is what keeps the contract corpus unchanged.
 | D-001 | The ticket profile: a working form of delivery | `profiles/ticket.toml` | verified |
 | D-002 | The registry's working form (form, core_roles, BadForm) | `crates/openwarrant-core/src/role.rs` | drift |
 | D-003 | A Warrant naming a working-form profile is refused | `crates/openwarrant-core/src/manifest.rs` | verified |
-| D-004 | Ticket manifest, hash ids, checklist parser and writer | `crates/openwarrant-core/src/ticket.rs` | drift |
+| D-004 | Ticket manifest, hash ids, checklist parser and writer | `crates/openwarrant-core/src/ticket.rs` | verified |
 | D-005 | The ticket module | `crates/openwarrant-core/src/lib.rs` | drift |
 | D-006 | The ticket commands | `crates/openwarrant-cli/src/ticket/mod.rs` | drift |
 | D-007 | Claims: hard-link locks, steal, release | `crates/openwarrant-cli/src/ticket/claim.rs` | drift |
