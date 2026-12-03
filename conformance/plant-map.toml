@@ -569,7 +569,17 @@ plants = ["130-small-surface.sh", "131-old-spellings.sh", "194-interactive.sh", 
 [[rule]]
 name = "lanes"
 paths = ["crates/openwarrant-cli/src/ticket/lanes.rs", "docs/adr/atoms/OW-ADR-0036-lanes.md"]
-plants = ["33?-lane-*.sh", "353-resources-cleanup-lane.sh"]
+plants = ["33?-lane-*.sh", "353-resources-cleanup-lane.sh", "376-plan-format.sh"]
+
+# The plan format (OW-ADR-0040): plans, their schema and fixtures, the recipe.
+[[rule]]
+name = "plans"
+paths = [
+    "crates/openwarrant-cli/src/ticket/plan_doc.rs", "crates/openwarrant-cli/src/ticket/plan_profile.toml",
+    "docs/adr/atoms/OW-ADR-0040-plan-format.md", "schemas/format/records/plan.v1.json",
+    "conformance/schemas/fixtures/plan/**",
+]
+plants = ["376-plan-format.sh", "370-context-budget.sh"]
 
 # Resources (OW-ADR-0037): the env, slots, the worktree limit, cleanup, the cleanup lane.
 [[rule]]

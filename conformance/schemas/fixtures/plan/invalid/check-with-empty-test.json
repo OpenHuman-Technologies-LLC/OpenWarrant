@@ -1,0 +1,95 @@
+{
+  "why": "OW-ADR-0040 decision 3: a check carries its test",
+  "expect": "should be non-empty",
+  "instance": {
+    "schema": "oh.war/plan/v1",
+    "path": "docs/plans/v1.md",
+    "title": "v1",
+    "summary": "v1: api and db",
+    "lanes": [
+      {
+        "id": "L-api",
+        "name": "api",
+        "title": "the api",
+        "line": 10,
+        "paths": [
+          "src/api/**"
+        ],
+        "for": "claude",
+        "items": [
+          {
+            "id": "i-101",
+            "text": "do a",
+            "checks": [
+              "CHK-1"
+            ],
+            "line": 14
+          },
+          {
+            "id": "i-102",
+            "text": "do b",
+            "after": [
+              "i-101"
+            ],
+            "checks": [
+              "CHK-1"
+            ],
+            "line": 15
+          }
+        ],
+        "applied": {
+          "lane": "w-268e",
+          "ticket": "w-a865"
+        }
+      },
+      {
+        "id": "L-db",
+        "name": "db",
+        "title": "the db",
+        "line": 17,
+        "paths": [
+          "src/db/**"
+        ],
+        "after": [
+          "L-api"
+        ],
+        "items": [
+          {
+            "id": "i-201",
+            "text": "do c",
+            "checks": [
+              "CHK-2"
+            ],
+            "line": 21
+          }
+        ],
+        "applied": {
+          "lane": "w-ddaf",
+          "ticket": "w-403f"
+        }
+      }
+    ],
+    "checks": [
+      {
+        "id": "CHK-1",
+        "title": "a works",
+        "line": 23,
+        "run": "",
+        "evaluates": [
+          "i-101",
+          "i-102"
+        ]
+      },
+      {
+        "id": "CHK-2",
+        "title": "c works",
+        "line": 27,
+        "run": "test -f src/db/ok",
+        "evaluates": [
+          "i-201"
+        ]
+      }
+    ],
+    "problems": []
+  }
+}

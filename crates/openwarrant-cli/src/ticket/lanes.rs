@@ -87,6 +87,18 @@ pub fn for_of(t: &Ticket) -> Option<String> {
     }
 }
 
+/// A one-line extension key of `t`'s frontmatter (`war.plan`), trimmed.
+#[must_use]
+pub fn ext_of(t: &Ticket, key: &str) -> Option<String> {
+    if !t.checklist_text.contains(key) {
+        return None;
+    }
+    match front(t)?.ext.get(key) {
+        Some(FieldValue::One(v)) if !v.trim().is_empty() => Some(v.trim().to_owned()),
+        _ => None,
+    }
+}
+
 /// `war.reuse` of `t` itself.
 #[must_use]
 pub fn reuse_of(t: &Ticket) -> Vec<String> {
@@ -129,6 +141,10 @@ impl Lane<'_> {
         let reuse = reuse_of(self.t);
         if !reuse.is_empty() {
             out.push(format!("Reuse: {}", reuse.join(", ")));
+        }
+        // OW-ADR-0040: the plan unit the lane was applied from, as a pointer.
+        if let Some(line) = super::plan_doc::pointer(self.t) {
+            out.push(line);
         }
         if self.is_cleanup() && self.for_who.is_none() {
             out.push(
@@ -393,7 +409,7 @@ pub fn outside(paths: &[String], changed: &[String], exempt: &[String]) -> Vec<S
     out
 }
 
-fn normalized(store: &Store, paths: &[String]) -> Result<Vec<String>, String> {
+pub(crate) fn normalized(store: &Store, paths: &[String]) -> Result<Vec<String>, String> {
     let mut out = paths
         .iter()
         .map(|p| scopes::normal(store, p))
@@ -497,6 +513,19 @@ pub fn new(
     after: &[String],
     reuse: &[String],
 ) -> Result<Outcome, RepoError> {
+    new_with(store, name, paths, for_who, after, reuse, None)
+}
+
+/// [`new`], with `war.plan` (OW-ADR-0040) when a plan applies the lane.
+pub fn new_with(
+    store: &Store,
+    name: &str,
+    paths: &[String],
+    for_who: Option<&str>,
+    after: &[String],
+    reuse: &[String],
+    plan: Option<&str>,
+) -> Result<Outcome, RepoError> {
     let name = name.trim();
     if name.is_empty() {
         return Ok(Outcome::refused(
@@ -578,6 +607,7 @@ pub fn new(
                 .map(|r| r.trim().to_owned())
                 .filter(|r| !r.is_empty())
                 .collect(),
+            plan: plan.map(str::to_owned),
             ..authoring::Scope::default()
         },
         tests: Vec::new(),

@@ -844,6 +844,67 @@ A lane (OW-ADR-0036) is an ordered path of work for one runner that owns the
 files it touches. Use lanes when several agents work one plan at once: each
 takes a lane, and the lanes cannot collide.
 
+### A plan: every lane in one file
+
+A plan (OW-ADR-0040) lays out a whole release in one document,
+`docs/plans/<name>.md`, and one call makes its lanes, tickets, items and tests.
+It is Format 1.0 with `profile: plan`, and it uses only records the format already has:
+
+```markdown
+---
+format: openwarrant/1.0
+profile: plan
+summary: "v0.7: interactivity and navigation"
+---
+# v0.7
+
+Scope: docs/notes/v0.7-scope.md. Gate: `cargo test --workspace`.
+
+## L-hit · lane — sandbox hit-testing
+paths: crates/sandbox/**
+war.for: claude
+
+- [ ] interactive targets and control keys (i-101)
+- [ ] hit_test maps a point to the topmost target (i-102, after i-101)
+
+## L-nav · lane — session navigation
+paths: crates/host/**, cli/**
+depends_on L-hit
+
+- [ ] Space scrolls when nothing is focused (i-201, after i-102)
+
+## CHK-2 · check — a click 2px outside a control hits nothing
+run: cargo test -p sandbox hit_margin
+evaluates i-101, i-102
+
+## CHK-17 · check — Space scrolls with nothing focused
+run: cargo test -p host space_scrolls
+evaluates i-201
+```
+
+```bash
+war plan lane apply v0.7 --dry-run    # what it would make; writes nothing
+war plan lane apply v0.7              # lanes, one ticket each, items under the plan's ids, each check as the item's test
+war start --lane hit             # the lane's ticket: open items, each item's test, `plan: docs/plans/v0.7.md:12 (L-hit)`
+war done <ticket>/i-102 --note "…"   # runs CHK-2; a fail ticks nothing
+war plan lane show v0.7 --lane nav    # one lane of the plan, with what it was applied as
+```
+
+- `war check` (and `war plan lane apply`, before it writes anything) refuses a check
+  without `run` (`plan.check-untested`), a check that evaluates no item
+  (`plan.check-unlinked`) or a lane (`plan.check-target`), an item no check
+  evaluates (`plan.item-unchecked`) or without an id (`plan.item-id-missing`),
+  lanes that overlap while running at the same time (`plan.lane-overlap`), a lane
+  without paths (`plan.lane-paths-missing`), an id that names nothing
+  (`plan.dangling`), and lanes that wait on each other (`plan.cycle`).
+- The tickets hold the state; the plan holds the shape. Applying again adds what an
+  applied lane lacks and never rewrites it. `war check` warns `plan.drift` when an
+  applied lane's ticket and the plan differ.
+- An item's checks run when `war done` ticks it; the ticket's close runs `[tickets]
+  done_test`. Lanes made by hand (below) keep working; a plan never adopts one.
+
+### Lanes by hand
+
 ```bash
 # plan: one lane per area, disjoint paths; a lane that builds on another runs after it
 war lane new api --paths crates/api --for claude

@@ -1,0 +1,107 @@
+{
+  "schema": "oh.war/plan/v1",
+  "path": "docs/plans/bad.md",
+  "title": "bad",
+  "lanes": [
+    {
+      "id": "L-x",
+      "name": "x",
+      "title": "x",
+      "line": 7,
+      "paths": [
+        "src/**"
+      ],
+      "items": [
+        {
+          "id": "i-a01",
+          "text": "untested step",
+          "checks": [],
+          "line": 10
+        },
+        {
+          "id": null,
+          "text": "no id step",
+          "checks": [],
+          "line": 11
+        }
+      ]
+    },
+    {
+      "id": "L-y",
+      "name": "y",
+      "title": "y",
+      "line": 13,
+      "paths": [
+        "src/api/**"
+      ],
+      "after": [
+        "L-nope"
+      ],
+      "items": [
+        {
+          "id": "i-b01",
+          "text": "y step",
+          "checks": [
+            "CHK-1"
+          ],
+          "line": 17
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "CHK-1",
+      "title": "no test",
+      "line": 19,
+      "evaluates": [
+        "i-b01"
+      ]
+    },
+    {
+      "id": "CHK-2",
+      "title": "nothing",
+      "line": 22,
+      "run": "true",
+      "evaluates": []
+    }
+  ],
+  "problems": [
+    {
+      "rule": "plan.item-unchecked",
+      "severity": "error",
+      "line": 10,
+      "message": "i-a01 (untested step) is evaluated by no check, so `war done` would run nothing for it: add it to a check's `evaluates`, or give it a `## CHK-<n> \u00b7 check` with `run:`"
+    },
+    {
+      "rule": "plan.item-id-missing",
+      "severity": "error",
+      "line": 11,
+      "message": "`no id step` has no id, so no check can name it: end the line with `(i-<hex>)`, e.g. `(i-101)`"
+    },
+    {
+      "rule": "plan.dangling",
+      "severity": "error",
+      "line": 13,
+      "message": "lane L-y: `depends_on L-nope` names no lane of this plan"
+    },
+    {
+      "rule": "plan.lane-overlap",
+      "severity": "error",
+      "line": 13,
+      "message": "lanes L-x and L-y run at the same time and overlap: src/** overlaps src/api/**. Make the paths disjoint, or `depends_on L-x`"
+    },
+    {
+      "rule": "plan.check-untested",
+      "severity": "error",
+      "line": 19,
+      "message": "CHK-1 has no test: give it `run: <the command that shows it>`; a check with no test is never run"
+    },
+    {
+      "rule": "plan.check-unlinked",
+      "severity": "error",
+      "line": 22,
+      "message": "CHK-2 evaluates no item, so nothing runs it: add `evaluates i-\u2026`"
+    }
+  ]
+}
