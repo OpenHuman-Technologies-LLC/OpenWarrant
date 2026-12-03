@@ -135,7 +135,7 @@ impl Harness {
     }
 
     /// `sha256:<hex>` of the session id: the record never holds the id.
-    fn digest(&self) -> String {
+    pub(crate) fn digest(&self) -> String {
         format!(
             "sha256:{}",
             openwarrant_compiler::sha256_hex(self.id().as_bytes())

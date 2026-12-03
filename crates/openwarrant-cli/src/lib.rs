@@ -120,6 +120,7 @@ pub mod schema_typescript;
 pub mod schemas;
 pub mod score;
 pub mod sdk;
+pub mod seen;
 pub mod session_usage;
 pub mod show;
 pub mod sign;
@@ -921,6 +922,10 @@ enum DailyCommand {
         here: bool,
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
+        /// Print every part again. A repeat `war start` in the same agent
+        /// session prints `unchanged (<digest>)` for a part it already gave.
+        #[arg(long, conflicts_with = "claim")]
+        full: bool,
     },
     /// Close a Warrant, or tick one item, and release the claim.
     ///
@@ -1048,6 +1053,9 @@ enum DailyCommand {
         /// only from a dated `[usage.prices]` table, as an estimate.
         #[arg(long, conflicts_with_all = ["alias", "timeline", "pending", "next", "ready", "view"])]
         usage: bool,
+        /// Print it again, though this agent session already has it.
+        #[arg(long)]
+        full: bool,
     },
     /// Check the records deterministically, without any agent.
     ///
@@ -2365,7 +2373,8 @@ enum ViewCommand {
         #[arg(long)]
         strict: bool,
         /// Everything, with no budget, however large: the `agent` walk
-        /// unless `--preset` names another.
+        /// unless `--preset` names another. Also prints it again when this
+        /// agent session already holds it.
         #[arg(long, conflicts_with_all = ["budget", "tokens", "strict"])]
         full: bool,
         /// The preset: agent, agent.min, human, review or resume. Default:
@@ -3888,12 +3897,19 @@ fn ticket_answer(mode: output::Mode, command: &str, outcome: &ticket::Outcome) -
             let mut result = outcome.result.clone();
             // `war start --json` names a host instruction file by path and
             // digest; over MCP the client may not have read it, so `war_start`
-            // keeps delivering it whole.
-            if command == "start"
-                && let Some(md) = result["context"]["projection"]["markdown"].as_str()
-            {
-                result["context"]["projection"]["markdown"] =
-                    serde_json::json!(context::task::lean_markdown(md));
+            // keeps delivering it whole. It is also the answer an agent pays
+            // for on every later turn: compact, and without what it says twice.
+            if command == "start" {
+                if let Some(md) = result["context"]["projection"]["markdown"].as_str() {
+                    result["context"]["projection"]["markdown"] =
+                        serde_json::json!(context::task::lean_markdown(md));
+                }
+                context::task::lean_start(&mut result);
+                println!(
+                    "{}",
+                    output::envelope_compact(command, &outcome.report, Some(result))
+                );
+                return output::exit_code(&outcome.report);
             }
             println!(
                 "{}",
@@ -4620,8 +4636,10 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
             alias,
             timeline,
             pending,
+            full,
             ..
         } => {
+            seen::set_full(full);
             let repository = ctx.open_repo()?;
             // One-shot and read-only: the tree does not move under it (t-eca6).
             gate_cmd::source::remember_tree_reads();
@@ -4736,9 +4754,17 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                     // A few lines, not the projection: an agent reads every
                     // byte of this. `--verbose` is the arm below.
                     output::Mode::Human if !output::verbose() => {
-                        print!("{}", asked_of_you(&repository));
+                        // What the records say first, who is asking last: the
+                        // first lines of two sessions agree.
                         let brief = status_brief::Brief::read(&repository);
-                        print!("{}", brief.render());
+                        let said = format!("{}{}", brief.render(), asked_of_you(&repository));
+                        // A repeat in the same agent session says only that
+                        // nothing moved, unless something unreadable did.
+                        if brief.unknown.is_empty() {
+                            print!("{}", seen::once(&repository.root, "status", &said));
+                        } else {
+                            print!("{said}");
+                        }
                         for why in &brief.unknown {
                             eprintln!("UNKNOWN (status.unreadable): {why}");
                         }
@@ -5053,8 +5079,10 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
             paths,
             actor,
             lane,
+            full,
             ..
         } => {
+            seen::set_full(full);
             let mut id = (!id.is_empty()).then(|| id.join(" "));
             if worktree && let Some(lane) = &lane {
                 ticket::cache::permit();
@@ -5102,6 +5130,9 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
             resources::after_start(&repository.root, &mut outcome);
             refresh_index_after_touching(&repository, &store, &outcome);
             ticket::next_file::after(&store, &outcome);
+            if matches!(mode, output::Mode::Human) {
+                seen::start(&repository.root, &mut outcome);
+            }
             Ok(ticket_answer(mode, "start", &outcome))
         }
         DailyCommand::Check {
@@ -7597,6 +7628,7 @@ fn run_view(ctx: &Ctx, command: ViewGroup) -> Result<u8, Box<dyn std::error::Err
                 view: None,
                 interactive: false,
                 usage: false,
+                full: false,
             },
         ),
     }
@@ -7772,6 +7804,7 @@ fn run_view_member(ctx: &Ctx, command: ViewCommand) -> Result<u8, Box<dyn std::e
             index,
             history,
         } => {
+            seen::set_full(full);
             let repository = ctx.open_repo()?;
             // One-shot and read-only: the tree does not move under it (t-eca6).
             // Without this each receipt walked the checkout again, 228

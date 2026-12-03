@@ -391,7 +391,18 @@ pub fn exit_code(report: &Report) -> u8 {
 /// Render the envelope for a report.
 #[must_use]
 pub fn envelope(command: &str, report: &Report, result: Option<serde_json::Value>) -> String {
-    envelope_with_status(command, report, result, exit_code(report))
+    envelope_with_status(command, report, result, exit_code(report), true)
+}
+
+/// [`envelope`] without its indentation: the same value, about a fifth
+/// smaller, for the answers an agent pays for on every later turn.
+#[must_use]
+pub fn envelope_compact(
+    command: &str,
+    report: &Report,
+    result: Option<serde_json::Value>,
+) -> String {
+    envelope_with_status(command, report, result, exit_code(report), false)
 }
 
 fn envelope_with_status(
@@ -399,6 +410,7 @@ fn envelope_with_status(
     report: &Report,
     result: Option<serde_json::Value>,
     status: u8,
+    pretty: bool,
 ) -> String {
     // W3: an owed notice rides in `notes`, where a reader of the JSON sees it.
     let mut notes = report.notes.clone();
@@ -437,7 +449,12 @@ fn envelope_with_status(
     };
     // Pretty, and only ever the envelope on stdout: rmcp and any pipe reader
     // depend on stdout being one JSON value.
-    serde_json::to_string_pretty(&e).unwrap_or_else(|err| {
+    let rendered = if pretty {
+        serde_json::to_string_pretty(&e)
+    } else {
+        serde_json::to_string(&e)
+    };
+    rendered.unwrap_or_else(|err| {
         format!(
             "{{\"schema\":\"{SCHEMA}\",\"command\":{command:?},\"diagnostics\":[{{\"severity\":\"error\",\"rule\":\"cli.serialize\",\"file\":null,\"message\":{:?}}}],\"notes\":[],\"counts\":{{\"pass\":0,\"warn\":0,\"unknown\":0,\"error\":1,\"worst\":\"error\"}},\"verdict\":\"not_ready\",\"verdict_line\":\"NOT READY\",\"exit_code\":{status}}}",
             err.to_string()
@@ -494,7 +511,7 @@ pub fn error_with_status(mode: Mode, message: &str, status: u8) {
             let _ = writeln!(
                 out,
                 "{}",
-                envelope_with_status("error", &report, None, status)
+                envelope_with_status("error", &report, None, status, true)
             );
         }
     }

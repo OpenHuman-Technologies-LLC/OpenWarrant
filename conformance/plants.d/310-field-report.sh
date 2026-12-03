@@ -8,8 +8,8 @@
 #   `war check` says so at the document, never at a manifest it has none of;
 #   `war check run` twice with no edit stales nothing, nor does a ticket
 #   created meanwhile; an edit to a source file does;
-#   `war start` prints the records its task packet selects and nothing else,
-#   and a record too long for the brief is listed with the cut said;
+#   `war start` points at the records its task packet selects (path:line, no
+#   body) and nothing else, and a record too long for the brief is still one line;
 #   work waits on the phases its phase depends on, by name, and `war start`
 #   on it is refused; once that phase holds no open work it is ready;
 #   `part_of` a phase shows its title, and an undeclared one reads unknown;
@@ -189,12 +189,12 @@ fi
 
 # ---- group 3: start carries what the work rests on, and says a default name -----
 FR_OUT=$(fr start "$FR_T3" 2>&1); FR_S=$?
-if [[ $FR_S -eq 0 ]] && grep -q 'REQ-MARK' <<<"$FR_OUT" && grep -q 'CON-MARK' <<<"$FR_OUT" && grep -q 'DEC-MARK' <<<"$FR_OUT" \
-    && grep -q '^> REQ-ws-1 · requirement · SPEC.md:' <<<"$FR_OUT" \
-    && ! grep -q 'OPT-MARK\|PURPOSE-MARK\|Ordinary coding needs no Warrant' <<<"$FR_OUT"; then
-    fr_ok "start prints the linked records" "REQ, CON and DEC whole ($(wc -c <<<"$FR_OUT") bytes); no option, preamble or AGENTS.md"
+if [[ $FR_S -eq 0 ]] && grep -q '^SPEC.md:[0-9]* — REQ-ws-1: the workspace builds$' <<<"$FR_OUT" \
+    && grep -q '^SPEC.md:[0-9]* — CON-ws-1: ' <<<"$FR_OUT" && grep -q '^SPEC.md:[0-9]* — DEC-ws-1: ' <<<"$FR_OUT" \
+    && ! grep -q 'REQ-MARK\|CON-MARK\|DEC-MARK\|OPT-MARK\|PURPOSE-MARK\|Ordinary coding needs no Warrant' <<<"$FR_OUT"; then
+    fr_ok "start points at the linked records" "REQ, CON and DEC as path:line ($(wc -c <<<"$FR_OUT") bytes); no body, option, preamble or AGENTS.md"
 else
-    fr_fail "start prints the linked records" "exit $FR_S: $(grep -c MARK <<<"$FR_OUT") marks: $(fr_tail "$FR_OUT")"
+    fr_fail "start points at the linked records" "exit $FR_S: $(grep -c MARK <<<"$FR_OUT") marks: $(fr_tail "$FR_OUT")"
 fi
 if grep -qF 'acting as claude, the default name (no OPENWARRANT_ACTOR, no harness seen)' <<<"$FR_OUT"; then
     fr_ok "a default actor is said" "one line on war start"
@@ -226,12 +226,11 @@ if [[ $FR_S -eq 0 ]] && ! grep -q 'the default name' <<<"$FR_OUT" && grep -q 'cl
 else
     fr_fail "a named actor adds no line" "exit $FR_S: $(fr_tail "$FR_OUT")"
 fi
-if grep -q 'REQ-LONG-MARK' <<<"$FR_OUT" && ! grep -q 'CON-LONG-MARK' <<<"$FR_OUT" \
-    && grep -qF 'Not printed (this brief holds 6144 bytes)' <<<"$FR_OUT" \
-    && grep -q '^- CON-long-1 · constraint · SPEC.md:' <<<"$FR_OUT" && [[ $(wc -c <<<"$FR_OUT") -lt 6656 ]]; then
-    fr_ok "a record over the brief is listed" "the cut is said, and the brief is $(wc -c <<<"$FR_OUT") bytes"
+if grep -q '^SPEC.md:[0-9]* — REQ-long-1: ' <<<"$FR_OUT" && grep -q '^SPEC.md:[0-9]* — CON-long-1: ' <<<"$FR_OUT" \
+    && ! grep -q 'LONG-MARK' <<<"$FR_OUT" && [[ $(wc -c <<<"$FR_OUT") -lt 1500 ]]; then
+    fr_ok "a long record is one line" "two pointers, no body, and the answer is $(wc -c <<<"$FR_OUT") bytes"
 else
-    fr_fail "a record over the brief is listed" "$(wc -c <<<"$FR_OUT") bytes: $(grep 'Not printed\|^- CON' <<<"$FR_OUT" | tr '\n' '|')"
+    fr_fail "a long record is one line" "$(wc -c <<<"$FR_OUT") bytes: $(grep 'SPEC.md\|LONG-MARK' <<<"$FR_OUT" | cut -c1-120 | tr '\n' '|')"
 fi
 OPENWARRANT_ACTOR=ada fr done "$FR_TL" >/dev/null 2>&1
 

@@ -14,7 +14,7 @@ use openwarrant_core::ticks::Checks;
 use super::ladder::{TickCounts, TickView};
 use super::{
     Outcome, Store, Target, Ticket, TicketState, claim, claim_on, now_secs, open_blockers, resolve,
-    rfc3339, state_of,
+    state_of,
 };
 use crate::repo::RepoError;
 
@@ -1244,18 +1244,13 @@ pub fn prime(
         .count();
 
     let mut md = format!("# Warrants — {}\n\n", store.project);
-    md.push_str(&format!(
-        "_Read this first. From `{}/` at {}: {} open ({in_progress} in progress), {} done._\n\n",
-        store.rel(&store.dir),
-        rfc3339(now)[..16].replace('T', " "),
-        open.len(),
-        recent.len() + old.len()
-    ));
+    md.push_str("_Read this first._\n\n");
     md.push_str(&format!(
         "How to work: run `war start` in the same command as your first look at the code; it \
          takes the next ready Warrant (`war start <words of its title>` takes a named one) and \
-         prints only what it needs. `war view prime <id>` shows one Warrant in full. No step \
-         needs a signature or anyone's approval.\n{}\n",
+         prints only what it needs, with `path:line` pointers to read; run again, it says \
+         `unchanged` for what you hold (`--full` reprints). `war view prime <id>` shows one \
+         Warrant in full. No step needs a signature or anyone's approval.\n{}\n",
         super::close_hint(store, None)
     ));
     if super::prompt::lanes_wanted(store) {
@@ -1278,6 +1273,14 @@ pub fn prime(
         ));
     }
 
+    // The stable text ends here; what follows is the state of the work, which
+    // changes between calls: the counts, and each Warrant with its claims.
+    md.push_str(&format!(
+        "\nFrom `{}/`: {} open ({in_progress} in progress), {} done.\n",
+        store.rel(&store.dir),
+        open.len(),
+        recent.len() + old.len()
+    ));
     // One line per open Warrant, linking to it: its items, description and
     // notes are `war view prime <id>` (or `war start <id>`) away, read only
     // for the one being worked.
@@ -1589,13 +1592,32 @@ pub fn brief(store: &Store, all: &[Ticket], t: &Ticket, actor: &str) -> Outcome 
 /// [`brief`] with its status line given: `war view prime --prompt` shows a
 /// Warrant nobody has taken.
 pub fn brief_with_status(store: &Store, all: &[Ticket], t: &Ticket, status: &str) -> Outcome {
+    brief_split(store, all, t, status).0
+}
+
+/// A brief in the order a provider cache wants it: what the ticket says
+/// (stable) first, what is true of it now (the claim, the counts) after.
+pub struct BriefSplit {
+    /// `# <id> — <title>`, the description, items, notes and dependencies.
+    pub stable: String,
+    /// The one command that closes it.
+    pub close: String,
+    /// `<status> · <done>/<n> done · priority <p>`.
+    pub state: String,
+}
+
+/// [`brief_with_status`], and its pieces.
+pub fn brief_split(
+    store: &Store,
+    all: &[Ticket],
+    t: &Ticket,
+    status: &str,
+) -> (Outcome, BriefSplit) {
     let (d, n) = t.checklist.progress();
     let checks = super::ladder::checks_of(t);
-    let mut md = format!("# {} — {}\n\n", t.id(), t.manifest.title);
-    md.push_str(&format!(
-        "{status} · {d}/{n} done · priority {}\n",
-        t.manifest.priority
-    ));
+    let head = format!("# {} — {}", t.id(), t.manifest.title);
+    let state = format!("{status} · {d}/{n} done · priority {}", t.manifest.priority);
+    let mut md = String::new();
     let body = description(&t.intent);
     if !body.is_empty() {
         md.push('\n');
@@ -1656,8 +1678,14 @@ pub fn brief_with_status(store: &Store, all: &[Ticket], t: &Ticket, status: &str
         }
         md.push_str("\n`war view prime <id>` shows one of them in full.\n");
     }
-    md.push_str(&format!("\n{}\n", super::close_hint(store, Some(t.id()))));
-    Outcome::ok(
+    let close = super::close_hint(store, Some(t.id()));
+    let split = BriefSplit {
+        stable: format!("{head}\n{}", md.trim_end()),
+        close: close.clone(),
+        state: state.clone(),
+    };
+    md = format!("{head}\n\n{state}\n{md}\n{close}\n");
+    let out = Outcome::ok(
         md.trim_end().to_owned(),
         serde_json::json!({
             "schema": "oh.war/ticket-start/v1",
@@ -1668,80 +1696,8 @@ pub fn brief_with_status(store: &Store, all: &[Ticket], t: &Ticket, status: &str
             "depends_on": dep_rows,
             "markdown": md,
         }),
-    )
-}
-
-/// The record types a brief never repeats from the task packet: the work
-/// document's own shell (the brief already is its description and items),
-/// the work it depends on (named under "Depends on"), and the host's
-/// instruction files, which the reader already holds.
-const BRIEF_SHELL: [&str; 8] = [
-    "ticket",
-    "warrant",
-    "section",
-    "item",
-    "check",
-    "kpi",
-    "instruction",
-    "x.journal-notes",
-];
-
-/// `brief` with the records its task packet selects (the requirements it
-/// implements, what constrains them, the obligations that evaluate it), so
-/// the work needs no `war context` call. Only what the packet selected, in
-/// its order, each whole while the brief stays within
-/// [`super::prompt::BRIEF_BUDGET`] bytes; a record that does not fit is one
-/// line, and the cut is said.
-#[must_use]
-pub fn brief_with_records(
-    brief: &str,
-    packet: &crate::context::task::TaskPacket,
-    text: &std::collections::BTreeMap<String, String>,
-) -> String {
-    let records: Vec<_> = packet
-        .projection
-        .records
-        .iter()
-        .filter(|r| !BRIEF_SHELL.contains(&r.kind.as_str()))
-        .filter_map(|r| Some((r, text.get(&r.id)?)))
-        .collect();
-    if records.is_empty() {
-        return brief.to_owned();
-    }
-    let budget = super::prompt::BRIEF_BUDGET;
-    let mut section = String::from("\n## Records\n");
-    let mut listed = Vec::new();
-    for (r, body) in records {
-        let head = format!("{} · {} · {}:{}", r.id, r.kind, r.source, r.line);
-        let whole = format!("\n> {head}\n{}\n", body.trim_end());
-        // Room is kept for one line per record still to come.
-        if listed.is_empty() && brief.len() + section.len() + whole.len() + 160 <= budget {
-            section.push_str(&whole);
-        } else {
-            listed.push(head);
-        }
-    }
-    if !listed.is_empty() {
-        section.push_str(&format!(
-            "\nNot printed (this brief holds {budget} bytes); `war context <id>` prints one:\n"
-        ));
-        const LISTED: usize = 12;
-        for head in listed.iter().take(LISTED) {
-            section.push_str(&format!("- {head}\n"));
-        }
-        if listed.len() > LISTED {
-            section.push_str(&format!(
-                "- … and {} more: `war context {}`\n",
-                listed.len() - LISTED,
-                packet.target
-            ));
-        }
-    }
-    // Before the closing line, which stays last.
-    match brief.rfind("\n\nClose it ") {
-        Some(at) => format!("{}\n{}{}", &brief[..at], section.trim_end(), &brief[at..]),
-        None => format!("{brief}\n{}", section.trim_end()),
-    }
+    );
+    (out, split)
 }
 
 #[cfg(test)]

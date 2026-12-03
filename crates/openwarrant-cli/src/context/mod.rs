@@ -1845,13 +1845,20 @@ pub fn answer(
         }
         _ => context_graph(corpus)?,
     };
+    // A repeat by the same agent session says `unchanged` for an answer it
+    // already holds, byte for byte (#477).
+    let key = format!(
+        "context {target} {} {:?} {} {}",
+        opts.preset.name, opts.budget, opts.depth, opts.history
+    );
+    let shown = |markdown: &str| crate::seen::once(&corpus.repo().root, &key, markdown);
     let result = match answer_with(corpus, &graph, target, opts) {
         Answered::Units(p) => {
             let report = units::report_of(&p);
             return Ok(match mode {
                 crate::output::Mode::Human => {
                     let mut out = std::io::stdout().lock();
-                    let _ = out.write_all(p.markdown.as_bytes());
+                    let _ = out.write_all(shown(&p.markdown).as_bytes());
                     let _ = out.flush();
                     crate::EXIT_OK
                 }
@@ -1866,7 +1873,7 @@ pub fn answer(
         crate::output::Mode::Human => match result {
             Ok(p) => {
                 let mut out = std::io::stdout().lock();
-                let _ = out.write_all(p.markdown.as_bytes());
+                let _ = out.write_all(shown(&p.markdown).as_bytes());
                 let _ = out.flush();
                 Ok(crate::EXIT_OK)
             }
