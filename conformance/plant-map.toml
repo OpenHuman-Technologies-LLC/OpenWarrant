@@ -586,7 +586,15 @@ paths = [
     "crates/openwarrant-cli/src/next.rs", "crates/openwarrant-cli/src/capped.rs",
     "crates/openwarrant-cli/src/context/**", "crates/openwarrant-cli/src/init/**",
 ]
-plants = ["370-context-budget.sh", "371-grep-head-to-head.sh"]
+plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh"]
+
+[[rule]]
+name = "annotate"
+paths = [
+    "crates/openwarrant-cli/src/annotate.rs", ".claude/hooks/annotate.sh", ".claude/hooks/hooks.json",
+    ".opencode/**", "crates/openwarrant-cli/templates/opencode-annotate.js", "conformance/fixtures/hooks/**",
+]
+plants = ["372-annotate.sh", "371-grep-head-to-head.sh"]
 
 [[rule]]
 name = "the stop hook"

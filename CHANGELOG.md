@@ -8,6 +8,11 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- `war admin annotate <path>...` and a post-tool hook for Claude Code (`PostToolUse` on
+  `Read|Grep|Glob`) and opencode (`.opencode/plugins/war-annotate.js`, written by `war init` where
+  opencode is configured): one line added to the agent's own read or grep of a governed file (an
+  ADR's rule in force, a resolved pin, a path outside the lane, a path another workspace claims),
+  nothing for any other file (#478).
 - ADR amendments as records (OW-ADR-0039, #451), in the ADR's own file: record lines under an
   `## Amendment N` heading (`status:`, `date:`, `supersedes am-2`, `partly_supersedes am-7`)
   and a `## Current rule` with `built_from am-…`. Without record lines, the heading's words

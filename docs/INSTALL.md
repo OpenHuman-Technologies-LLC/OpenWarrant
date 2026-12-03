@@ -373,6 +373,21 @@ committed: the clone's `.git/info/exclude` names it, and it is in no `war`
 dirt check. docs/TICKETS.md, "For agents", says what else answers "what is
 next" without a call.
 
+### One line on governed files
+
+Both harnesses can add one line to the agent's own read, grep or glob result
+when it touched a governed file: an ADR's rule in force, a file a resolved
+Warrant pins, a path outside the lane the worktree runs, a path another
+workspace's live claim declares. Nothing is added for any other file. The
+line is `war admin annotate <path>...`, answered from a small index under
+`.git/openwarrant/annotate/` that is rebuilt when a record changes.
+
+- Claude Code: the plugin's `PostToolUse` hook on `Read|Grep|Glob`
+  (`.claude/hooks/annotate.sh`).
+- opencode: `.opencode/plugins/war-annotate.js` (a `tool.execute.after` hook).
+  `war init` writes it when the repository already has `opencode.json`,
+  `opencode.jsonc` or `.opencode/`, and never over a file that is there.
+
 ## Signing setup: `war admin doctor`
 
 Ordinary work needs no signing setup. When a person wants to sign off with

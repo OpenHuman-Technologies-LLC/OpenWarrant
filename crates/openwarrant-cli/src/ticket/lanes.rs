@@ -404,7 +404,7 @@ fn normalized(store: &Store, paths: &[String]) -> Result<Vec<String>, String> {
 }
 
 /// The lane's paths as a claim holds them (a directory is `dir/**`).
-fn lane_paths(store: &Store, lane: &Lane<'_>) -> Vec<String> {
+pub(crate) fn lane_paths(store: &Store, lane: &Lane<'_>) -> Vec<String> {
     normalized(store, &lane.paths).unwrap_or_else(|_| lane.paths.clone())
 }
 

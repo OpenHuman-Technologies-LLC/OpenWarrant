@@ -662,7 +662,8 @@ fn run_with_output(
     // An adopter's agents read AGENTS.md before their first Warrant. Written
     // once, never over an existing one: a repository may have tuned its copy,
     // and gets the managed block added to it instead (M16), as CLAUDE.md does.
-    let block_lines = instructions_on_init(&root, config.project.namespace.as_str())?;
+    let mut block_lines = instructions_on_init(&root, config.project.namespace.as_str())?;
+    block_lines.extend(opencode_plugin_on_init(&root));
     // M11: journals union-merge and ticket files merge item by item
     // (`.gitattributes`, and this clone's driver). Best effort and silent: a
     // repository without git still initializes, and merges as text.
@@ -1227,6 +1228,26 @@ fn instructions_on_init(root: &Utf8Path, namespace: &str) -> Result<Vec<String>,
         }
     }
     Ok(lines)
+}
+
+/// The opencode plugin that adds `war admin annotate`'s line to a read, grep or
+/// glob result (#478). The same bytes as `.opencode/plugins/war-annotate.js`.
+pub const OPENCODE_PLUGIN: &str = include_str!("../../templates/opencode-annotate.js");
+
+/// At `war init`, in a repository that already configures opencode
+/// (`opencode.json`, `opencode.jsonc` or `.opencode/`): write the annotate
+/// plugin where opencode discovers it, unless a file is there. Best effort.
+fn opencode_plugin_on_init(root: &Utf8Path) -> Option<String> {
+    let uses = ["opencode.json", "opencode.jsonc", ".opencode"]
+        .iter()
+        .any(|f| root.join(f).exists());
+    let path = root.join(".opencode/plugins/war-annotate.js");
+    if !uses || path.exists() {
+        return None;
+    }
+    fs::create_dir_all(path.parent()?).ok()?;
+    fs::write(&path, OPENCODE_PLUGIN).ok()?;
+    Some(".opencode/plugins/war-annotate.js: opencode reads and greps now show one line for governed files".to_owned())
 }
 
 /// Write `AGENTS.md` at the root. Refuses to overwrite unless `force`: an

@@ -51,6 +51,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/.claude/hooks/annotate.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
