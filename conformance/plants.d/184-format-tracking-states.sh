@@ -103,7 +103,13 @@ import json, sys
 evs = [json.loads(l) for l in open(sys.argv[1])]
 print(" ".join(e["type"].split(".")[1] + "=" + str(e["payload"].get("episode")) for e in evs
                if e["payload"].get("target") == "t-0d61d/i-9c01"))' "$FS_J" 2>&1)
-if [[ "$FS_EP" == "claimed=0 item_done=0 item_reopened=0 claimed=1 item_done=1" ]]; then
+# Claims are counted in the clone's local events (OW-ADR-0038).
+FS_EPC=$(python3 -c '
+import json, sys
+print(" ".join("claimed=" + str(json.loads(l)["payload"].get("episode")) for l in open(sys.argv[1])
+               if json.loads(l)["payload"].get("target") == "t-0d61d/i-9c01"))' "$(ev "$FS_ROOT" t-0d61d)" 2>&1)
+FS_EP="$FS_EP | $FS_EPC"
+if [[ "$FS_EP" == "item_done=0 item_reopened=0 item_done=1 | claimed=0 claimed=1" ]]; then
     fs_ok "episode counts again" "$FS_EP"
 else
     fs_fail "episode counts again" "'$FS_EP'"

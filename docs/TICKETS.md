@@ -96,7 +96,7 @@ More, when you need them:
 | `war admin import beads <file.jsonl>` | bring Beads issues in as tickets; also `war admin import openspec <dir>`, `war admin import speckit <dir>` (docs/TYPES.md, "Bringing work in") |
 | `war admin export beads` | every ticket as Beads issue JSONL, on stdout |
 | `war plan add <ticket> --test "<cmd>"` | an optional part: a test, a KPI (`--kpi <name> --cmd ... --direction max\|min [--target N]`), a milestone (`--milestone "<text>" [--min observed]`); docs/TYPES.md, "Optional parts and the tick ladder" |
-| `war done <item> --check` | run the item's tests and KPIs and tick at **observed** only when they pass; a plain `war done` ticks as **claimed**, or at **observed** on `[tickets] done_test` passing ("For agents") |
+| `war done <item> --check` | run the item's tests and KPIs and tick at **observed** only when they pass; a plain `war done` runs the item's own test, else ticks as **claimed**; the tick that closes the ticket also runs `[tickets] done_test` ("For agents") |
 | `war evidence kpi run <ticket>` | run every KPI, journal each value, and say latest, best and target |
 | `war evidence verify <item>` / `war sign <item> --ssh-sign` | an independent verdict, or a human's sign-off, of one item: the **independent** and **signed** rungs of the tick ladder |
 
@@ -337,14 +337,27 @@ docs/PRESETS.md) a `war done` on an item nobody holds and nothing blocks
 claims it first, journalled as a claim and then the tick; one someone else
 holds is still refused.
 
-Claims are lock files, never committed; every claim, release and steal is
-also a line in the ticket's journal, which is. In a git checkout the locks
+Claims are lock files, never committed. Every claim, release and steal, and
+the usage `war done` records, is a line of the ticket's local events, also
+never committed: `openwarrant/events/<id>/journal.jsonl` under git's common
+directory (OW-ADR-0038; outside git, the ticket's journal). So `war start`
+leaves no diff, and no path or session reaches a committed file. Estimates
+and usage read the local events beside the journal; claim lines an older
+`war` committed stay where they are and are read too. In a git checkout the locks
 live under git's common directory (`git rev-parse --git-common-dir`, then
 `openwarrant/claims/`), so every worktree of one clone shares one set: an
 agent in one worktree is refused an item an agent in another holds. Outside
 git, and before this was so, they lived in `.openwarrant/state/claims/`; a
 claim found there is still honoured from every worktree, and its holder can
 finish or release it. `[tickets] claims_dir` names one directory instead.
+
+**Done rides in the work's branch.** `war done` writes the tick and its
+`work.item_done` where it runs, so they merge with the work. When it closes a
+ticket on a branch other than the default one, it also notes that under git's
+common directory (`openwarrant/done/<id>.json`): while the branch exists, the
+ticket is not ready in another checkout and a claim there is refused
+(`work.claimed-by-other`, `<id> is done on branch <b>, waiting for its
+merge`). A deleted branch ends the note.
 
 One work order, one place. A claim records where its work is done: the
 repository (`[project] name`, and its `origin` URL without credentials), the
@@ -755,9 +768,11 @@ them, and an item whose minimum is observed says so in `war view prime`. A faile
 check refuses the tick by name and leaves the claim yours: fix the work and
 run it again.
 
-**The repository's own test.** With `[tickets] done_test` set, a plain
-`war done` runs that command on anything no check of the ticket's own applies
-to, and says `ticked at observed: default passed`. A failure
+**The repository's own test.** With `[tickets] done_test` set, the `war done`
+that closes a ticket (its last open item, or `war done <ticket>`) runs that
+command, unless a check of the ticket as a whole applies, and says `ticked at
+observed: default passed` (OW-ADR-0038). An item tick that leaves the ticket
+open runs only the item's own test, and with none ticks as claimed. A failure
 (`ticket.check-failed`) or a run that could not finish (UNKNOWN,
 `ticket.check-unknown`) ticks nothing, names the output file and leaves the
 claim yours. `war init` records the test it finds (`cargo test`, `npm test`,
@@ -767,15 +782,22 @@ claim yours. `war init` records the test it finds (`cargo test`, `npm test`,
 already set up. Delete the line and `war done` ticks as claimed again.
 
 - It runs once per `war done`, whatever that call ticks: every item of a
-  ticket closed in one call rests on the one run.
-- A ticket's own check takes precedence. Where a `## CHK-…` section evaluates
-  the item or the whole ticket (or a directory ticket's checks file names a
-  test or KPI for it), that decides and the default does not run.
-- A pass is reused, not rerun, only for the same ticket, the same command and
-  the same bytes: HEAD, every tracked difference and every new file git does
-  not ignore, the ticket's own ticks aside. Change anything and it runs
-  again. The line then reads `default passed (not rerun: nothing changed
-  since it passed)`. A failure is never reused.
+  ticket closed in one call rests on the one run. An item whose least tick is
+  observed (a preset floor, a milestone) still runs it on its own tick.
+- The close says how many items it alone stands for: `3 of 5 items have no
+  test of their own; done_test is the only evidence`. Give an item its own
+  test with `war plan add <ticket>/<item> --test "<command>"`.
+- A check of the ticket as a whole takes precedence: where a `## CHK-…`
+  section evaluates the whole ticket (or a directory ticket's checks file
+  names a test for it), that decides and the default does not run. An item's
+  own check runs first, and the close runs the default beside it.
+- A pass is kept under git's common directory
+  (`openwarrant/done-test/`), by the command and the git tree of the work:
+  tracked changes and new files git does not ignore, work records (journals,
+  ticket documents) left out. Any ticket in any worktree of the clone reuses
+  it while that tree is unchanged, and the line reads `default passed at
+  <run>, tree unchanged`. Change anything and it runs again. A failure is
+  never kept.
 - An Order still waits for its signer: the default decides the agent's tick,
   never a signature.
 - An older `war` refuses a repository whose `[tickets]` has the key

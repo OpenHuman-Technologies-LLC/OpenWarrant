@@ -43,14 +43,16 @@ su_war() {
 su_new() {  # <title> -> the new ticket's id
     su_war "" --json create "$1" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["id"])'
 }
-# The work.usage payloads journalled on <ticket>, one JSON per line.
+# The work.usage payloads journalled on <ticket>, one JSON per line: in the
+# clone's local events (OW-ADR-0038), or a tracked journal from before.
 su_usage() {
-    python3 - "$SU_ROOT" "$1" <<'PY'
+    python3 - "$SU_ROOT" "$1" "$(ev "$SU_ROOT" "$1")" <<'PY'
 import json, os, sys
-root, ticket = sys.argv[1], sys.argv[2]
-for dirpath, _, files in os.walk(os.path.join(root, "docs")):
-    if "journal.jsonl" in files and os.path.basename(dirpath) == ticket:
-        for line in open(os.path.join(dirpath, "journal.jsonl")):
+root, ticket, local = sys.argv[1], sys.argv[2], sys.argv[3]
+paths = [os.path.join(d, "journal.jsonl") for d, _, files in os.walk(os.path.join(root, "docs"))
+         if "journal.jsonl" in files and os.path.basename(d) == ticket]
+for path in paths + ([local] if os.path.isfile(local) else []):
+        for line in open(path):
             e = json.loads(line)
             if e.get("type") in ("work.usage", "ticket.usage"):
                 p = e["payload"]

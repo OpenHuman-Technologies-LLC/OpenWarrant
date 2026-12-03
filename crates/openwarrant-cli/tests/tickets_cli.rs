@@ -1042,11 +1042,8 @@ fn of_concurrent_claim_processes_exactly_one_wins() {
             );
         }
     }
-    // The winner's claim is journalled once.
-    let journal = std::fs::read_to_string(crate::work_paths::at(
-        root.join(format!("docs/tickets/{id}/journal.jsonl")),
-    ))
-    .unwrap();
+    // The winner's claim is journalled once, locally (OW-ADR-0038).
+    let journal = crate::work_paths::local_events(&root, &id);
     assert_eq!(journal.matches("\"work.claimed\"").count(), 1, "{journal}");
     let _ = std::fs::remove_dir_all(&root);
 }
