@@ -8,6 +8,10 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- `war admin seen --reset` drops this session's seen record (#484). Claude Code's `SessionStart` hook (matcher
+  `compact`) and opencode's war-annotate plugin (`session.compaction.ended`) run it, so the first call after a
+  compaction is full, not `unchanged`. `war admin cleanup` prunes records untouched for over 7 days.
+- MCP `war_context` takes `history`, as `war context --history` does.
 - `war admin annotate <path>...` and a post-tool hook for Claude Code (`PostToolUse` on
   `Read|Grep|Glob`) and opencode (`.opencode/plugins/war-annotate/server.js`, written by `war init` where
   opencode is configured): one line added to the agent's own read or grep of a governed file (an

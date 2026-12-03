@@ -74,6 +74,64 @@ fn changes(old: &str, new: &str) -> Option<String> {
     (!out.is_empty()).then(|| out.trim_end().to_owned())
 }
 
+/// Where this session's record in the checkout at `root` lives: `None` with
+/// no session id, outside a git checkout, or in a hosted run.
+fn record_path(root: &Utf8Path) -> Option<Utf8PathBuf> {
+    if crate::vfs::is_hosted() {
+        return None;
+    }
+    let session = crate::session_usage::Harness::from_env()?.digest();
+    let layout = crate::ticket::claim::git_layout(root)?;
+    let name =
+        openwarrant_compiler::sha256_hex(format!("{session}\n{}", layout.toplevel).as_bytes());
+    Some(
+        layout
+            .common_dir
+            .join("openwarrant")
+            .join("seen")
+            .join(format!("{}.json", &name[..32])),
+    )
+}
+
+/// `war admin seen --reset`: drop this session's record, so its next call is
+/// full (the harness compacted its context). Silent when there is none.
+pub fn reset(root: &Utf8Path) {
+    if let Some(path) = record_path(root) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Records untouched for this long are of sessions that are over.
+const STALE_DAYS: u64 = 7;
+
+/// The records under the checkout's git common dir untouched for more than
+/// [`STALE_DAYS`]; removed when `apply`. Returns how many.
+pub fn prune(root: &Utf8Path, apply: bool) -> usize {
+    let Some(layout) = crate::ticket::claim::git_layout(root) else {
+        return 0;
+    };
+    let Ok(dir) = std::fs::read_dir(layout.common_dir.join("openwarrant").join("seen")) else {
+        return 0;
+    };
+    let limit = std::time::Duration::from_secs(STALE_DAYS * 24 * 3600);
+    let mut n = 0;
+    for e in dir.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > limit);
+        if old && e.path().extension().is_some_and(|x| x == "json") {
+            if apply && std::fs::remove_file(e.path()).is_err() {
+                continue;
+            }
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Digests by part key, for one session in one checkout.
 pub struct Seen {
     path: Utf8PathBuf,
@@ -88,18 +146,7 @@ impl Seen {
     /// session id (never a delta), outside a git checkout, or in a hosted run.
     #[must_use]
     pub fn open(root: &Utf8Path) -> Option<Self> {
-        if crate::vfs::is_hosted() {
-            return None;
-        }
-        let session = crate::session_usage::Harness::from_env()?.digest();
-        let layout = crate::ticket::claim::git_layout(root)?;
-        let name =
-            openwarrant_compiler::sha256_hex(format!("{session}\n{}", layout.toplevel).as_bytes());
-        let path = layout
-            .common_dir
-            .join("openwarrant")
-            .join("seen")
-            .join(format!("{}.json", &name[..32]));
+        let path = record_path(root)?;
         let digests = std::fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())

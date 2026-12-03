@@ -1,7 +1,7 @@
 // openwarrant annotate: one line appended to the agent's own read/grep/glob
 // result when it touched a governed file (an ADR's rule in force, a pinned
 // file, a lane or claim that does not allow it). Silent otherwise, and on any
-// failure. The line is `war admin annotate`; see .claude/hooks/annotate.sh.
+// failure. On compaction it resets the session's seen record. The line is `war admin annotate`; see .claude/hooks/annotate.sh.
 import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -17,6 +17,22 @@ export default {
     const isFile = (p) => {
       try { return statSync(isAbsolute(p) ? p : join(root, p)).isFile(); } catch { return false; }
     };
+    // A compacted session keeps its id but loses what `war start` printed:
+    // forget the seen record so its next call is full (#484). Unverified live.
+    const stop = new AbortController();
+    void (async () => {
+      try {
+        for await (const ev of ctx.event.subscribe({ types: ["session.compaction.ended"], signal: stop.signal })) {
+          const id = ev?.data?.sessionID ?? ev?.sessionID;
+          if (!id) continue;
+          try {
+            execFileSync(war, ["admin", "seen", "--reset"], {
+              cwd: root, timeout: 5000, stdio: "ignore", env: { ...process.env, OPENCODE_SESSION_ID: String(id) },
+            });
+          } catch {}
+        }
+      } catch {}
+    })();
     await ctx.tool.hook("execute.after", (e) => {
       try {
         if (e.status !== "completed" || !TOOLS.has(e.tool)) return;
@@ -36,5 +52,6 @@ export default {
         if (text) e.result = { ...e.result, content: [...(e.result.content ?? []), { type: "text", text }] };
       } catch {}
     });
+    return () => stop.abort();
   },
 };
