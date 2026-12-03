@@ -23,6 +23,7 @@ pub mod blut;
 pub mod board;
 pub mod bonsai;
 pub mod bridge;
+pub mod build_dirs;
 pub mod build_identity;
 pub mod bundle;
 pub mod capped;
@@ -2411,7 +2412,8 @@ enum AdminCommand {
         line: bool,
     },
     /// Build the shared cache once: run `[resources] seed` in the main
-    /// checkout with `[resources.env]`, and record the seeded revision.
+    /// checkout with `[resources.env]`, and record the seeded revision (and,
+    /// for a per-checkout cargo build dir, the workspace members).
     Seed,
     /// Print the repository's whole configuration, defaults included.
     ///
