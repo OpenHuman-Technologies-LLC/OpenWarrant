@@ -18,7 +18,7 @@ export default {
       try { return statSync(isAbsolute(p) ? p : join(root, p)).isFile(); } catch { return false; }
     };
     // A compacted session keeps its id but loses what `war start` printed:
-    // forget the seen record so its next call is full (#484). Unverified live.
+    // forget the seen record so its next call is full (#484).
     const stop = new AbortController();
     void (async () => {
       try {
