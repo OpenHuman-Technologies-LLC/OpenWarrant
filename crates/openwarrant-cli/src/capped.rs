@@ -20,18 +20,21 @@ pub fn cap(items: &[String], root: &Utf8Path, run: &str) -> String {
     if items.len() <= SHOWN {
         return items.join(", ");
     }
-    let mut groups: BTreeMap<String, usize> = BTreeMap::new();
+    // A group holding one name shows that name, not `dir/**`.
+    let mut groups: BTreeMap<String, (usize, &str)> = BTreeMap::new();
     for item in items {
-        *groups.entry(group_of(item)).or_default() += 1;
+        groups.entry(group_of(item)).or_insert((0, item.as_str())).0 += 1;
     }
-    let mut entries: Vec<(String, usize)> = groups.into_iter().collect();
+    let mut entries: Vec<(String, usize, &str)> =
+        groups.into_iter().map(|(g, (n, one))| (g, n, one)).collect();
     entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let shown: Vec<String> = entries
         .iter()
         .take(SHOWN)
-        .map(|(g, n)| match g.strip_suffix("/**") {
+        .map(|(g, n, one)| match g.strip_suffix("/**") {
             Some(_) if *n > 1 => format!("{g} — {n} files"),
-            _ => g.clone(),
+            Some(_) => (*one).to_owned(),
+            None => g.clone(),
         })
         .collect();
     let mut line = shown.join(", ");
@@ -115,6 +118,16 @@ mod tests {
         assert!(s.contains("vendor/ladybird/** — 850 files"), "{s}");
         assert!(s.len() < 200, "{s}");
         assert!(s.contains("could not be written"), "{s}");
+    }
+
+    #[test]
+    fn a_group_of_one_shows_the_file_itself() {
+        let mut v: Vec<String> = (0..20).map(|i| format!("vendor/lib/f{i}.c")).collect();
+        v.push("docs/guide/one.md".to_owned());
+        let s = cap(&v, Utf8Path::new("/nonexistent"), "r");
+        assert!(s.contains("vendor/lib/** — 20 files"), "{s}");
+        assert!(s.contains("docs/guide/one.md"), "{s}");
+        assert!(!s.contains("docs/guide/**"), "{s}");
     }
 
     #[test]
