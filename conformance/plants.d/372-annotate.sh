@@ -61,6 +61,16 @@ else an_fail "the hook emits PostToolUse JSON" "$out"; fi
 out=$(an_hook "$AN_FX/grep-pinned.json")
 [[ "$out" == *'show.rs: pinned by'* && "$out" != *Cargo.toml* ]] \
     && an_ok "grep: only governed files named" "$out" || an_fail "grep: only governed files named" "$out"
+# Shapes captured from a live `claude -p` (v2.1.334): Grep content mode puts
+# `path:line:text` in `content` with `filenames` empty; Glob lists `filenames`.
+out=$(an_hook "$AN_FX/grep-live-content.json")
+[[ "$out" == *'show.rs: pinned by'* || "$out" == *'pinned by'* ]] \
+    && an_ok "live grep content shape is annotated" "$out" || an_fail "live grep content shape is annotated" "$out"
+out=$(an_hook "$AN_FX/glob-live.json")
+[[ "$out" == *'pinned by'* ]] \
+    && an_ok "live glob shape is annotated" "$out" || an_fail "live glob shape is annotated" "$out"
+out=$(an_hook "$AN_FX/grep-live-nomatch.json")
+[[ -z "$out" ]] && an_ok "a grep with no match is silent" "nothing printed" || an_fail "a grep with no match is silent" "$out"
 out=$(an_hook "$AN_FX/read-free.json")
 [[ -z "$out" ]] && an_ok "the hook is silent on a free file" "nothing printed" || an_fail "the hook is silent on a free file" "$out"
 out=$(printf 'not json' | (cd "$REPO_ROOT" && "${AN_ENV[@]}" bash "$AN_HOOK" 2>/dev/null); echo "rc=$?")

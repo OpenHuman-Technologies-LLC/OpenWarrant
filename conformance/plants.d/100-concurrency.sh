@@ -316,7 +316,7 @@ CC_JW=$(( $(cc_claimed m1) + $(cc_claimed m2) - CC_J1 - CC_J2 ))
 CC_JL=$(( $(cc_claimed "$CC_LM") - $([[ "$CC_LM" == m1 ]] && echo "$CC_J1" || echo "$CC_J2") ))
 if [[ $CC_S -eq 0 && -z "$CC_OFF" && "$CC_WIN" != *" "* && -n "$CC_WIN" && $CC_NAMED -eq 7 && "$CC_REFACTOR" == "$CC_WIN" \
     && $CC_LOSERLOCK -eq 0 && $CC_JW -eq 1 && $CC_JL -eq 0 ]] \
-    && grep -q "claimed on the remote .origin. by $CC_WIN" "$CC_X"/err.*; then
+    && grep -q "claimed by $CC_WIN on origin" "$CC_X"/err.*; then
     cc_ok "two machines, one claim" "unset: no ref; set: $CC_WIN of 8 won, its claim the remote's ref; 7 refused by name, the losing clone kept no lock"
 else
     cc_fail "two machines, one claim" "off '$CC_OFF' ($CC_S); won '$CC_WIN', named $CC_NAMED, ref actor '$CC_REFACTOR', loser lock $CC_LOSERLOCK, journals $CC_JW/$CC_JL; $(cat "$CC_X"/err.* | head -2)"
