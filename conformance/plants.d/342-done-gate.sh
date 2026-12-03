@@ -141,7 +141,49 @@ else
     dg_fail "done on a branch holds the work" "done $DG_S, bob $DG_S2 then $DG_S3: $(tr '\n' '|' <<<"$DG_ERR$DG_OUT" | cut -c1-300)"
 fi
 
+# ---- done --dry-run lists what done runs, and changes nothing ----------------------
+# Claim: it names each item's test and the close's done_test, and says "cached"
+# only while the work tree is the one a pass was kept for. Refusals: it runs
+# nothing and leaves the events, the done-test cache and the ticket file
+# byte-identical; touching a file drops "cached"; a ticket another agent holds
+# is refused as `war done` refuses it.
+dg_hash() { { find "$DG_R/.git/openwarrant/events" "$DG_R/.git/openwarrant/done-test" -type f 2>/dev/null | sort | xargs -r sha256sum; sha256sum "$1"; } | sha256sum; }
+read -r DG_WARM _ <<<"$(dgw --json create "Warm the cache" | dg_id)"
+dgw start "$DG_WARM" >/dev/null 2>&1; dgw done "$DG_WARM" >/dev/null 2>&1
+read -r DG_ID DG_A DG_B <<<"$(dgw --json create "Peek" -i a -i b | dg_id)"
+dgw plan add "$DG_ID/$DG_A" --test "test -f a.flag" >/dev/null 2>&1
+dgw start "$DG_ID" >/dev/null 2>&1
+DG_DOC=$(tk "$DG_R/docs/tickets/$DG_ID.md")
+DG_N=$(dg_runs); DG_BEFORE=$(dg_hash "$DG_DOC")
+DG_OUT=$(dgw done "$DG_ID" --dry-run 2>&1); DG_S=$?
+DG_AFTER=$(dg_hash "$DG_DOC")
+if [[ $DG_S -eq 0 && "$DG_BEFORE" == "$DG_AFTER" && $(dg_runs) == "$DG_N" ]] \
+    && grep -qxF "item $DG_A: test -f a.flag" <<<"$DG_OUT" && grep -qxF "item $DG_B: no test" <<<"$DG_OUT" \
+    && grep -qxF 'at close: sh check.sh (passed on this tree, cached)' <<<"$DG_OUT"; then
+    dg_ok "done --dry-run lists, runs nothing" "each item's test, the close's done_test, cached; events, cache and ticket byte-identical"
+else
+    dg_fail "done --dry-run lists, runs nothing" "exit $DG_S, runs $DG_N -> $(dg_runs), hash same: $([[ "$DG_BEFORE" == "$DG_AFTER" ]] && echo yes || echo no): $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-300)"
+fi
+echo changed > "$DG_R/touched.txt"
+DG_BEFORE=$(dg_hash "$DG_DOC")
+DG_OUT=$(dgw done "$DG_ID" --dry-run 2>&1); DG_S=$?
+if [[ $DG_S -eq 0 && "$DG_BEFORE" == "$(dg_hash "$DG_DOC")" ]] && grep -qxF 'at close: sh check.sh' <<<"$DG_OUT" \
+    && ! grep -qF cached <<<"$DG_OUT"; then
+    dg_ok "a touched tree is not cached" "one file added: the cached note is gone, the line still names done_test"
+else
+    dg_fail "a touched tree is not cached" "exit $DG_S: $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-300)"
+fi
+command rm -f "$DG_R/touched.txt"
+DG_ERR=$(DG_AS=bob dgw done "$DG_ID" --dry-run 2>&1); DG_S=$?
+DG_ERR2=$(DG_AS=bob dgw done "$DG_ID" 2>&1); DG_S2=$?
+if [[ $DG_S -eq 2 && $DG_S2 -eq 2 ]] && grep -qF 'work.claimed-by-other' <<<"$DG_ERR" && grep -qF 'work.claimed-by-other' <<<"$DG_ERR2" \
+    && grep -qF 'plant-agent' <<<"$DG_ERR" && grep -qF 'plant-agent' <<<"$DG_ERR2"; then
+    dg_ok "done --dry-run is refused as done is" "bob: work.claimed-by-other from both"
+else
+    dg_fail "done --dry-run is refused as done is" "dry $DG_S: $(tr '\n' '|' <<<"$DG_ERR" | cut -c1-200); done $DG_S2: $(tr '\n' '|' <<<"$DG_ERR2" | cut -c1-200)"
+fi
+
 command rm -rf "$DG_T"
 unset DG_T DG_WAR DG_R DG_AS DG_AT DG_ID DG_A DG_B DG_X DG_Y DG_Z DG_N DG_S DG_S2 DG_S3 DG_OUT DG_OUT2 DG_ERR \
-    DG_DOC DG_CACHE DG_DIFF DG_DIFF2 DG_LEAK DG_READY
+    DG_DOC DG_WARM DG_BEFORE DG_AFTER DG_ERR2 DG_CACHE DG_DIFF DG_DIFF2 DG_LEAK DG_READY
 unset -f dg_ok dg_fail dgw dg_id dg_runs dg_git

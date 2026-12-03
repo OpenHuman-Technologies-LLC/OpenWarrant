@@ -1681,6 +1681,23 @@ pub fn run_default(
     }))
 }
 
+/// Whether the clone keeps a pass of `cmd` for the work tree as it is now.
+/// Reads only; `false` when the tree cannot be read.
+#[must_use]
+pub fn has_cached_pass(store: &Store, cmd: &str) -> bool {
+    let Ok(repo) = Repository::discover(Some(
+        store
+            .check_root
+            .clone()
+            .unwrap_or_else(|| store.root.clone()),
+    )) else {
+        return false;
+    };
+    super::source_basis::work_tree(&repo.root)
+        .ok()
+        .is_some_and(|tree| cached_pass(&repo.root, cmd, &tree).is_some())
+}
+
 /// Where the clone keeps done-test passes (OW-ADR-0038): under git's common
 /// directory, shared by every worktree, never tracked. `None` outside git.
 fn pass_file(root: &camino::Utf8Path, cmd: &str, tree: &str) -> Option<camino::Utf8PathBuf> {

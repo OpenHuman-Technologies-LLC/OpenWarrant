@@ -127,8 +127,8 @@ hp_question "who holds it, may I take it"
 # ---- what must this ticket pass before done -----------------------------------
 HP_GREP=("grep -rnE 'done_test|^run:|^on:' openwarrant.toml docs/work/$HP_C")
 HP_GREQ=('done_test = "cargo test --quiet"' 'run: cargo test db')
-HP_WARC=("\"$HP_WAR\" view show $HP_C")
-HP_WREQ=('cargo test --quiet' 'cargo test db')
+HP_WARC=("\"$HP_WAR\" done $HP_C --dry-run")
+HP_WREQ=('at close: cargo test --quiet' 'cargo test db')
 hp_question "what must it pass before done"
 
 printf '%s\n' "${HP_TABLE[@]}"

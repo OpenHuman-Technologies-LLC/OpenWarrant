@@ -8,9 +8,10 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- `war done [<id>] --dry-run` lists what `war done` would run and nothing else (`item <id>: <test>`, `at close: <done_test>`, with `(passed on this tree, cached)` when the clone holds a pass for the tree as it is). It runs, claims, ticks and writes nothing, and is refused where `war done` is refused before it runs anything. The lane recipe in `war view prime` and AGENTS.md says so.
 - A refused claim is one line (`war start` on a held ticket): `claimed by <holder> (workspace <directory name>), lease runs out in <time>; then war admin claim <id>`, 270 bytes before and about 100 after. The `(formerly <old rule id>)` suffix is gone from every message (the rule id stays in `--json`), and `since <time> (<ago>)` is gone from holder names.
 - `war view show` ends its `## Checks` with `at close: <done_test>`, so each item's test and the test that runs at close are one block; under the `vibe` preset it no longer prints the `## Official` block for an unofficial ticket (the `official` field stays in `--json`).
-- Two plants hold the context cost (#467, #479): `370-context-budget` fails when an everyday command prints more than its byte budget (`start --json` is set at 7,000 against the 4,096 target), and `371-grep-head-to-head` scores a fixed grep path against a war path on calls and carried bytes (bytes printed times turns remaining, over 100 turns). Today war wins two of its three questions; on what a ticket must pass before done it prints 301 bytes against the grep path's 165, so that question fails until `war` can print the gate alone.
+- Two plants hold the context cost (#467, #479): `370-context-budget` fails when an everyday command prints more than its byte budget (`start --json` is set at 7,000 against the 4,096 target), and `371-grep-head-to-head` scores a fixed grep path against a war path on calls and carried bytes (bytes printed times turns remaining, over 100 turns). Today war wins all three of its questions.
 
 Agent context cost (Argos v0.7.0 pair round; bytes printed, a throwaway repository with
 tickets and two lanes, `1.0.0-alpha.9` before, this branch after):

@@ -5698,6 +5698,136 @@ pub fn done_ran(
     )
 }
 
+/// `war done <target> --dry-run`: what `war done` would run, and nothing else.
+/// It runs, claims, ticks and writes nothing. Refused where `war done` is
+/// refused before it runs anything: an unknown target, one someone else
+/// holds, one nobody may finish (an unclaimed one is fine under `vibe`, as
+/// `war done` claims it).
+pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
+    if let Some(refusal) = place_refusal(store, query, "Finish it")? {
+        return Ok(refusal);
+    }
+    let (tickets, _) = store.load_all()?;
+    let target = match resolve(&tickets, query) {
+        Ok(t) => t,
+        Err(d) => return Ok(Outcome::from_diagnostic(d)),
+    };
+    let (index, item_id) = match target {
+        Target::Item(n, id) => (n, Some(id)),
+        Target::Ticket(n) => (n, None),
+    };
+    let t = &tickets[index];
+    let what = item_id
+        .as_ref()
+        .map_or_else(|| t.id().to_owned(), |i| format!("{}/{i}", t.id()));
+    let done = |what: &str| {
+        Outcome::ok(
+            format!("{what} is already done"),
+            serde_json::json!({"schema": "oh.war/ticket-done-dry-run/v1", "target": what, "already_done": true}),
+        )
+    };
+    let checks = ladder::checks_of(t);
+    // The items this done would judge.
+    let ids: Vec<String> = match &item_id {
+        Some(id) => {
+            if t.item(id).is_some_and(|i| i.done) {
+                return Ok(done(&what));
+            }
+            vec![id.clone()]
+        }
+        None => {
+            let ids: Vec<String> = t
+                .checklist
+                .items
+                .iter()
+                .filter(|i| !i.done)
+                .filter_map(|i| i.id.clone())
+                .filter(|id| ladder::minimum(store, t, &checks, Some(id)).0 < Level::Signed)
+                .collect();
+            if ids.is_empty() && t.is_done() {
+                return Ok(done(&what));
+            }
+            ids
+        }
+    };
+    let held: Vec<Option<&str>> = if ids.is_empty() {
+        vec![None]
+    } else {
+        ids.iter().map(|i| Some(i.as_str())).collect()
+    };
+    for id in &held {
+        let name = id.map_or_else(|| t.id().to_owned(), |i| format!("{}/{i}", t.id()));
+        if let Err(refusal) = may_finish(store, t, *id, &name) {
+            let unclaimed = refusal
+                .report
+                .diagnostics
+                .iter()
+                .any(|d| d.rule == "ticket.not-claimed");
+            if !(unclaimed && store.preset == Some(crate::preset::Preset::Vibe)) {
+                return Ok(*refusal);
+            }
+        }
+    }
+    let report = ladder::ticks_of(&ladder::Reader::new(store), t);
+    let mut lines = Vec::new();
+    let mut items = Vec::new();
+    for id in &ids {
+        let tests: Vec<String> = report
+            .checks
+            .tests
+            .iter()
+            .filter(|c| c.item.as_deref() == Some(id.as_str()))
+            .map(|c| c.cmd.clone())
+            .collect();
+        if tests.is_empty() {
+            lines.push(format!("item {id}: no test"));
+        }
+        for cmd in &tests {
+            lines.push(format!("item {id}: {cmd}"));
+        }
+        items.push(serde_json::json!({"id": id, "tests": tests}));
+    }
+    for c in report.checks.tests.iter().filter(|c| c.item.is_none()) {
+        lines.push(format!("ticket {}: {}", t.id(), c.cmd));
+    }
+    let closes = item_id.as_deref().is_none_or(|id| {
+        t.checklist.items.iter().all(|i| {
+            i.done
+                || i.id.as_deref() == Some(id)
+                || ladder::minimum(store, t, &checks, i.id.as_deref()).0 >= Level::Signed
+        })
+    });
+    let least_ok = held
+        .iter()
+        .all(|id| ladder::minimum(store, t, &checks, *id).0 <= Level::Observed);
+    let mut at_close = serde_json::Value::Null;
+    if let Some(cmd) = store.done_test.as_deref()
+        && closes
+        && least_ok
+        && !ladder::has_own_check(t, None)
+    {
+        let cmd = ticket::one_line(cmd);
+        let cached = ladder::has_cached_pass(store, &cmd);
+        lines.push(format!(
+            "at close: {cmd}{}",
+            if cached {
+                " (passed on this tree, cached)"
+            } else {
+                ""
+            }
+        ));
+        at_close = serde_json::json!({"cmd": cmd, "cached": cached});
+    }
+    if lines.is_empty() {
+        lines.push(format!("{what}: nothing to run"));
+    }
+    Ok(Outcome::ok(
+        lines.join("\n"),
+        serde_json::json!({"schema": "oh.war/ticket-done-dry-run/v1", "target": what,
+            "items": items, "at_close": at_close}),
+    ))
+}
+
 /// How a tick is earned.
 enum How {
     /// No check: `claimed`.
