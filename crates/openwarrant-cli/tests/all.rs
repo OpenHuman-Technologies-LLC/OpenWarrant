@@ -10,6 +10,8 @@
 //!
 //! A new test file is a module here, or `cargo test` will not run it.
 
+#[path = "adr_amendments_cli.rs"]
+mod adr_amendments_cli;
 #[path = "alpha6_loop.rs"]
 mod alpha6_loop;
 #[path = "authority_transition_cli.rs"]

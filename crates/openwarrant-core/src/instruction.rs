@@ -398,6 +398,7 @@ pub fn block_full(version: &str, ready: &[String], lanes: bool) -> String {
         "`war start T8` by id or title words); it prints what the work needs. Don't read",
         "docs/work/ (older: docs/tickets/) directly: it costs far more. Close it at the first passing test run,",
         "before polish: `<tests> && war done --note \"what you did\"`. `war view prime` lists all.",
+        "Read an ADR with `war context <alias>`: the rule in force, not the amendment history.",
     ]
     .map(str::to_owned)
     .to_vec();

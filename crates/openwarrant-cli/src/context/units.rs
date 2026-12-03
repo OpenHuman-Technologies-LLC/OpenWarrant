@@ -69,14 +69,16 @@ pub struct UnitPacket {
 
 /// A unit that could be returned.
 #[derive(Debug, Clone)]
-struct Candidate {
-    id: String,
-    title: String,
-    source: String,
-    line: usize,
+pub(super) struct Candidate {
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) source: String,
+    pub(super) line: usize,
     /// `[start, end)` in `source`, so overlapping units are never both given.
-    span: [usize; 2],
-    text: String,
+    pub(super) span: [usize; 2],
+    pub(super) text: String,
+    /// Listed by title only, never given in full (a superseded amendment).
+    pub(super) stub: bool,
 }
 
 impl Candidate {
@@ -99,6 +101,7 @@ fn file_units(corpus: &Corpus, rel: &str) -> Option<Vec<(units::Unit, Candidate)
                     line: u.line,
                     span: [u.start, u.end],
                     text: text[u.start..u.end].to_owned(),
+                    stub: false,
                 };
                 (u, c)
             })
@@ -283,6 +286,7 @@ fn search_pool(corpus: &Corpus, graph: &Graph) -> (Vec<Candidate>, BTreeSet<Stri
             line: u.line,
             span: u.span,
             text: text.clone(),
+            stub: false,
         });
     }
     (pool, done)
@@ -321,6 +325,7 @@ fn wide(graph: &Graph, target: &str) -> Vec<Candidate> {
                 line: u.line,
                 span: u.span,
                 text: u.text.clone()?,
+                stub: false,
             })
         })
         .collect()
@@ -339,7 +344,7 @@ fn id_shaped(target: &str) -> bool {
 
 /// Render `candidates` within `budget`: the list of units, then whole texts
 /// in order, each only if it fits and overlaps nothing already given.
-fn render(
+pub(super) fn render(
     corpus: &Corpus,
     target: &str,
     kind: &str,
@@ -379,7 +384,7 @@ fn render(
     let mut given: Vec<usize> = Vec::new();
     for (i, c) in candidates.iter().enumerate().take(listed) {
         let block = c.text.len() + c.id.len() + c.source.len() + 32;
-        if left.is_some_and(|l| block > l) {
+        if c.stub || left.is_some_and(|l| block > l) {
             continue;
         }
         if given.iter().any(|g| candidates[*g].overlaps(c)) {

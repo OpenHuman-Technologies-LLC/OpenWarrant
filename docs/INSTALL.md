@@ -316,6 +316,7 @@ Tracked work: run `war start` before reading anything else (the next ready item,
 `war start T8` by id or title words); it prints what the work needs. Don't read
 docs/tickets/ directly: it costs far more. Close it at the first passing test run,
 before polish: `<tests> && war done --note "what you did"`. `war view prime` lists all.
+Read an ADR with `war context <alias>`: the rule in force, not the amendment history.
 <!-- openwarrant agents-md: written by war 1.0.0-alpha.9 -->
 <!-- openwarrant:end -->
 ```
