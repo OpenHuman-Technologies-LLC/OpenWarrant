@@ -2440,6 +2440,7 @@ enum AdminCommand {
     /// Forget what this session was given, so its next start, context and
     /// status are full (a harness compacted its context). Silent when there
     /// is nothing to forget.
+    #[command(hide = true)]
     Seen {
         /// Drop this session's record.
         #[arg(long, required = true)]
