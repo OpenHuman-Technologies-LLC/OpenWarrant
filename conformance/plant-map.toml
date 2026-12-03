@@ -551,6 +551,17 @@ name = "resources"
 paths = ["crates/openwarrant-cli/src/resources.rs", "docs/adr/atoms/OW-ADR-0037-resources.md"]
 plants = ["35?-resources-*.sh"]
 
+# Context cost (#467, #479): the bytes everyday commands print, and the head-to-head with grep.
+[[rule]]
+name = "context budget"
+paths = [
+    "crates/openwarrant-cli/src/ticket/**", "crates/openwarrant-cli/src/status.rs",
+    "crates/openwarrant-cli/src/status_brief.rs", "crates/openwarrant-cli/src/show.rs",
+    "crates/openwarrant-cli/src/next.rs", "crates/openwarrant-cli/src/capped.rs",
+    "crates/openwarrant-cli/src/context/**", "crates/openwarrant-cli/src/init/**",
+]
+plants = ["370-context-budget.sh", "371-grep-head-to-head.sh"]
+
 [[rule]]
 name = "the stop hook"
 paths = [".claude/hooks/stop-check.sh"]

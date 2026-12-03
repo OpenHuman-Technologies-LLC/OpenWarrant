@@ -8,6 +8,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- Two plants hold the context cost (#467, #479): `370-context-budget` fails when an everyday command prints more than its byte budget (`start --json` is set at 7,000 against the 4,096 target), and `371-grep-head-to-head` scores a fixed grep path against a war path on calls and carried bytes (bytes printed times turns remaining, over 100 turns). Today war loses two of its three questions, who holds a ticket and what it must pass, and says so.
+
 Agent context cost (Argos v0.7.0 pair round; bytes printed, a throwaway repository with
 tickets and two lanes, `1.0.0-alpha.9` before, this branch after):
 
