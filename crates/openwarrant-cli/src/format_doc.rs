@@ -165,10 +165,21 @@ fn sorted_entries(dir: &Utf8Path) -> Vec<Utf8PathBuf> {
 /// Format 1.0 profile, over the built-ins of §7.6.
 #[must_use]
 pub fn profiles(repo: &Repository) -> Profiles {
-    let files: Vec<(String, Vec<u8>)> = sorted_entries(&repo.root.join("profiles"))
+    profiles_at(&repo.root)
+}
+
+/// [`profiles`] for the repository at `root`.
+#[must_use]
+pub fn profiles_at(root: &Utf8Path) -> Profiles {
+    let files: Vec<(String, Vec<u8>)> = sorted_entries(&root.join("profiles"))
         .into_iter()
         .filter(|p| p.extension() == Some("toml") && crate::vfs::is_file(p))
-        .filter_map(|p| Some((repo.relative(&p), crate::vfs::read(&p).ok()?)))
+        .filter_map(|p| {
+            let rel = p
+                .strip_prefix(root)
+                .map_or_else(|_| p.to_string(), ToString::to_string);
+            Some((rel, crate::vfs::read(&p).ok()?))
+        })
         .collect();
     Profiles::load(files.iter().map(|(f, b)| (f.as_str(), b.as_slice())))
 }
