@@ -10,6 +10,7 @@
 
 echo "== a ticket-only repository is a corpus (#452) =="
 unset OPENWARRANT_SESSION_ID KATANA_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID OPENCODE_SESSION_ID OPENCODE
+plant_layout work "ticket directories and journals in docs/work/: alias-vs-directory, journal-malformed"
 TC_WAR="$REPO_ROOT/${WAR#./}"
 tc_ok()   { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
 tc_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }

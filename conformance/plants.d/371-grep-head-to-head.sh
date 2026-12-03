@@ -36,9 +36,11 @@ HP_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE -u OPENWARRANT_VERBO
     GIT_AUTHOR_NAME=plant GIT_AUTHOR_EMAIL=plant@invalid GIT_COMMITTER_NAME=plant
     GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1)
 HP_R="$HP_T/repo"
+# Where this battery's `war create` keeps ticket documents (lib.sh PLANT_LAYOUT).
+HP_TD=docs/work; [[ "$PLANT_LAYOUT" != tickets ]] || HP_TD=docs/tickets
 hp_in() { (cd "$1" && shift && "${HP_ENV[@]}" "$@" </dev/null 2>&1); }
 hp_war() { hp_in "$HP_R" "$HP_WAR" "$@"; }
-hp_id() { sed -n 's/^\(w-[0-9a-f]*\) .*/\1/p' <<<"$1" | head -n 1; }
+hp_id() { sed -n 's/^\([tw]-[0-9a-f]*\) .*/\1/p' <<<"$1" | head -n 1; }
 
 # hp_score "call" "call"...: run each call (bash -c, in the fixture), leave the
 # concatenated output in HP_OUT, the call count in HP_CALLS, carried in HP_CARRY.
@@ -98,7 +100,7 @@ HP_O="$HP_T/other"
 (cd "$HP_R" && "${HP_ENV[@]}" git worktree add -q "$HP_O" -b other) >/dev/null 2>&1
 hp_in "$HP_O" env OPENWARRANT_ACTOR=other "$HP_WAR" start "$HP_D" >/dev/null
 for v in HP_A1 HP_A2 HP_B HP_C HP_D; do
-    [[ "${!v}" == w-* ]] || { printf 'PLANT SETUP FAILED: %s\n' "$v" >&2; exit 9; }
+    [[ "${!v}" == [tw]-* ]] || { printf 'PLANT SETUP FAILED: %s\n' "$v" >&2; exit 9; }
 done
 grep -q 'done_test = "cargo test --quiet"' "$HP_R/openwarrant.toml" || { printf 'PLANT SETUP FAILED: done_test\n' >&2; exit 9; }
 HP_LOCK="$(cd "$HP_R" && git rev-parse --git-common-dir)/openwarrant"
@@ -106,7 +108,7 @@ HP_LOCK="$(cd "$HP_R" && git rev-parse --git-common-dir)/openwarrant"
 # ---- what can I start now -----------------------------------------------------
 # Truth: the api lane's first ticket and the unclaimed ones; not the one waiting
 # on the lane's first, not the one the other workspace holds.
-HP_GREP=("grep -rnE '^(alias|depends_on):|^  - |^- \\[' docs/work; ls \"\$(git rev-parse --git-common-dir)/openwarrant/claims\"")
+HP_GREP=("grep -rnE '^(alias|depends_on):|^  - |^- \\[' $HP_TD; ls \"\$(git rev-parse --git-common-dir)/openwarrant/claims\"")
 HP_GREQ=('depends_on:' "$HP_D\\.lock" "$HP_A1")
 HP_WARC=("\"$HP_WAR\" view ready")
 HP_WREQ=("war start $HP_A1" "war start $HP_C")
@@ -126,7 +128,7 @@ HP_WREQ=("claimed by other" "free in")
 hp_question "who holds it, may I take it"
 
 # ---- what must this ticket pass before done -----------------------------------
-HP_GREP=("grep -rnE 'done_test|^run:|^on:' openwarrant.toml docs/work/$HP_C")
+HP_GREP=("grep -rnE 'done_test|^run:|^on:' openwarrant.toml $HP_TD/$HP_C*")
 HP_GREQ=('done_test = "cargo test --quiet"' 'run: cargo test db')
 HP_WARC=("\"$HP_WAR\" done $HP_C --dry-run")
 HP_WREQ=('at close: cargo test --quiet' 'cargo test db')
