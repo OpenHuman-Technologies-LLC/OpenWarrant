@@ -182,7 +182,7 @@ impl Store {
         bytes: Vec<u8>,
     ) -> Result<Ticket, Diagnostic> {
         let rel = self.rel(file);
-        let doc = format::parse(&bytes);
+        let doc = format::parse_with(&bytes, self.profiles(), &rel);
         if let Some(f) = doc.findings.iter().find(|f| {
             f.outcome == format::Outcome::Refusal
                 || (f.outcome == format::Outcome::Unknown && doc.unknown())
