@@ -6,6 +6,28 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- ADR amendments as records (OW-ADR-0039, #451), in the ADR's own file: record lines under an
+  `## Amendment N` heading (`status:`, `date:`, `supersedes am-2`, `partly_supersedes am-7`)
+  and a `## Current rule` with `built_from am-…`. Without record lines, the heading's words
+  are read ("accepted 2026-11-07", "supersedes amendment 2").
+  - `war context <ADR>` gives the current rule, then the accepted amendments in force newest
+    first, then proposed ones marked; superseded, rejected and withdrawn amendments (and base
+    text an amendment replaced) are `[S]` stubs named in the Cut. `--history` gives all in
+    date order; `<ADR>#am-N` gives one amendment and what it supersedes.
+  - `war check`: `adr.amendment-status-inconsistent` and `adr.current-rule-stale` (errors),
+    `adr.oversize` (warning, in-force text over 16 KB). Silent on ADRs without amendments.
+  - `war admin migrate adr-amendments [<ADR>] [--apply]` drafts the record lines and a
+    `## Current rule` stub from the headings; a dry run by default.
+  - The agents-md block says to read an ADR with `war context <alias>`.
+  - Measured on HPR-ADR-0015 (2,489 lines, 165,633 bytes, 18 amendments, unannotated): the
+    alias went from 427 bytes (one stub, nothing in full) to 15,594 (newest in-force
+    amendment that fits, am-16, in full; am-2 named as superseded by am-15); the path went from
+    15,320 bytes of base text (heading "Decision (proposed)") and am-1–7 stubs to 15,643 of the
+    same in-force view. Its newest amendments (17 and 43 KB) exceed the budget alone, so its
+    `## Current rule` is what makes the default view whole; `adr.oversize` says so.
+
 ### Changed
 
 Agent context cost (Argos v0.7.0 pair round; bytes printed, a throwaway repository with
