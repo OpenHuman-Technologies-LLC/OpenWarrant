@@ -1585,14 +1585,17 @@ pub struct DefaultRound {
 }
 
 /// `[tickets] done_test`, the repository's own test, run for `what`: once
-/// per `war done`, whatever it ticks. `Ok(Ok(round))` on a pass; a fail
+/// per `war done` that asks (the close of a ticket, OW-ADR-0038), whatever
+/// it ticks. `Ok(Ok(round))` on a pass; a fail
 /// (`ticket.check-failed`) or a run that could not be established (UNKNOWN,
 /// `ticket.check-unknown`) is the refusal, journalled as `work.check_run`,
 /// and ticks nothing. The caller asks only where no check of the ticket's
 /// own applies ([`has_own_check`]) and the key is set.
 ///
-/// A pass is reused, not rerun, only when this ticket's journal holds one
-/// for the same command over the same source basis
+/// A pass is reused, not rerun, when the clone keeps one for the same
+/// command over the same work tree ([`super::source_basis::work_tree`],
+/// under `<git common dir>/openwarrant/done-test/`), or this ticket's
+/// journal holds one for the same command over the same source basis
 /// ([`super::source_basis::capture`]: HEAD, every tracked difference and every
 /// new file git does not ignore, the ticket's own ticks aside). A basis that
 /// cannot be read is never equal to another, so the test runs.
