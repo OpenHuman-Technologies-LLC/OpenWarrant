@@ -48,6 +48,7 @@ pub mod live;
 pub mod merge;
 pub mod next_file;
 pub mod parts;
+pub mod pointers;
 pub mod prompt;
 pub mod remote;
 mod render;
@@ -4741,11 +4742,16 @@ pub fn start_cmd(store: &Store, query: Option<&str>) -> Result<Outcome, RepoErro
         });
     let repository = Repository::discover(Some(workspace.clone()))?;
     let given = crate::context::task::given(&repository, tickets[index].id())?;
-    let mut answer = render::brief(store, &tickets, &tickets[index], &store.actor);
-    answer.human = render::brief_with_records(&answer.human, &given.packet, &given.text);
+    let (mut answer, split) = render::brief_split(
+        store,
+        &tickets,
+        &tickets[index],
+        &format!("claimed by {}", store.actor),
+    );
     // W3: what it was given stays beside its claim; a resumption sees only
     // what changed since.
     let id = tickets[index].id();
+    let allowed = crate::go::packet::read_allowed(&tickets[index]).ok();
     let changes = match live::started(
         store,
         &repository.root,
@@ -4754,7 +4760,7 @@ pub fn start_cmd(store: &Store, query: Option<&str>) -> Result<Outcome, RepoErro
         &given.text,
         &given.reach,
         live::Declares {
-            allowed: crate::go::packet::read_allowed(&tickets[index]).ok(),
+            allowed: allowed.clone(),
             pinned: depends::watches(store, &tickets[index]),
         },
     ) {
@@ -4768,15 +4774,34 @@ pub fn start_cmd(store: &Store, query: Option<&str>) -> Result<Outcome, RepoErro
             Vec::new()
         }
     };
+    // Pointers, not bodies (#476): the rules that govern it, the check of
+    // each open item, and the paths it may touch.
+    let open_ids: Vec<String> = tickets[index]
+        .checklist
+        .items
+        .iter()
+        .filter(|i| !i.done)
+        .filter_map(|i| i.id.clone())
+        .collect();
+    let (checks, _) = test_lines(store, &tickets[index], &open_ids);
+    let owned = allowed.map(|a| a.paths).unwrap_or_default();
+    let pointers = pointers::block(id, &given.packet, &given.text, &checks, &owned);
     answer.result["context"] =
         serde_json::to_value(given.packet).map_err(|e| RepoError::Message(e.to_string()))?;
     answer.result["workspace"] = serde_json::json!(workspace.as_str());
+    answer.result["pointers"] = serde_json::json!(pointers);
+    let mut parts: Vec<(&'static str, String)> = vec![("brief", split.stable)];
+    if !pointers.is_empty() {
+        parts.push(("rules", pointers));
+    }
+    parts.push(("close", split.close));
+    answer.human = parts_text(&parts);
+    set_parts(parts);
     if !changes.is_empty() {
         answer.human = live::render(id, &changes);
         answer.result["changed"] =
             serde_json::to_value(&changes).map_err(|e| RepoError::Message(e.to_string()))?;
     }
-    // The brief's first line: where this work is done.
     let place = held.map_or_else(
         || {
             let mut here = scopes::Coordination {
@@ -4789,7 +4814,9 @@ pub fn start_cmd(store: &Store, query: Option<&str>) -> Result<Outcome, RepoErro
         },
         |c| c.place(),
     );
-    answer.human = format!("{place}\n{}", answer.human);
+    // State last: what is true of it now, and where, changes between calls
+    // and between checkouts; what precedes it does not.
+    answer.human = format!("{}\n{}\n{place}", answer.human, split.state);
     if let Some(note) = store.actor_note() {
         answer.human.push_str(&format!("\n{note}"));
         answer.result["actor_note"] = serde_json::json!(note);
@@ -4799,6 +4826,32 @@ pub fn start_cmd(store: &Store, query: Option<&str>) -> Result<Outcome, RepoErro
         .human
         .push_str(&crate::hotline::start_line(store, id));
     Ok(answer)
+}
+
+thread_local! {
+    static PARTS: std::cell::RefCell<Vec<(&'static str, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `war start` names the stable pieces its human answer begins with, joined
+/// as [`parts_text`] says, so a session that already holds one is not shown
+/// it again ([`crate::seen`]). Kept beside the answer rather than in it: no
+/// other answer has parts.
+pub(crate) fn set_parts(parts: Vec<(&'static str, String)>) {
+    PARTS.with(|p| *p.borrow_mut() = parts);
+}
+
+/// The parts [`set_parts`] last named, for the caller that prints them.
+pub(crate) fn parts() -> Vec<(&'static str, String)> {
+    PARTS.with(|p| p.borrow().clone())
+}
+
+/// The parts of a `war start` answer as one text, which `human` begins with.
+pub(crate) fn parts_text(parts: &[(&'static str, String)]) -> String {
+    parts
+        .iter()
+        .map(|(_, t)| t.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// The refusal naming the holder when, after a claim said yes, a live claim
@@ -5698,6 +5751,39 @@ pub fn done_ran(
     )
 }
 
+/// What `war done` would run for each of `ids` (a line per test, `no test`
+/// where an item has none) and for the ticket as a whole, with the same rows
+/// as JSON. `war done --dry-run` and `war start` both say it.
+pub(crate) fn test_lines(
+    store: &Store,
+    t: &Ticket,
+    ids: &[String],
+) -> (Vec<String>, Vec<serde_json::Value>) {
+    let report = ladder::ticks_of(&ladder::Reader::new(store), t);
+    let mut lines = Vec::new();
+    let mut items = Vec::new();
+    for id in ids {
+        let tests: Vec<String> = report
+            .checks
+            .tests
+            .iter()
+            .filter(|c| c.item.as_deref() == Some(id.as_str()))
+            .map(|c| c.cmd.clone())
+            .collect();
+        if tests.is_empty() {
+            lines.push(format!("item {id}: no test"));
+        }
+        for cmd in &tests {
+            lines.push(format!("item {id}: {cmd}"));
+        }
+        items.push(serde_json::json!({"id": id, "tests": tests}));
+    }
+    for c in report.checks.tests.iter().filter(|c| c.item.is_none()) {
+        lines.push(format!("ticket {}: {}", t.id(), c.cmd));
+    }
+    (lines, items)
+}
+
 /// `war done <target> --dry-run`: what `war done` would run, and nothing else.
 /// It runs, claims, ticks and writes nothing. Refused where `war done` is
 /// refused before it runs anything: an unknown target, one someone else
@@ -5768,28 +5854,7 @@ pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
             }
         }
     }
-    let report = ladder::ticks_of(&ladder::Reader::new(store), t);
-    let mut lines = Vec::new();
-    let mut items = Vec::new();
-    for id in &ids {
-        let tests: Vec<String> = report
-            .checks
-            .tests
-            .iter()
-            .filter(|c| c.item.as_deref() == Some(id.as_str()))
-            .map(|c| c.cmd.clone())
-            .collect();
-        if tests.is_empty() {
-            lines.push(format!("item {id}: no test"));
-        }
-        for cmd in &tests {
-            lines.push(format!("item {id}: {cmd}"));
-        }
-        items.push(serde_json::json!({"id": id, "tests": tests}));
-    }
-    for c in report.checks.tests.iter().filter(|c| c.item.is_none()) {
-        lines.push(format!("ticket {}: {}", t.id(), c.cmd));
-    }
+    let (mut lines, items) = test_lines(store, t, &ids);
     let closes = item_id.as_deref().is_none_or(|id| {
         t.checklist.items.iter().all(|i| {
             i.done

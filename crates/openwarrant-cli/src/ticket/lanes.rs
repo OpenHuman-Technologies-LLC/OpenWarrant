@@ -798,9 +798,28 @@ pub fn start(store: &Store, query: &str) -> Result<Outcome, RepoError> {
     }
     let mut out = super::start_cmd(store, Some(&next))?;
     if !out.is_refused() {
-        out.human = format!("lane {name}: {}\n{}", paths.join(", "), out.human);
-        if !lines.is_empty() {
-            out.human = format!("{}\n{}", out.human.trim_end(), lines.join("\n"));
+        // The lane's paths and notes join the pointers, which already name
+        // the ticket's own; the brief keeps them in one place.
+        let mut say = vec![format!("lane {name}: {}", paths.join(", "))];
+        say.extend(lines);
+        let mut parts = super::parts();
+        let old = super::parts_text(&parts);
+        if let Some(rest) = out.human.strip_prefix(&old).map(str::to_owned) {
+            match parts.iter_mut().find(|(n, _)| *n == "rules") {
+                Some((_, text)) => {
+                    let kept: Vec<&str> = text.lines().filter(|l| !l.starts_with("paths: ")).collect();
+                    *text = format!("{}\n{}", kept.join("\n"), say.join("\n"));
+                }
+                None => {
+                    let at = parts.len().saturating_sub(1);
+                    parts
+                        .insert(at, ("rules", format!("## Pointers\n{}", say.join("\n"))));
+                }
+            }
+            out.human = format!("{}{rest}", super::parts_text(&parts));
+            super::set_parts(parts);
+        } else {
+            out.human = format!("lane {name}: {}\n{}", paths.join(", "), out.human);
         }
         out.result["lane"] = serde_json::json!({"id": lane, "name": name, "paths": paths});
     }

@@ -110,7 +110,8 @@ fi
 
 # ---- a plain checkout is a place too -----------------------------------------
 OP_OUT=$(op_war "$OP_W" lead start "$OP_B"); OP_RC=$?
-OP_FIRST=$(printf '%s\n' "$OP_OUT" | head -1)
+# The place is state, so it is printed after the brief's stable text (#477).
+OP_FIRST=$(printf '%s\n' "$OP_OUT" | grep -m1 '^work in ')
 if [[ $OP_RC -eq 0 && "$OP_FIRST" == "work in $OP_W (repo wmd, branch main, from ${OP_BASE:0:12})" ]]; then
     op_ok "plain start names its checkout" "$OP_FIRST"
 else
@@ -188,7 +189,7 @@ else
     op_fail "cross-repo dispatch refused here" "exit $OP_RC: $OP_OUT"
 fi
 OP_OUT=$(op_war "$OP_H" lead start "$OP_HT"); OP_RC=$?
-if [[ $OP_RC -eq 0 ]] && op_has "$(printf '%s\n' "$OP_OUT" | head -1)" "work in $OP_H (repo hpr,"; then
+if [[ $OP_RC -eq 0 ]] && op_has "$(printf '%s\n' "$OP_OUT" | grep -m1 '^work in ')" "work in $OP_H (repo hpr,"; then
     op_ok "in its own repo it starts" "$OP_HT"
 else
     op_fail "in its own repo it starts" "exit $OP_RC: $OP_OUT"

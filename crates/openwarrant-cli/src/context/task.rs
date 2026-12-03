@@ -15,7 +15,11 @@ pub struct SourceEntry {
     pub id: String,
     pub source: String,
     pub revision: String,
+    /// Absent when it is the revision's own digest.
+    #[serde(default)]
     pub payload_sha256: String,
+    /// Absent for `record`, the usual.
+    #[serde(default)]
     pub coverage: String,
 }
 
@@ -36,8 +40,11 @@ pub struct Citation {
 pub struct Projection {
     /// Required source text appears once here; citations are metadata only.
     pub markdown: String,
+    #[serde(default)]
     pub records: Vec<Citation>,
+    #[serde(default)]
     pub diagnostics: Vec<super::Finding>,
+    #[serde(default)]
     pub applicability: String,
 }
 
@@ -49,7 +56,9 @@ pub struct TaskPacket {
     pub selection_digest: String,
     pub projection: Projection,
     pub source_manifest: Vec<SourceEntry>,
+    #[serde(default)]
     pub supplemental_sources: BTreeMap<String, String>,
+    #[serde(default)]
     pub qualification_established: bool,
 }
 
@@ -413,6 +422,8 @@ pub fn lean_markdown(markdown: &str) -> String {
                 out.push_str(line.trim_end());
                 out.push_str(" · not inlined: read the file\n\n");
             }
+            // The items are in the answer's `items`, the checks in its `pointers`.
+            "item" | "check" => {}
             "section"
                 if body.lines().all(|l| {
                     let t = l.trim_start();
@@ -428,4 +439,48 @@ pub fn lean_markdown(markdown: &str) -> String {
         }
     }
     out
+}
+
+/// `war start --json`'s answer without what it says twice: the brief's
+/// markdown (the text of the same answer), the packet's citation list (its
+/// index is in the projection), the empty and the constant fields, and a
+/// digest that repeats another. A reader that wants the whole packet asks
+/// `war context <id> --json`; over MCP `war_start` keeps all of it.
+pub fn lean_start(result: &mut serde_json::Value) {
+    if let Some(r) = result.as_object_mut() {
+        r.remove("markdown");
+    }
+    let Some(context) = result.get_mut("context").and_then(|c| c.as_object_mut()) else {
+        return;
+    };
+    if context
+        .get("supplemental_sources")
+        .and_then(|s| s.as_object())
+        .is_some_and(serde_json::Map::is_empty)
+    {
+        context.remove("supplemental_sources");
+    }
+    if let Some(p) = context.get_mut("projection").and_then(|p| p.as_object_mut()) {
+        p.remove("records");
+        p.remove("applicability");
+        if p.get("diagnostics")
+            .and_then(|d| d.as_array())
+            .is_some_and(Vec::is_empty)
+        {
+            p.remove("diagnostics");
+        }
+    }
+    if let Some(entries) = context
+        .get_mut("source_manifest")
+        .and_then(|m| m.as_array_mut())
+    {
+        for e in entries.iter_mut().filter_map(|e| e.as_object_mut()) {
+            if e.get("payload_sha256") == e.get("revision") {
+                e.remove("payload_sha256");
+            }
+            if e.get("coverage").and_then(|c| c.as_str()) == Some("record") {
+                e.remove("coverage");
+            }
+        }
+    }
 }

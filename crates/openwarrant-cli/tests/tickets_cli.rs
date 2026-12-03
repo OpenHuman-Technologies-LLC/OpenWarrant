@@ -351,14 +351,15 @@ fn start_takes_the_next_warrant_and_prints_only_it() {
         String::from_utf8_lossy(&out.stderr)
     );
     let brief = String::from_utf8_lossy(&out.stdout).into_owned();
-    // The first line is where the work is done; the brief follows it.
-    let (place, rest) = brief.split_once('\n').unwrap();
+    // The brief's stable text comes first; where the work is done is state,
+    // and so is the last line.
+    let place = brief.lines().last().unwrap();
     assert!(
         place.starts_with("work in ") && place.contains("(repo "),
         "{brief}"
     );
     assert!(
-        rest.starts_with(&format!("# {first} — First job")),
+        brief.starts_with(&format!("# {first} — First job")),
         "{brief}"
     );
     for want in [
@@ -695,10 +696,9 @@ fn start_takes_a_warrant_named_by_words_of_its_title() {
         String::from_utf8_lossy(&out.stderr)
     );
     let brief = String::from_utf8_lossy(&out.stdout).into_owned();
-    let (place, rest) = brief.split_once('\n').unwrap();
-    assert!(place.starts_with("work in "), "{brief}");
+    assert!(brief.lines().last().unwrap().starts_with("work in "), "{brief}");
     assert!(
-        rest.starts_with(&format!("# {t8} — T8: Monthly budget report")),
+        brief.starts_with(&format!("# {t8} — T8: Monthly budget report")),
         "{brief}"
     );
     // Several words, in any order, each a whole word of the title.

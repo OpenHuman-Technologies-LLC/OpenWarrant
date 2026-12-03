@@ -267,34 +267,46 @@ fn an_observation_is_stale_only_when_source_changes() {
 }
 
 #[test]
-fn start_prints_the_records_the_work_rests_on() {
+fn start_points_at_the_records_the_work_rests_on() {
     let root = repo();
     let r = root.path();
     let t = ticket(r, "Build it", &["one"], "PP-PHASE-3", &["REQ-ws-1"]);
     let (out, code) = human(r, &["start", &t[0]]);
     assert_eq!(code, 0, "{out}");
-    for mark in ["REQ-MARK", "CON-MARK", "DEC-MARK"] {
-        assert!(out.contains(mark), "{mark}: {out}");
+    // Each rule the task packet selects is a `path:line — id: title` line.
+    for line in [
+        "REQ-ws-1: the workspace builds",
+        "CON-ws-1: no datastore",
+        "DEC-ws-1: one crate",
+    ] {
+        let pointer = out
+            .lines()
+            .find(|l| l.contains(line))
+            .unwrap_or_else(|| panic!("{line}: {out}"));
+        assert!(pointer.starts_with("SPEC.md:"), "{pointer}");
     }
-    assert!(out.contains("> REQ-ws-1 · requirement · SPEC.md:"), "{out}");
-    // Only what the task packet selects: no rejected option, no spec
-    // preamble, no instruction file, and the closing line stays last but one.
+    // Pointers, not bodies; and only what the task packet selects: no rejected
+    // option, no spec preamble, no instruction file.
     for absent in [
+        "REQ-MARK",
+        "CON-MARK",
+        "DEC-MARK",
         "OPT-MARK",
         "PURPOSE-MARK",
         "Ordinary coding needs no Warrant",
+        "## Records",
     ] {
         assert!(!out.contains(absent), "{absent}: {out}");
     }
-    assert!(out.find("## Records").unwrap() < out.find("\nClose it ").unwrap());
-    // A ticket that cites nothing has no Records section.
+    assert!(out.find("## Pointers").unwrap() < out.find("\nClose it ").unwrap());
+    // A ticket that cites nothing points at no rule.
     let plain = ticket(r, "Plain", &["one"], "PP-PHASE-3", &[]);
     let (out, _) = human(r, &["start", &plain[0]]);
-    assert!(!out.contains("## Records"), "{out}");
+    assert!(!out.contains("SPEC.md:"), "{out}");
 }
 
 #[test]
-fn a_record_too_long_for_the_brief_is_listed_and_the_cut_is_said() {
+fn a_long_record_is_one_pointer_line_never_its_body() {
     let root = repo();
     let r = root.path();
     let long = "Long prose. ".repeat(700);
@@ -309,14 +321,9 @@ fn a_record_too_long_for_the_brief_is_listed_and_the_cut_is_said() {
     let t = ticket(r, "Build it", &["one"], "", &["REQ-ws-1"]);
     let (out, code) = human(r, &["start", &t[0]]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("REQ-MARK"), "{out}");
-    assert!(!out.contains("CON-MARK"), "{out}");
-    assert!(
-        out.contains("Not printed (this brief holds 6144 bytes)"),
-        "{out}"
-    );
-    assert!(out.contains("- CON-ws-1 · constraint · SPEC.md:"), "{out}");
-    assert!(out.len() < 6144 + 512, "{} bytes", out.len());
+    assert!(out.contains("CON-ws-1: no datastore"), "{out}");
+    assert!(!out.contains("CON-MARK") && !out.contains("Long prose"), "{out}");
+    assert!(out.len() < 1500, "{} bytes", out.len());
 }
 
 #[test]

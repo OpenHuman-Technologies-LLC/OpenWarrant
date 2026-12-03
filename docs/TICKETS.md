@@ -55,13 +55,16 @@ war done --note "POST /reset, rate-limited" # closes the ticket you hold: every 
 war status                                  # where the work stands
 ```
 
-`war start` claims the ticket whole, so nobody else takes it, and prints a short human brief. The brief
-ends with the records the task packet selects (what the work implements, what constrains it, the
-obligations that evaluate it) under `## Records`, each whole while the brief stays within 6,144 bytes;
-one that does not fit is a line naming it, to read with `war context <id>`. With `--json`, it also returns the complete
-required task-context packet, including exact rules and source revisions. When nobody named the actor
+`war start` claims the ticket whole, so nobody else takes it, and prints a short human brief: the
+ticket, then `## Pointers` (at most about ten lines: `path:line — id: what it says` for each rule that
+governs it, `item <id>: <test>` or `no test` for each open item, and the paths it owns), then the closing
+command, then what is true now (the claim, where the work is done). Pointers, not record bodies: read the
+lines you need, or `war context <id>`. With `--json`, it also returns the task-context packet (compact; `war_start` over
+MCP keeps all of it). When nobody named the actor
 (`--as`, `OPENWARRANT_ACTOR`, `[project] performer`), the last line says the name is the default. Run again,
-it prints the one you hold, so an interrupted session resumes there.
+it prints the one you hold, so an interrupted session resumes there; in the same agent session
+(a harness session id in the environment) it prints `unchanged (<digest>)` for each part it already gave and
+only the lines that changed in the rest. `--full` reprints. `war context` and `war status` do the same.
 `war view prime` lists what is open, one line per ticket. The finer steps stay:
 `war admin claim t-3f2a/i-9c01` takes one item and `war done t-3f2a/i-9c01` ticks it.
 
