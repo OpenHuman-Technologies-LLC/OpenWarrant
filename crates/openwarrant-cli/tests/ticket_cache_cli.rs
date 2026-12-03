@@ -47,7 +47,7 @@ fn scratch(tag: &str) -> PathBuf {
 const ETXTBSY: i32 = 26;
 
 fn run_with(bin: &Path, root: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
-    let mut cmd = Command::new(bin);
+    let mut cmd = crate::war_cmd::hermetic(Command::new(bin));
     cmd.current_dir(root)
         .env("OPENWARRANT_NO_PROJECTS", "1")
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")

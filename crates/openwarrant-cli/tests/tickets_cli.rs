@@ -45,7 +45,7 @@ fn scratch(tag: &str) -> PathBuf {
 }
 
 fn war(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
+    crate::war_cmd::war()
         .current_dir(root)
         .env("OPENWARRANT_NO_PROJECTS", "1")
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -270,7 +270,7 @@ fn the_issue_comment_carries_the_notes_of_a_single_file_ticket() {
         std::env::var("PATH").unwrap_or_default()
     );
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
+        let out = crate::war_cmd::war()
             .current_dir(&root)
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -542,7 +542,7 @@ fn a_prompt_gets_the_brief_of_the_item_it_names_and_never_a_guess() {
     assert!(said.contains("cut to 6144 bytes") && said.contains(&format!("war start {long}")));
 
     // From stdin, as the hook hands it over.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .current_dir(&root)
         .env("OPENWARRANT_NO_PROJECTS", "1")
         .args(["view", "prime", "--prompt", "-"])
@@ -1014,7 +1014,7 @@ fn of_concurrent_claim_processes_exactly_one_wins() {
     let children: Vec<(String, std::process::Child)> = (0..12)
         .map(|n| {
             let actor = format!("agent-{n}");
-            let child = Command::new(env!("CARGO_BIN_EXE_war"))
+            let child = crate::war_cmd::war()
                 .current_dir(&root)
                 .env("OPENWARRANT_NO_PROJECTS", "1")
                 .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -1162,7 +1162,7 @@ impl Mcp {
     }
 
     fn start_with(root: &Path, args: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+        let mut child = crate::war_cmd::war()
             .arg("mcp")
             .args(args)
             .current_dir(root)

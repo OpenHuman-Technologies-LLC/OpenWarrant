@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
@@ -22,7 +22,7 @@ fn a_damaged_question_store_reads_as_unknown_in_the_brief_status() {
         root.path(),
     );
     let status = || {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .arg("status")
             .current_dir(root.path())
             .env_remove("OPENWARRANT_VERBOSE")
@@ -59,7 +59,7 @@ fn damaged_question_store_is_never_an_empty_success() {
         &root,
     );
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .args(args)
             .arg("--json")
             .current_dir(&root)

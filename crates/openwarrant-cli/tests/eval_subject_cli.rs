@@ -42,7 +42,7 @@ fn interview_answers_reach_the_recorded_draft_request_as_data() {
     );
     std::fs::write(task_dir.join("task.toml"), toml::to_string(&task).unwrap()).unwrap();
     let output = tmp.0.join("result.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_war"))
+    let run = crate::war_cmd::war()
         .current_dir(repo)
         .args(["eval", "run", "--task", "answers", "--tasks-dir"])
         .arg(tmp.0.join("tasks"))
@@ -164,7 +164,7 @@ subprocess.run([{}, *sys.argv[1:]], input=sys.stdin.buffer.read(), check=True)
     }
     std::fs::write(task_dir.join("task.toml"), toml::to_string(&task).unwrap()).unwrap();
     let output = tmp.0.join("result.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_war"))
+    let run = crate::war_cmd::war()
         .current_dir(repo)
         .args(["eval", "run", "--task", "answers", "--tasks-dir"])
         .arg(tmp.0.join("tasks"))
@@ -243,7 +243,7 @@ fn document_evaluation_reviews_the_final_gate_evidence() {
             .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())));
     std::fs::create_dir(&tmp.0).unwrap();
     let output = tmp.0.join("result.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_war"))
+    let run = crate::war_cmd::war()
         .current_dir(repo)
         .args(["eval", "run", "--task", "doc-01-tokenizer", "--tasks-dir"])
         .arg(repo.join("evals/tasks"))
@@ -319,7 +319,7 @@ fn eval_context_refuses_paths_outside_the_repository_or_missing_sources() {
             toml::Value::Array(vec![toml::Value::String(path.clone())]),
         );
         std::fs::write(task_dir.join("task.toml"), toml::to_string(&task).unwrap()).unwrap();
-        let run = Command::new(env!("CARGO_BIN_EXE_war"))
+        let run = crate::war_cmd::war()
             .current_dir(repo)
             .args(["eval", "run", "--task", "context", "--tasks-dir"])
             .arg(tmp.0.join("tasks"))
@@ -362,7 +362,7 @@ fn skill_fixtures_preserve_answers_and_refuse_false_completion() {
         )));
     std::fs::create_dir_all(&tmp.0).unwrap();
     let output = tmp.0.join("result.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_war"))
+    let run = crate::war_cmd::war()
         .current_dir(repo)
         .args(["eval", "run", "--tasks-dir"])
         .arg(repo.join("evals/skills/tasks"))
@@ -505,7 +505,7 @@ fn a_failed_dispatch_never_reaches_the_fixture_performer() {
     ));
     std::fs::write(proposal, serde_json::to_vec(&doc).unwrap()).unwrap();
     let output = tmp.0.join("result.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_war"))
+    let run = crate::war_cmd::war()
         .current_dir(repo)
         .args(["eval", "run", "--task", "unbound", "--tasks-dir"])
         .arg(tmp.0.join("tasks"))
@@ -583,7 +583,7 @@ fn supplemental_context_cannot_bypass_the_stage_budget() {
             .unwrap()
             .success()
     );
-    let init = Command::new(env!("CARGO_BIN_EXE_war"))
+    let init = crate::war_cmd::war()
         .current_dir(&caller)
         .args([
             "init",
@@ -621,7 +621,7 @@ fn supplemental_context_cannot_bypass_the_stage_budget() {
     std::fs::write(task_dir.join("task.toml"), toml::to_string(&task).unwrap()).unwrap();
     std::fs::copy(source.join("proposal.json"), task_dir.join("proposal.json")).unwrap();
     let output = tmp.0.join("result.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_war"))
+    let run = crate::war_cmd::war()
         .current_dir(&caller)
         .args(["eval", "run", "--task", "cap", "--tasks-dir"])
         .arg(tmp.0.join("tasks"))
@@ -690,7 +690,7 @@ fn service_evaluation_runs_a_prototype_and_retains_its_submission() {
     let tmp = Temp(std::env::temp_dir().join(name));
     std::fs::create_dir_all(&tmp.0).unwrap();
     let output = tmp.0.join("result.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_war"))
+    let run = crate::war_cmd::war()
         .current_dir(repo)
         .args(["eval", "run", "--task", "run-01-echo", "--tasks-dir"])
         .arg(repo.join("evals/tasks"))

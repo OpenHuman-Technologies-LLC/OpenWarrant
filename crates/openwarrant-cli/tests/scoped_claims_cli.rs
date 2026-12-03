@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::{path::Path, process::Command};
 
 fn war(root: &Path, args: &[&str]) -> Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(["--root", root.to_str().unwrap(), "--json"])
         .args(args)
         .current_dir(root)

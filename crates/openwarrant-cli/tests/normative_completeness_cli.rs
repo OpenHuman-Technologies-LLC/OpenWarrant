@@ -2,7 +2,6 @@
 use std::{
     fs,
     path::PathBuf,
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -46,7 +45,7 @@ impl Fixture {
         .unwrap();
     }
     fn run(&self, args: &[&str]) -> serde_json::Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .current_dir(&self.0)
             .args(args)
             .env("OPENWARRANT_NO_PROJECTS", "1")

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn run(root: &Path, actor: &str, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
+    crate::war_cmd::war()
         .args(["--root", root.to_str().unwrap()])
         .args(args)
         .current_dir(root)
@@ -840,7 +840,7 @@ fn a_worktree_with_no_submodule_checkout_reads_through_its_own_pin() {
 fn the_mcp_server_reads_through_the_pin_and_says_unknown() {
     use std::io::{BufRead, BufReader, Write};
     let t = two();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["mcp", "--all"])
         .current_dir(&t.wmd)
         .env("OPENWARRANT_NO_PROJECTS", "1")

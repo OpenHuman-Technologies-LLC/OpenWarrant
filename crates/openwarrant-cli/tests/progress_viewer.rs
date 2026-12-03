@@ -8,7 +8,7 @@ fn repo() -> PathBuf {
 #[test]
 fn offline_view_contains_live_data_and_refuses_source_overwrite() {
     let output = std::env::temp_dir().join(format!("ow-progress-{}.html", std::process::id()));
-    let result = Command::new(env!("CARGO_BIN_EXE_war"))
+    let result = crate::war_cmd::war()
         .current_dir(repo())
         .args(["progress", "--html"])
         .arg(&output)
@@ -27,7 +27,7 @@ fn offline_view_contains_live_data_and_refuses_source_overwrite() {
     assert!(!html.contains("<script src="));
     std::fs::remove_file(output).unwrap();
     let before = std::fs::read(repo().join("README.md")).unwrap();
-    let denied = Command::new(env!("CARGO_BIN_EXE_war"))
+    let denied = crate::war_cmd::war()
         .current_dir(repo())
         .args(["progress", "--html", "README.md"])
         .output()
@@ -57,7 +57,7 @@ impl Fixture {
         fixture
     }
     fn war(&self, args: &[&str]) {
-        let result = Command::new(env!("CARGO_BIN_EXE_war"))
+        let result = crate::war_cmd::war()
             .args(args)
             .current_dir(&self.0)
             .output()
@@ -109,7 +109,7 @@ fn working_form_progress_follows_records_without_signing_or_hiding_directory_war
         toml::from_str(&std::fs::read_to_string(dir.join("manifest.toml")).unwrap()).unwrap();
     let id = manifest["id"].as_str().unwrap();
     let read = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .args(args)
             .current_dir(&fixture.0)
             .output()
@@ -256,7 +256,7 @@ fn working_form_nonregular_source_is_reported_without_waiting_for_a_writer() {
             .unwrap()
             .success()
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["progress", "--snapshot", "--json"])
         .current_dir(&fixture.0)
         .stdout(Stdio::piped())
@@ -292,7 +292,7 @@ fn format_ticket_snapshot_links_its_actual_document() {
         fixture.0.join(source),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .args(["progress", "--snapshot", "--json"])
         .current_dir(&fixture.0)
         .output()
@@ -330,7 +330,7 @@ fn format_ticket_fifo_reports_incomplete_coverage_without_waiting() {
                 .unwrap()
                 .success()
         );
-        let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+        let mut child = crate::war_cmd::war()
             .args(["overview", "--json"])
             .current_dir(&fixture.0)
             .stdout(Stdio::piped())
@@ -436,7 +436,7 @@ fn nonregular_proof_atom_is_unknown_without_blocking_progress() {
             .unwrap()
             .success()
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["progress", "--snapshot", "--json"])
         .current_dir(&fixture.0)
         .stdout(Stdio::piped())
@@ -476,7 +476,7 @@ struct Server {
 }
 impl Server {
     fn start(fixture: &Fixture) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+        let mut child = crate::war_cmd::war()
             .args([
                 "progress",
                 "--serve",
@@ -643,7 +643,7 @@ fn unknown_report_and_symlink_sources_never_become_completed() {
     {
         let link = fixture.0.join("linked.html");
         std::os::unix::fs::symlink(&output, &link).unwrap();
-        let denied = Command::new(env!("CARGO_BIN_EXE_war"))
+        let denied = crate::war_cmd::war()
             .current_dir(&fixture.0)
             .args(["progress", "--html"])
             .arg(link)
@@ -699,7 +699,7 @@ fn json_snapshot_reuses_report_validation_and_preserves_unknown() {
     let fixture = Fixture::new();
     let path = fixture.report("completed");
     let snapshot = || {
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .current_dir(&fixture.0)
             .args(["progress", "--snapshot", "--json"])
             .output()
@@ -732,7 +732,7 @@ fn configured_roadmap_changes_snapshot_digest_and_refuses_dangling_warrants() {
     let config = fixture.0.join("docs/roadmap/view.json");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let capture = || {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&fixture.0)
             .args(["progress", "--snapshot", "--json"])
             .output()
@@ -782,7 +782,7 @@ fn roadmap_keeps_frontier_error_visible_instead_of_empty_ready_state() {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, r#"{"schema":"oh.war/roadmap-view/v1","title":"Test","nodes":[{"id":"feature","title":"Feature","outcome":"Scope","warrants":["VIEW-WAR-0001"]}]}"#).unwrap();
     let output = || {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&fixture.0)
             .args(["progress", "--snapshot", "--json"])
             .output()

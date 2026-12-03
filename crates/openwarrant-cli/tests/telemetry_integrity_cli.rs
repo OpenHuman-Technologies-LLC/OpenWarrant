@@ -81,7 +81,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
         .output()
         .unwrap();
     let head = String::from_utf8(head.stdout).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_war"))
+    let result = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -145,7 +145,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
             .unwrap()
             .is_empty()
     );
-    let verified = Command::new(env!("CARGO_BIN_EXE_war"))
+    let verified = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -174,7 +174,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
         report["result"]["source_basis"]["before_tuning_established"],
         false
     );
-    let attached = Command::new(env!("CARGO_BIN_EXE_war"))
+    let attached = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -197,7 +197,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
     assert_eq!(report["result"]["warrant"], "IX-WAR-0002");
     assert_eq!(report["result"]["reviewer"], "fixture-reviewer");
     let original = std::fs::read(root.join("measurement.json")).unwrap();
-    let repeated = Command::new(env!("CARGO_BIN_EXE_war"))
+    let repeated = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -214,7 +214,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
         std::fs::read(root.join("measurement.json")).unwrap(),
         original
     );
-    let collision = Command::new(env!("CARGO_BIN_EXE_war"))
+    let collision = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -235,7 +235,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
     let mut drifted = original.clone();
     drifted.push(b'\n');
     std::fs::write(root.join("measurement.json"), &drifted).unwrap();
-    let refused = Command::new(env!("CARGO_BIN_EXE_war"))
+    let refused = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -260,7 +260,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
         drifted
     );
     std::fs::write(root.join("measurement.json"), &original).unwrap();
-    let refused = Command::new(env!("CARGO_BIN_EXE_war"))
+    let refused = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -277,7 +277,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
     assert!(!refused.status.success());
     let report = telemetry_report(&refused);
     assert!(report["diagnostics"].to_string().contains("review"));
-    let human = Command::new(env!("CARGO_BIN_EXE_war"))
+    let human = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -297,7 +297,7 @@ fn unobserved_eligibility_is_not_measured_zero() {
         String::from_utf8(human.stdout).unwrap(),
         "fixture commit related to IX-WAR-0002 (reviewed by fixture-reviewer)\n"
     );
-    let human = Command::new(env!("CARGO_BIN_EXE_war"))
+    let human = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",
@@ -381,7 +381,7 @@ fn derived_report_uses_exact_historical_sources_and_discloses_ratios() {
     ]);
     let commit = git(&["rev-parse", "HEAD"]);
     let run = |out: &str| {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .args([
                 "telemetry",
                 "--commit",
@@ -447,7 +447,7 @@ fn derived_report_uses_exact_historical_sources_and_discloses_ratios() {
         std::fs::read(root.join("different.json")).unwrap(),
         b"retained prior artifact"
     );
-    let bad = Command::new(env!("CARGO_BIN_EXE_war"))
+    let bad = crate::war_cmd::war()
         .args([
             "telemetry",
             "--commit",

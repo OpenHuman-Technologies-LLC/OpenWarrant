@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Command;
 
 fn war_env(root: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_war"));
+    let mut cmd = crate::war_cmd::war();
     cmd.args(["--root", root.to_str().unwrap()])
         .args(args)
         .current_dir(root)

@@ -148,7 +148,7 @@ fn changed_gate_evidence_refuses_old_reviews_before_scanning_source() {
     fs::write(runs.join("probe.stdout.txt"), "synthetic new observation\n").unwrap();
     fs::write(runs.join("probe.stderr.txt"), "").unwrap();
     let trace = fixture.0.with_extension("stale-run.trace.jsonl");
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .current_dir(&fixture.0)
         .args(["status", "--json"])
         .env("OPENWARRANT_NO_PROJECTS", "1")
@@ -224,7 +224,7 @@ fn read_only_views_share_source_inventory_across_verified_obligations() {
         vec!["overview", "--snapshot", "--json"],
     ] {
         let trace = fixture.0.with_extension("tree-reads.jsonl");
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .current_dir(&fixture.0)
             .args(&args)
             .env("OPENWARRANT_NO_PROJECTS", "1")
@@ -1481,7 +1481,7 @@ fn git_inventory_failure_diagnostics_are_bounded() {
     )
     .unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .current_dir(&fixture.0)
         .args([
             "verify",
@@ -2103,7 +2103,7 @@ impl Fixture {
                 }
             })
             .collect();
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .current_dir(&self.0)
             .args(routed)
             .env("OPENWARRANT_NO_PROJECTS", "1")
@@ -5034,7 +5034,7 @@ fn batch_recovery_refuses_special_backup_nodes_before_any_restore() {
     }))
     .unwrap();
     fs::write(&marker, &bytes).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["sign", "--batch", "--recover", "B-node", "--json"])
         .current_dir(&fixture.0)
         .env("OPENWARRANT_NO_PROJECTS", "1")

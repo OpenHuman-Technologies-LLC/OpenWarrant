@@ -68,7 +68,7 @@ fn commit(root: &Path, msg: &str) {
 }
 
 fn war(root: &Path, actor: Option<&str>, args: &[&str]) -> Output {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_war"));
+    let mut c = crate::war_cmd::war();
     c.current_dir(root)
         .env("OPENWARRANT_NO_PROJECTS", "1")
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
