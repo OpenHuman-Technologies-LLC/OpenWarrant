@@ -87,9 +87,10 @@ FD_VEVENTS=$(python3 -c 'import json,sys; print(" ".join(json.loads(l)["type"] f
 FD_VALL=1
 for w in "${FD_VSTEPS[@]}"; do [[ " $FD_DAILY " == *" $w "* ]] || FD_VALL=0; done
 if [[ $FD_VI -eq 0 && $FD_VC -eq 0 && $FD_VD -eq 0 && "$FD_VSTATE" == "done" && ${#FD_VSTEPS[@]} -eq 3 \
-    && $FD_VALL -eq 1 && "$FD_VEVENTS" == "work.created work.claimed work.item_done" ]] \
+    && $FD_VALL -eq 1 && "$FD_VEVENTS" == "work.created work.item_done" ]] \
+    && grep -q '"work.claimed"' "$(ev "$FD_VROOT" "$FD_VID")" \
     && grep -qF 'claimed '"$FD_VID"' first: under the vibe preset' <<<"$FD_VDONE"; then
-    fd_ok "vibe: first done in three verbs" "init (vibe), create, done; journal: $FD_VEVENTS"
+    fd_ok "vibe: first done in three verbs" "init (vibe), create, done; journal: $FD_VEVENTS; the claim local"
 else
     fd_fail "vibe: first done in three verbs" "init $FD_VI create $FD_VC done $FD_VD state '$FD_VSTATE' events '$FD_VEVENTS': $(head -2 <<<"$FD_VDONE" | tr '\n' '|')"
 fi
@@ -104,7 +105,7 @@ fdv claim "$FD_VT/$FD_VI2" --as other-agent >/dev/null 2>&1
 FD_VHELD=$(fdv done "$FD_VT/$FD_VI2" 2>&1); FD_VHELD_RC=$?
 FD_VBLOCKED=$(fdv done "$FD_VT/$FD_VI3" 2>&1); FD_VBLOCKED_RC=$?
 FD_VCL=$(cat "$(tk "$FD_VROOT/docs/tickets/$FD_VT.md")" 2>/dev/null)
-FD_VCLAIMS=$(grep -c '"work.claimed"' "$(tk "$FD_VROOT/docs/tickets/$FD_VT/journal.jsonl")")
+FD_VCLAIMS=$(grep -c '"work.claimed"' "$(ev "$FD_VROOT" "$FD_VT")")
 if [[ $FD_VHELD_RC -eq 2 && $FD_VBLOCKED_RC -eq 2 && "$FD_VCLAIMS" == "1" ]] \
     && grep -qF 'work.claimed-by-other' <<<"$FD_VHELD" && grep -qF 'ticket.blocked' <<<"$FD_VBLOCKED" \
     && ! grep -q '\[x\]' <<<"$FD_VCL"; then

@@ -146,7 +146,7 @@ fi
 cc_lapse
 CC_OUT=$(cc_war "$CC_ROOT" claim "$CC_L/$CC_LA" --as ivy 2>&1); CC_S=$?
 CC_ERR=$(cc_war "$CC_ROOT" done "$CC_L/$CC_LA" --as hank 2>&1 >/dev/null); CC_S2=$?
-CC_J="$(tk "$CC_ROOT/docs/tickets/$CC_L/journal.jsonl")"
+CC_J="$(ev "$CC_ROOT" "$CC_L")"
 if [[ $CC_S -eq 0 && $CC_S2 -eq 2 ]] && grep -q 'reclaimed from hank' <<<"$CC_OUT" \
     && grep -q '"from":"hank","from_lease_until.*"work.claim_reclaimed"' "$CC_J" \
     && grep -q 'claimed by ivy' <<<"$CC_ERR"; then
@@ -289,7 +289,7 @@ cc_war "$CC_X/m1" claim "$CC_M/$CC_MA" --as solo >/dev/null 2>&1; CC_S=$?
 CC_OFF=$(cc_refs)
 cc_war "$CC_X/m1" release "$CC_M/$CC_MA" --as solo >/dev/null 2>&1
 for m in m1 m2; do printf '\n[claims]\nremote = "origin"\n' >> "$CC_X/$m/openwarrant.toml"; done
-cc_claimed() { grep -c '"work.claimed"' "$(tk "$CC_X/$1/docs/tickets/$CC_M/journal.jsonl")"; }
+cc_claimed() { grep -c '"work.claimed"' "$(ev "$CC_X/$1" "$CC_M")" 2>/dev/null; }
 CC_J1=$(cc_claimed m1); CC_J2=$(cc_claimed m2)
 CC_PIDS=()
 for n in 1 2 3 4; do
@@ -338,7 +338,7 @@ CC_C=$(git -C "$CC_X/$CC_WM" -c user.email=plant@invalid -c user.name=plant comm
 git -C "$CC_X/$CC_WM" push -q origin "$CC_C:refs/openwarrant/claims/$CC_M--$CC_MB" >/dev/null 2>&1
 CC_OUT=$(cc_war "$CC_X/$CC_LM" claim "$CC_M/$CC_MB" --as heir 2>&1); CC_S=$?
 CC_NOW=$(git -C "$CC_X/bare.git" log -1 --format=%B "refs/openwarrant/claims/$CC_M--$CC_MB" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["actor"])' 2>/dev/null)
-CC_JLINE=$(grep '"work.claim_reclaimed"' "$(tk "$CC_X/$CC_LM/docs/tickets/$CC_M/journal.jsonl")")
+CC_JLINE=$(grep '"work.claim_reclaimed"' "$(ev "$CC_X/$CC_LM" "$CC_M")")
 if [[ $CC_S -eq 0 && "$CC_NOW" == heir ]] && grep -q 'reclaimed from gone' <<<"$CC_OUT" \
     && grep -q '"from":"gone"' <<<"$CC_JLINE" && grep -q '"remote":"origin:refs/openwarrant/claims/' <<<"$CC_JLINE"; then
     cc_ok "a lapsed lease, reclaimed across" "the remote held gone's claim, its lease out; heir reclaimed it, journalled from gone"

@@ -9,8 +9,8 @@
 #   no key is the claimed tick, in the words it always had;
 #   `--done-test` sets and replaces the key in a repository already set up,
 #   twice is the same bytes, and with nothing to find it is refused;
-#   it runs once per `war done`; an unchanged tree reuses the pass and a
-#   changed one runs it again;
+#   it runs once per `war done`, and only when the ticket closes (an item tick
+#   that leaves it open runs nothing);
 #   an Order still waits for its signer after the default passes, and is not
 #   handed over when it fails;
 #   MCP `war_done` is the same code.
@@ -146,18 +146,20 @@ if [[ $DT_S -eq 0 && $(dt_runs) == $((DT_N + 1)) && $(dt_doc "$DT_ID2" | grep -c
 else
     dt_fail "it runs once per war done" "exit $DT_S, runs $DT_N -> $(dt_runs): $(tr '\n' '|' <<<"$DT_OUT" | cut -c1-200)"
 fi
+# OW-ADR-0038: item by item, a tick that leaves the ticket open runs nothing
+# and ticks as claimed; the close runs it once. The pass cache is
+# 342-done-gate.sh's.
 dtw start "$DT_ID" >/dev/null 2>&1
-dtw done "$DT_ID/$DT_A" >/dev/null 2>&1
 DT_N=$(dt_runs)
-DT_OUT=$(dtw done "$DT_ID/$DT_B" 2>&1); DT_S=$?
+DT_OUT=$(dtw done "$DT_ID/$DT_A" 2>&1); DT_S=$?
+dtw done "$DT_ID/$DT_B" >/dev/null 2>&1
 DT_N2=$(dt_runs)
-printf 'changed\n' > "$DT_R/source.txt"
 DT_OUT2=$(dtw done "$DT_ID/$DT_C" 2>&1); DT_S2=$?
-if [[ $DT_S -eq 0 && $DT_N2 == "$DT_N" ]] && grep -qF 'default passed (not rerun: nothing changed since it passed)' <<<"$DT_OUT" \
-    && [[ $DT_S2 -eq 0 && $(dt_runs) == $((DT_N + 1)) ]] && ! grep -q 'not rerun' <<<"$DT_OUT2"; then
-    dt_ok "a pass is reused only unchanged" "the same bytes: not rerun, and said; one new file: run again"
+if [[ $DT_S -eq 0 && $DT_N2 == "$DT_N" ]] && grep -qF 'ticked as claimed: nothing was checked' <<<"$DT_OUT" \
+    && [[ $DT_S2 -eq 0 && $(dt_runs) == $((DT_N + 1)) ]] && grep -qF 'ticked at observed: default passed' <<<"$DT_OUT2"; then
+    dt_ok "only the close runs it" "two items ticked as claimed, nothing run; the third closed it: one run, observed"
 else
-    dt_fail "a pass is reused only unchanged" "exit $DT_S/$DT_S2, runs $DT_N/$DT_N2/$(dt_runs): $(tr '\n' '|' <<<"$DT_OUT" | cut -c1-200)"
+    dt_fail "only the close runs it" "exit $DT_S/$DT_S2, runs $DT_N/$DT_N2/$(dt_runs): $(tr '\n' '|' <<<"$DT_OUT$DT_OUT2" | cut -c1-200)"
 fi
 
 # ---- an Order still waits for its signer --------------------------------------------

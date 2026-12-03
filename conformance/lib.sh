@@ -44,6 +44,15 @@ tk() {
     printf '%s' "$p"
 }
 
+# ev <dir> <id>: ticket <id>'s local events (claims, releases, usage), which
+# OW-ADR-0038 keeps under git's common directory, never in the tracked journal:
+# the file's path, for the checkout at <dir>.
+ev() {
+    local common
+    common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$1/.git"
+    printf '%s' "$common/openwarrant/events/$2/journal.jsonl"
+}
+
 # tk_docs <root>: the bytes of every ticket document under <root>, whichever
 # layout holds each. tk_journals <root>: of every ticket journal. For a plant
 # that counts lines across all tickets; nothing when there is none.
@@ -69,6 +78,12 @@ tk_ids() {
 tk_journals() {
     local f
     for f in "$1"/docs/tickets/*/journal.jsonl "$1"/docs/work/*/journal.jsonl; do
+        [[ -f "$f" ]] && cat -- "$f"
+    done
+    # and the local events (OW-ADR-0038), claims among them
+    local common
+    common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    for f in "$common"/openwarrant/events/*/journal.jsonl; do
         [[ -f "$f" ]] && cat -- "$f"
     done
     return 0
