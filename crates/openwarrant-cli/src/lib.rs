@@ -24,6 +24,7 @@ pub mod bonsai;
 pub mod bridge;
 pub mod build_identity;
 pub mod bundle;
+pub mod capped;
 pub mod changed;
 pub mod check;
 pub mod commit;
@@ -154,6 +155,8 @@ enum KfCommand {
         #[arg(long, default_value = "http://127.0.0.1:4000")]
         base: String,
     },
+    /// POST a typed action.
+    ///
     /// POST a §67 typed action. WRITES to an authoritative external record.
     Act {
         #[arg(long, default_value = "http://127.0.0.1:4000")]
@@ -212,6 +215,8 @@ enum RoadmapCommand {
         #[arg(long)]
         note: Option<String>,
     },
+    /// Edit the phases by keystroke, at a terminal, and sign once.
+    ///
     /// Edit the phases by keystroke, at a terminal, and sign once. No file is
     /// opened; the atom is written, the revision proposed, and one
     /// `war sign roadmap --ssh-sign` raises the dialog.
@@ -221,6 +226,8 @@ enum RoadmapCommand {
 /// `war plan types …` (OW-WAR-0148 M18).
 #[derive(clap::Subcommand, Debug)]
 enum TypesCommand {
+    /// Install a pack of document types into profiles/.
+    ///
     /// Install a pack of document types into profiles/: `ops`, `quality`
     /// (packs/<name>/ of this repository) or a directory holding a
     /// pack.toml. Every profile is admitted beside this program's types
@@ -238,6 +245,8 @@ enum TypesCommand {
 /// signature pre-authorizes.
 #[derive(clap::Subcommand, Debug)]
 enum StandingCommand {
+    /// Validate a class file and place it where `war sign` offers it for one signature.
+    ///
     /// Validate a class file and place it where `war sign` offers it for one
     /// signature. It covers nothing until a human signs it:
     /// `war sign standing:<id>@<revision> --ssh-sign`.
@@ -270,6 +279,8 @@ enum StandingCommand {
 
 #[derive(clap::Subcommand, Debug)]
 enum SasCommand {
+    /// Record the document as it stands as a proposed revision.
+    ///
     /// Record the document as it stands as a proposed revision (§101.2).
     Propose {
         /// e.g. `0.1.0-draft.1`, `1.0.0`.
@@ -282,10 +293,14 @@ enum SasCommand {
         #[arg(long)]
         response: Option<Utf8PathBuf>,
     },
+    /// Diff the document against a candidate; a removed id is refused.
+    ///
     /// §106 of the document versus a candidate document; refuses a removed id.
     Diff { candidate: Utf8PathBuf },
     /// Every revision on record, and which one the document matches.
     Status,
+    /// Write the amendment that re-pins an authorized.
+    ///
     /// Write the amendment that re-pins an authorized, unresolved Warrant to
     /// the latest recorded revision (OW-ADR-0016); a human then re-authorizes
     /// it. `sas.pin-superseded`'s remedy (OW-WAR-0112).
@@ -308,6 +323,8 @@ enum SasCommand {
 /// `war evidence gate <action>` (OW-WAR-0136).
 #[derive(clap::Subcommand, Debug)]
 enum GateAction {
+    /// Invalidate one Gate Definition version.
+    ///
     /// Invalidate one Gate Definition version (§45, RQ-057). With
     /// `--grounds`: the request — its definition digest, the grounds, every
     /// resolution the sweep would dispute, transitively, by alias, and who may
@@ -318,7 +335,7 @@ enum GateAction {
     Invalidate {
         /// `<gate_id>@<version>`.
         gate: String,
-        /// Why the definition is invalid (§56.4 grounds).
+        /// Why the definition is invalid.
         #[arg(long, required_unless_present = "response")]
         grounds: Option<String>,
         /// A signed `oh.war/invalidation-response/v1` to ingest.
@@ -369,30 +386,26 @@ pub const EXIT_NOT_READY: u8 = 2;
     // other build names its class, commit and dirty flag.
     version = build_identity::version_text(),
     long_about = None,
+    after_help = "Every command takes --json (one JSON envelope on stdout), --verbose (every finding), -q/--quiet (only what blocks) and --root <ROOT> (the repository; default: the nearest openwarrant.toml).",
 )]
 pub struct Cli {
-    /// Machine output (SAS §76.4): one `oh.war/report/v1` envelope on stdout,
-    /// for every command. Errors are envelopes too.
-    #[arg(long, global = true)]
+    /// Machine output: one JSON envelope on stdout.
+    #[arg(long, global = true, hide = true)]
     json: bool,
-    /// Every finding, passes included, and what each unchecked aspect means.
-    /// Without it a report prints errors in full, one line per repeated
-    /// warning rule, and passes as a count. `--json` is always complete.
-    #[arg(long, global = true)]
+    /// Every finding, passes included.
+    #[arg(long, global = true, hide = true)]
     verbose: bool,
-    /// Only what blocks: errors, unknowns, their remedies and the verdict.
-    /// For a hook or a script that acts on a red result and nothing else.
-    #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
+    /// Only what blocks: errors, unknowns and the verdict.
+    #[arg(
+        long,
+        short = 'q',
+        global = true,
+        conflicts_with = "verbose",
+        hide = true
+    )]
     quiet: bool,
-    /// The repository to act on. Defaults to the nearest ancestor of the
-    /// current directory holding `openwarrant.toml`. A command that reads no
-    /// repository (`init`, `sdk`, `install`) ignores it.
-    ///
-    /// A flag and not an environment variable on purpose: which repository was
-    /// checked is a fact a reader should be able to recover from the process
-    /// table, the journal and the gate argv, not one the ambient environment
-    /// can change out from under them.
-    #[arg(long, global = true, value_name = "ROOT")]
+    /// The repository to act on (default: the nearest ancestor holding `openwarrant.toml`).
+    #[arg(long, global = true, value_name = "ROOT", hide = true)]
     root: Option<Utf8PathBuf>,
     /// None: `war` alone. At a terminal that is the app (OW-WAR-0112); on a
     /// pipe it is a refusal by name, so no script ever meets a full-screen
@@ -433,6 +446,8 @@ enum EvalCommand {
         #[arg(long, default_value = eval::DEFAULT_BASELINE, value_name = "FILE")]
         baseline: Utf8PathBuf,
     },
+    /// Opt-in, costs tokens (M9).
+    ///
     /// Opt-in, costs tokens (M9): put a real agent in a scratch repository
     /// with OpenWarrant installed, ask it to fix a trivial bug, and fail if
     /// it refuses, asks for a Warrant, or edits nothing. Never run by the
@@ -477,6 +492,8 @@ enum DocumentCommand {
 /// `war evidence kpi <action>` (OW-WAR-0148 M13).
 #[derive(Subcommand)]
 enum KpiCommand {
+    /// Run every KPI of a Warrant.
+    ///
     /// Run every KPI of a Warrant (or one item's), parse the one number each
     /// prints, journal the run (value, time, commit), and say the latest,
     /// best and target. A command that prints no number is UNKNOWN.
@@ -491,6 +508,8 @@ enum KpiCommand {
 /// `war admin bridge <harness>` (OW-WAR-0148 M13).
 #[derive(Subcommand)]
 enum BridgeCommand {
+    /// Read a Claude Code task list and propose the item ticks it implies.
+    ///
     /// Read a Claude Code task list and propose the item ticks it implies:
     /// each completed task that names an item (`t-x/i-y`) becomes `war done
     /// <item> --check` (claimed when the item has nothing to check). Prints
@@ -691,7 +710,7 @@ enum DailyCommand {
         #[arg(long)]
         non_interactive: bool,
         /// Where governed work begins in a repository with history: the
-        /// commit recorded as `[adoption] baseline` (OW-WAR-0124). Defaults
+        /// commit recorded as `[adoption] baseline`. Defaults
         /// to HEAD when there are commits; refused, with nothing written,
         /// unless it names a commit in HEAD's history.
         #[arg(long, value_name = "COMMIT", conflicts_with = "guided")]
@@ -784,7 +803,7 @@ enum DailyCommand {
         #[arg(long)]
         draft: bool,
         /// With --draft: the drafter proposes typed records too, and the
-        /// Warrant's items implement them (OW-WAR-0148 M7). The records are
+        /// Warrant's items implement them. The records are
         /// validated as authored ones are, then written to one record atom
         /// under `docs/records/<area>/`; a refused proposal writes nothing.
         #[arg(long, requires = "draft", conflicts_with_all = ["kind", "labels", "part_of", "implements", "issue", "issue_file", "tests", "sign"])]
@@ -886,9 +905,9 @@ enum DailyCommand {
         /// With --claim: take a claim past its TTL. Journalled.
         #[arg(long, requires = "claim")]
         steal: bool,
-        /// The next ready item of this lane (OW-ADR-0036), claimed with the
+        /// The next ready item of this lane, claimed with the
         /// lane's paths; holding one of its items, that one. With
-        /// `--worktree`, in the lane's one worktree (OW-ADR-0037).
+        /// `--worktree`, in the lane's one worktree.
         #[arg(long, value_name = "LANE", conflicts_with_all = ["id", "claim", "interactive"])]
         lane: Option<String>,
         /// With --claim and `--as` another actor: put that actor's work in
@@ -950,6 +969,8 @@ enum DailyCommand {
         #[arg(long, value_name = "RFC3339", hide = true)]
         at: Option<String>,
     },
+    /// Read an edited package back into its documents.
+    ///
     /// Read an edited package back into its documents (Format 1.0 §10.5).
     ///
     /// The package is what `war context <target> --preset human` printed,
@@ -1141,6 +1162,8 @@ enum CheckAction {
         #[arg(long, value_name = "RFC3339")]
         at: Option<String>,
     },
+    /// Fire a trigger (what a git hook.
+    ///
     /// Fire a trigger (what a git hook, a CI step and `war view watch
     /// --checks` call): `commit`, `pr.merged`, `ci:<name>`,
     /// `schedule:<cron>` or `manual`. Each check declaring it runs once per
@@ -1342,12 +1365,16 @@ enum PlanCommand {
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
     },
-    /// Resume an intake or Warrant interview: unanswered blockers, ranked and counted.
-    /// Read-only; answers and authorization remain separate acts.
-    Interview {
-        /// Warrant alias or the intake key a drafting request reported.
-        target: String,
+    /// Lanes: ordered paths of work.
+    ///
+    /// Lanes (OW-ADR-0036): ordered paths of work, one runner each, whose
+    /// paths do not overlap while they run at the same time.
+    Lane {
+        #[command(subcommand)]
+        action: LaneCommand,
     },
+    /// Create a draft Warrant: a master in docs/work/ by default.
+    ///
     /// Create a draft Warrant (§71.2): a master in docs/work/ by default;
     /// from a preset, typed atoms, each heading followed by the question it
     /// answers (OW-ADR-0022).
@@ -1370,12 +1397,12 @@ enum PlanCommand {
         /// The preset: `feature`, `fix` (delivery) or `decision`.
         #[arg(long)]
         preset: Option<String>,
-        /// Composition profile (§16.3). Implied by the preset; naming one the
+        /// Composition profile. Implied by the preset; naming one the
         /// preset does not compose is refused.
         #[arg(long)]
         profile: Option<String>,
         /// Cite this Warrant as the parent, at its latest authorized revision
-        /// and that revision's digest (§20.2, OW-WAR-0123). A parent with no
+        /// and that revision's digest. A parent with no
         /// authorized revision is refused and nothing is created.
         #[arg(long, value_name = "ALIAS")]
         parent: Option<String>,
@@ -1383,11 +1410,89 @@ enum PlanCommand {
         /// `docs/work/<id>/<id>-<slug>.md`, with a hash id
         /// (docs/design/one-format.md); `--preset`, `--parent` or the old
         /// spelling `war new` write the legacy directory. `1.0` writes a
-        /// single-file Warrant, `docs/warrants/<alias>.md` (FORMAT-1.0 §4.1);
+        /// single-file Warrant, `docs/warrants/<alias>.md`;
         /// `legacy` a manifest and atoms.
         #[arg(long = "format", value_name = "VERSION", conflicts_with = "parent")]
         format_version: Option<String>,
     },
+    /// Ask a question that blocks a stage; `war plan note <id> --ask` is the short form.
+    ///
+    /// Ask a question that blocks a stage (OW-WAR-0069); `war plan note <id>
+    /// --ask` is the short form. Who may answer follows the ladder
+    /// (OW-ADR-0034). Neither act authorizes anything.
+    Ask {
+        /// The Warrant's local alias.
+        alias: String,
+        /// The stage the answer unblocks; must exist in its milestones atom.
+        stage: String,
+        /// The question, in full.
+        question: String,
+        /// Your recommended answer, so it can be answered in one word.
+        #[arg(long, default_value = "")]
+        recommend: String,
+        /// The stage cannot proceed without the answer.
+        #[arg(long)]
+        blocking: bool,
+        /// Only a person may answer, at any level.
+        #[arg(long = "needs-human")]
+        needs_human: bool,
+    },
+    /// Answer a question.
+    ///
+    /// Answer a question (OW-WAR-0069, OW-ADR-0034). Any actor but the asker
+    /// answers below an Order; an Order, signed text or `--needs-human`
+    /// needs a person. A refusal writes nothing. `war note <id> --answer`.
+    Answer {
+        /// The Warrant's local alias.
+        alias: String,
+        /// The question id, e.g. `Q-001`.
+        id: String,
+        /// The answer, in full.
+        answer: String,
+        /// Who is answering; with docs/authority/roles.toml, an actor it names.
+        #[arg(long = "as")]
+        actor: Option<String>,
+    },
+    /// The answers a stage's performer should read before it starts.
+    Answers {
+        /// The Warrant's local alias.
+        alias: String,
+        /// One stage; omit for every stage of the Warrant.
+        stage: Option<String>,
+    },
+    /// Every question across the corpus.
+    ///
+    /// Every question across the corpus, blocking and open first, each with
+    /// the command that answers it (OW-WAR-0069).
+    Questions {
+        /// One Warrant; omit for all.
+        alias: Option<String>,
+        /// Only what awaits an answer.
+        #[arg(long)]
+        open: bool,
+    },
+    /// The stages that can start now.
+    ///
+    /// The stages that can start now (OW-WAR-0068): open, unblocked by
+    /// their milestone's `depends_on`, and not yet dispatched. Derived from
+    /// the same records a resolution reads; never a status claim.
+    Frontier {
+        /// One Warrant; omit for every unresolved Warrant.
+        alias: Option<String>,
+        /// The whole work graph: every item, light
+        /// Warrant, stage and record, with what each waits on, and any
+        /// cycle refused by name.
+        #[arg(long, conflicts_with = "alias")]
+        all: bool,
+    },
+    /// Resume an intake or Warrant interview: unanswered blockers, ranked and counted.
+    /// Read-only; answers and authorization remain separate acts.
+    Interview {
+        /// Warrant alias or the intake key a drafting request reported.
+        target: String,
+    },
+    /// Move a single-file Warrant.
+    ///
     /// Move a single-file Warrant, `<root>/<id>.md`, into its directory,
     /// `<root>/<id>/<id>-<slug>.md`, beside its state. Same id, same bytes,
     /// so every signature over it stands (docs/design/one-format.md).
@@ -1409,6 +1514,8 @@ enum PlanCommand {
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
     },
+    /// Render a declared projection of records: one set of records, many documents.
+    ///
     /// Render a declared projection of records (OW-WAR-0148 M6): one set of
     /// records, many documents. `prd`, `architecture`, `test-plan` and
     /// `agent-packet` ship as document types (profiles/*.toml, `form =
@@ -1431,6 +1538,8 @@ enum PlanCommand {
         #[arg(long = "max-bytes")]
         max_bytes: Option<usize>,
     },
+    /// What a change to one record affects.
+    ///
     /// What a change to one record affects (OW-WAR-0148 M3): the records that
     /// reach it through incoming relations, transitively; the Warrants,
     /// tickets and record atoms that hold or name them; the obligations that
@@ -1442,6 +1551,8 @@ enum PlanCommand {
         /// `t-3f2a/i-9c01`).
         record: String,
     },
+    /// The specification: its acceptance.
+    ///
     /// The specification (FORMAT-1.0 §4.5): its acceptance, record by
     /// record; the request a person signs to accept it; and the migration
     /// of a legacy SAS into `SPEC.md` and `spec/<area>.md`.
@@ -1449,11 +1560,15 @@ enum PlanCommand {
         #[command(subcommand)]
         command: SpecCommand,
     },
+    /// The compiled corpus as one document.
+    ///
     /// The compiled corpus as one document, `oh.war/model/v1` (OW-WAR-0148):
     /// every record with its revision and governor, every relation, the
     /// states the builders derive, and a diagnostic per relation whose target
     /// is not a record. Read-only; the same tree gives the same bytes.
     Model,
+    /// The states over the work documents a tracker works, each with its family and provenance.
+    ///
     /// The states of FORMAT-1.0 §11.1 (draft 3, revision 1) over the work
     /// documents a tracker works: each with its family (`phase`,
     /// `checklist`, ...), its provenance (`computed`, `recorded`,
@@ -1468,6 +1583,8 @@ enum PlanCommand {
         at: Option<String>,
     },
     // ---- OW-WAR-0148 M4: declared states ---------------------------------
+    /// Enter a declared state on a record.
+    ///
     /// Enter a declared state on a record (OW-WAR-0148 M4): a refinement of
     /// a fixed kernel state that the record's profile declares in
     /// `[[states]]` (`in_review` refines `in_progress`). An authored event in
@@ -1489,6 +1606,8 @@ enum PlanCommand {
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
     },
+    /// The roadmap: one per program, beside the SAS.
+    ///
     /// The roadmap: one per program, beside the SAS (OW-ADR-0023). Without a
     /// subcommand, its phases in dependency order with members, exits and
     /// whether each is achieved.
@@ -1496,6 +1615,8 @@ enum PlanCommand {
         #[command(subcommand)]
         command: Option<RoadmapCommand>,
     },
+    /// The document types this program admits: each with its form, the store it reads.
+    ///
     /// The document types this program admits (OW-WAR-0148 M18): each
     /// with its form, the store it reads, its capabilities and where it
     /// comes from (built in, profiles/, a pack). `add` installs a pack.
@@ -1503,6 +1624,8 @@ enum PlanCommand {
         #[command(subcommand)]
         command: Option<TypesCommand>,
     },
+    /// Adopt a document in place as a document type.
+    ///
     /// Adopt a document in place as a document type (OW-WAR-0148 M18):
     /// records `path → type` in docs/types.toml, and never writes the
     /// document. An untyped document counts against `war status`'s
@@ -1515,83 +1638,19 @@ enum PlanCommand {
         #[arg(value_name = "TYPE")]
         doc_type: String,
     },
-    /// Lanes (OW-ADR-0036): ordered paths of work, one runner each, whose
-    /// paths do not overlap while they run at the same time.
-    Lane {
-        #[command(subcommand)]
-        action: LaneCommand,
-    },
-    /// The stages that can start now (OW-WAR-0068): open, unblocked by
-    /// their milestone's `depends_on`, and not yet dispatched. Derived from
-    /// the same records a resolution reads; never a status claim.
-    Frontier {
-        /// One Warrant; omit for every unresolved Warrant.
-        alias: Option<String>,
-        /// The whole work graph (OW-WAR-0148 M15): every item, light
-        /// Warrant, stage and record, with what each waits on, and any
-        /// cycle refused by name.
-        #[arg(long, conflicts_with = "alias")]
-        all: bool,
-    },
+    /// Estimates learned from the journal.
+    ///
     /// Estimates learned from the journal (claim to done, by type and
     /// label), the order ready work starts in, and the critical path
     /// (OW-WAR-0148 M15).
     Estimate,
-    /// Every question across the corpus, blocking and open first, each with
-    /// the command that answers it (OW-WAR-0069).
-    Questions {
-        /// One Warrant; omit for all.
-        alias: Option<String>,
-        /// Only what awaits an answer.
-        #[arg(long)]
-        open: bool,
-    },
-    /// Ask a question that blocks a stage (OW-WAR-0069); `war plan note <id>
-    /// --ask` is the short form. Who may answer follows the ladder
-    /// (OW-ADR-0034). Neither act authorizes anything.
-    Ask {
-        /// The Warrant's local alias.
-        alias: String,
-        /// The stage the answer unblocks; must exist in its milestones atom.
-        stage: String,
-        /// The question, in full.
-        question: String,
-        /// Your recommended answer, so it can be answered in one word.
-        #[arg(long, default_value = "")]
-        recommend: String,
-        /// The stage cannot proceed without the answer.
-        #[arg(long)]
-        blocking: bool,
-        /// Only a person may answer, at any level.
-        #[arg(long = "needs-human")]
-        needs_human: bool,
-    },
-    /// Answer a question (OW-WAR-0069, OW-ADR-0034). Any actor but the asker
-    /// answers below an Order; an Order, signed text or `--needs-human`
-    /// needs a person. A refusal writes nothing. `war note <id> --answer`.
-    Answer {
-        /// The Warrant's local alias.
-        alias: String,
-        /// The question id, e.g. `Q-001`.
-        id: String,
-        /// The answer, in full.
-        answer: String,
-        /// Who is answering; with docs/authority/roles.toml, an actor it names.
-        #[arg(long = "as")]
-        actor: Option<String>,
-    },
-    /// The answers a stage's performer should read before it starts.
-    Answers {
-        /// The Warrant's local alias.
-        alias: String,
-        /// One stage; omit for every stage of the Warrant.
-        stage: Option<String>,
-    },
 }
 
 /// `war sign …`: the human acts. Also flattened, hidden, into the top level.
 #[derive(Subcommand)]
 enum SignCommand {
+    /// Request or ingest a human's authorization of a Warrant.
+    ///
     /// §28.4 authorization. Emits a request; ingests a human's signature.
     ///
     /// Like `verify`, this command never decides anything itself: §27.2 says an
@@ -1623,13 +1682,15 @@ enum SignCommand {
         /// selections; never activates authority or signs.
         #[arg(long, requires = "runtime_selection")]
         native_store: Option<std::path::PathBuf>,
-        /// A resolver's signed response to ingest (§56.2). Without it and
+        /// A resolver's signed response to ingest. Without it and
         /// without --dry-run, the resolution REQUEST is emitted: what a
         /// signature would bind, which outcomes §38.6 permits, and who may sign.
         #[arg(long)]
         response: Option<camino::Utf8PathBuf>,
     },
 
+    /// Correct a delivered artifact of a RESOLVED Warrant.
+    ///
     /// Correct a delivered artifact of a RESOLVED Warrant (OW-WAR-0064): emit
     /// the request naming the pinned digest and the file's digest now, or
     /// ingest a human's signed correction. The pin in `deliverables.toml` is
@@ -1645,6 +1706,8 @@ enum SignCommand {
         response: Option<camino::Utf8PathBuf>,
     },
 
+    /// Start an amendment record for a Warrant.
+    ///
     /// Start a §31 amendment record for a Warrant: writes
     /// `amendments/AM-<n>-<hash>.yaml` with its id minted so two branches
     /// amending the same Warrant never write the same file (t-dc28), and the
@@ -1656,6 +1719,8 @@ enum SignCommand {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Attestations for ssh-signed acts.
+    ///
     /// Attestations for ssh-signed acts (OW-ADR-0015): list them, or verify
     /// every signature and subject digest against the tree today.
     Attest {
@@ -1667,7 +1732,7 @@ enum SignCommand {
         /// Every attestation in the repository (the xtask step).
         #[arg(long)]
         all: bool,
-        /// Audit a resolution's evidence custody (§41.5, OW-WAR-0136): each
+        /// Audit a resolution's evidence custody: each
         /// field per relied-on receipt, present or UNKNOWN, and
         /// `attest.custody-drift` for any subject that moved since signing.
         #[arg(long, conflicts_with_all = ["verify", "all"])]
@@ -1678,6 +1743,8 @@ enum SignCommand {
         record: Option<String>,
     },
 
+    /// A standing authorization: propose a class, show classes, apply one to a Warrant.
+    ///
     /// A standing authorization (OW-ADR-0029): propose a class, show
     /// classes, apply one to a Warrant. Signing and revoking a class are
     /// `war sign standing:<id>@<rev>` and `… --revoke`.
@@ -1686,11 +1753,15 @@ enum SignCommand {
         command: StandingCommand,
     },
 
+    /// The SAS as a controlled document: propose, accept, diff, status.
+    ///
     /// The SAS as a controlled document (§101): propose, accept, diff, status.
     Sas {
         #[command(subcommand)]
         command: SasCommand,
     },
+    /// Warrants waiting on a human act.
+    ///
     /// Warrants waiting on a human act (read-only; OW-WAR-0070).
     Inbox {
         /// Only the acts this actor may sign now, assigned ones first
@@ -1711,6 +1782,8 @@ enum SpecCommand {
     /// Each record's acceptance, and the work and obligations citing each
     /// record that is not accepted. Read-only.
     Status,
+    /// The acceptance request: the records not accepted now.
+    ///
     /// The acceptance request: the records not accepted now (an edited
     /// record's acceptance lapses for it alone), with the subject digest a
     /// person signs. Writes nothing; `war sign spec` is the person's act.
@@ -1724,6 +1797,8 @@ enum SpecCommand {
         #[arg(long, conflicts_with = "all")]
         response: Option<Utf8PathBuf>,
     },
+    /// Write a legacy SAS (`[paths] sas`) as `SPEC.md` and one `spec/<area>.md` per top-level section.
+    ///
     /// Write a legacy SAS (`[paths] sas`) as `SPEC.md` and one
     /// `spec/<area>.md` per top-level section (§14). A dry run unless
     /// `--write`; the SAS is not touched and keeps its acceptance.
@@ -1744,6 +1819,8 @@ enum SpecCommand {
 /// hidden, into the top level.
 #[derive(Subcommand)]
 enum EvidenceCommand {
+    /// Inspect or run local gate definitions.
+    ///
     /// Inspect or run local gate definitions (§44).
     Gate {
         #[command(subcommand)]
@@ -1754,7 +1831,7 @@ enum EvidenceCommand {
         /// A single gate id or `<id>@<version>`. Defaults to every gate.
         #[arg(long)]
         gate: Option<String>,
-        /// Record the run as evidence under the receipts path (§44.6).
+        /// Record the run as evidence under the receipts path.
         ///
         /// Off by default. Running a gate to PROBE its behaviour — as the
         /// conformance battery does, by corrupting the definition on purpose —
@@ -1769,6 +1846,8 @@ enum EvidenceCommand {
         evidence_refs: Vec<String>,
     },
 
+    /// Request or ingest an independent verification.
+    ///
     /// §46 independent verification. Emits a request; ingests verdicts.
     ///
     /// This command never verifies anything itself — the actor that produced
@@ -1814,6 +1893,8 @@ enum EvidenceCommand {
         #[arg(long, value_name = "ARGV", requires = "run")]
         verifier: Vec<String>,
     },
+    /// Take Warrants to their sign-off unattended.
+    ///
     /// Take Warrants to their sign-off unattended (t-cee5): deliver, run
     /// each gate-executed stage (`war evidence run`), record each cited gate not
     /// already admissible (`war evidence record`), run the configured
@@ -1881,6 +1962,8 @@ enum EvidenceCommand {
         #[arg(last = true, value_name = "CMD", conflicts_with_all = ["stage", "prototype"])]
         command: Vec<String>,
     },
+    /// Perform an agent stage with the configured performer.
+    ///
     /// Perform an agent stage with the configured performer (OW-WAR-0069): the
     /// Dispatch goes in on stdin, a Stage Submission comes back on stdout, and
     /// it is ingested through `war evidence submit`'s refusals. It cannot decide the work
@@ -1899,6 +1982,8 @@ enum EvidenceCommand {
         #[arg(long)]
         prototype: bool,
     },
+    /// Run the work graph: what is ready, critical path first, each node in a worktree of its own.
+    ///
     /// Run the work graph: what is ready, critical path first, each node in a
     /// worktree of its own (OW-WAR-0148 M15).
     ///
@@ -1929,6 +2014,8 @@ enum EvidenceCommand {
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
     },
+    /// Ingest a Stage Submission something else produced.
+    ///
     /// Ingest a Stage Submission something else produced (§51): it must name a
     /// dispatch this Warrant compiled and may not request its own resolution.
     Submit {
@@ -1937,12 +2024,16 @@ enum EvidenceCommand {
         /// The submission (`oh.war/stage-submission/v1` JSON).
         file: Utf8PathBuf,
     },
+    /// KPIs: run each one, journal every value, and say its latest, best and target.
+    ///
     /// KPIs (OW-WAR-0148 M13): run each one, journal every value, and say
     /// its latest, best and target. Ticks nothing.
     Kpi {
         #[command(subcommand)]
         command: KpiCommand,
     },
+    /// The assurance mark: evaluate a resolved Warrant against a versioned baseline.
+    ///
     /// The assurance mark (OW-ADR-0025, proposed; OW-WAR-0135): evaluate a
     /// resolved Warrant against a versioned baseline, and emit an
     /// `oh.war/mark/v1` statement only when every requirement is met. Unmet
@@ -1972,6 +2063,8 @@ enum EvidenceCommand {
         #[command(subcommand)]
         command: DocumentCommand,
     },
+    /// The agent loop, measured (1.0 plan F1).
+    ///
     /// The agent loop, measured (1.0 plan F1): scaffold a throwaway program
     /// per task, draft, dispatch, perform, verify blind, and ask what a
     /// resolution would say. Nothing is authorized, resolved or signed.
@@ -2022,6 +2115,8 @@ enum ViewCommand {
         #[arg(long, default_value = "full_warrant")]
         view: String,
     },
+    /// The web UI: Progress on the canonical roadmap.
+    ///
     /// The web UI: Progress on the canonical roadmap, the queue with each
     /// act's dry-run verdict, questions, frontier, corpus and help, served on
     /// 127.0.0.1 with a per-session token (OW-WAR-0116). A button starts
@@ -2074,6 +2169,8 @@ enum ViewCommand {
         #[arg(long, hide = true)]
         device_secs: Option<u64>,
     },
+    /// The app: every pane of the corpus, the queue, help and setup, in the terminal.
+    ///
     /// The app: every pane of the corpus, the queue, help and setup, in the
     /// terminal. `war` with no arguments is the same thing (OW-WAR-0112).
     Tui {
@@ -2100,6 +2197,8 @@ enum ViewCommand {
         #[arg(long, conflicts_with = "json")]
         html: bool,
     },
+    /// One screen for everything you owe.
+    ///
     /// One screen for everything you owe: the acts awaiting your signature as
     /// a checklist, the questions an agent asked, and the stages it can start
     /// (OW-WAR-0069). Check rows, pick a reason from your presets, sign the
@@ -2127,6 +2226,8 @@ enum ViewCommand {
         checks: bool,
     },
     /// List remaining Warrant records and status, read-only, from live sources.
+    ///
+    /// List remaining Warrant records and status, read-only, from live sources.
     /// `progress` is an alias. Legacy resolution is not implementation completion.
     #[command(visible_alias = "progress")]
     Overview {
@@ -2149,6 +2250,8 @@ enum ViewCommand {
         #[arg(long, default_value_t=5, value_parser=clap::value_parser!(u64).range(1..=3600), requires="serve")]
         refresh_secs: u64,
     },
+    /// Every Warrant, its type, state and progress.
+    ///
     /// Every Warrant, its type, state and progress: the light ones (tickets)
     /// first, then those with a directory, then those read in place.
     /// Filters narrow it to exactly the Warrants every one admits.
@@ -2178,6 +2281,8 @@ enum ViewCommand {
         #[arg(long, value_name = "WARRANT")]
         epic: Option<String>,
     },
+    /// What can start now: open, unclaimed.
+    ///
     /// What can start now: open, unclaimed, unblocked items across
     /// Warrants, most urgent and oldest first. A directory Warrant's ready
     /// stages are in `war view next`.
@@ -2334,6 +2439,8 @@ enum AdminCommand {
         #[arg(long, value_name = "RFC3339", hide = true)]
         at: Option<String>,
     },
+    /// Compile the configured projections.
+    ///
     /// Compile the configured projections (§71.8).
     Compile {
         /// A single Warrant's local alias. Defaults to the whole corpus.
@@ -2370,11 +2477,11 @@ enum AdminCommand {
         #[arg(long)]
         resolved_only: bool,
         /// Every Warrant that ever governed one path, oldest first, and
-        /// whether each delivery still verifies from history (OW-ADR-0021).
+        /// whether each delivery still verifies from history.
         #[arg(long, value_name = "PATH")]
         history: Option<String>,
         /// Whether each resolved Warrant's accepted candidate is still the
-        /// one about to merge (OW-WAR-0134): the paths that moved since the
+        /// one about to merge: the paths that moved since the
         /// resolution's locator, in scope or not. Defaults to `HEAD`. An
         /// in-scope move is `acceptance.candidate-moved` and exits non-zero;
         /// history that cannot answer is UNKNOWN.
@@ -2387,6 +2494,8 @@ enum AdminCommand {
     },
     /// Report six readiness dimensions; unavailable checks block readiness.
     Preflight { alias: String },
+    /// Semantic difference between the committed compilation and a fresh one.
+    ///
     /// Semantic difference between the committed compilation and a fresh one (§71.10).
     Diff {
         /// The Warrant's local alias.
@@ -2398,6 +2507,8 @@ enum AdminCommand {
         #[arg(long)]
         to: Option<Utf8PathBuf>,
     },
+    /// Read a Warrant's local draft journal, or reconstruct one from its records.
+    ///
     /// Read a Warrant's local draft journal (§66), or reconstruct one from its
     /// records. There is no way to append by hand: events come from the
     /// commands that change records.
@@ -2410,6 +2521,8 @@ enum AdminCommand {
         backfill: bool,
     },
 
+    /// Declare a Warrant's deliverables delivered.
+    ///
     /// Declare a Warrant's deliverables delivered (t-39dc): record §37.2
     /// provenance on each — the sha256 of the file now, how it was made, the
     /// build of `war` that recorded it — and set `content_addressed`.
@@ -2445,6 +2558,8 @@ enum AdminCommand {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Compile a Stage Dispatch for one stage of a Warrant.
+    ///
     /// Compile a Stage Dispatch for one stage of a Warrant (§47).
     Dispatch {
         /// The Warrant's local alias.
@@ -2454,7 +2569,7 @@ enum AdminCommand {
         /// §52: initial, replay, repair, restart.
         #[arg(long, default_value = "initial")]
         attempt_kind: String,
-        /// Prior failure evidence refs. Required for a repair (§52.3).
+        /// Prior failure evidence refs. Required for a repair.
         #[arg(long = "prior-failure")]
         prior_failure: Vec<String>,
         /// Write the packet here instead of stdout.
@@ -2484,12 +2599,16 @@ enum AdminCommand {
         #[command(subcommand)]
         command: dispatch_bundle_cmd::Command,
     },
+    /// The commit message, drafted from the records that changed.
+    ///
     /// The commit message, drafted from the records that changed (OW-WAR-0069).
     Commit {
         /// Stage everything and commit with the drafted message.
         #[arg(long)]
         write: bool,
     },
+    /// Renew the lease on your claims.
+    ///
     /// Renew the lease on your claims (or the one named), so no other agent
     /// reclaims them while you work. Every war command you run renews them
     /// too; a claim whose lease runs out is taken by a plain `war admin claim`.
@@ -2510,6 +2629,8 @@ enum AdminCommand {
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
     },
+    /// Untick a done item: its box opens again, its done suffix goes, and the journal records why.
+    ///
     /// Untick a done item: its box opens again, its done suffix goes, and
     /// the journal records why (`work.item_reopened`, FORMAT-1.0 §11.2).
     Reopen {
@@ -2525,6 +2646,8 @@ enum AdminCommand {
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
     },
+    /// Give an unsigned Warrant a free alias: its `local_alias`, its directory, and a journal line.
+    ///
     /// Give an unsigned Warrant a free alias: its `local_alias`, its
     /// directory, and a journal line. A Warrant with an authorization keeps
     /// its alias; that is refused by name.
@@ -2534,6 +2657,8 @@ enum AdminCommand {
         /// The alias to give it; refused if any branch this clone knows has it.
         new: String,
     },
+    /// Write the AGENTS.md this repository ships, for the repository's namespace.
+    ///
     /// Write the AGENTS.md this repository ships, for the repository's
     /// namespace. `war init` writes it once; this rewrites (--force) or prints it.
     /// `--block` keeps only a small managed pointer block in the files you
@@ -2573,6 +2698,8 @@ enum AdminCommand {
         ready: Option<u8>,
     },
 
+    /// Bring work in as Warrants.
+    ///
     /// Bring work in as Warrants (OW-WAR-0148 M10): `beads <file.jsonl>`
     /// (Beads' issue JSONL, as `bd export` writes it), `openspec <dir>` (each
     /// change of an OpenSpec folder) or `speckit <dir>` (each feature of a
@@ -2595,12 +2722,14 @@ enum AdminCommand {
         section: Option<String>,
     },
 
+    /// Portable export and round trip.
+    ///
     /// §68 portable export and round trip; or, as `war admin export beads`, every
     /// light Warrant (a ticket) as Beads issue JSONL on stdout, in the shape
     /// `bd export` writes, which `war admin import beads` reads back (OW-WAR-0148
     /// M10).
     Export {
-        /// The Warrant's local alias (§68), or `beads`. Not needed with
+        /// The Warrant's local alias, or `beads`. Not needed with
         /// --progress.
         #[arg(required_unless_present_any = ["progress", "verify_progress"])]
         alias: Option<String>,
@@ -2624,6 +2753,8 @@ enum AdminCommand {
         #[arg(long)]
         reconnect: bool,
     },
+    /// Import a legacy ADR corpus.
+    ///
     /// Import a legacy ADR corpus (§96), discharging OW-WAR-0043.
     Migrate {
         /// Print what would move and what would stay, and write nothing.
@@ -2657,12 +2788,16 @@ enum AdminCommand {
         #[command(subcommand)]
         cmd: preservation::Command,
     },
+    /// Feed a harness's own task list into the tick ladder.
+    ///
     /// Feed a harness's own task list into the tick ladder (OW-WAR-0148
     /// M13). Proposes ticks; writes only with `--apply`; never blocks.
     Bridge {
         #[command(subcommand)]
         command: BridgeCommand,
     },
+    /// Host the WAR domain for Liminal.
+    ///
     /// Host the WAR domain for Liminal, `oh.war/liminal-v1` (OW-WAR-0148 M8;
     /// SAS §82.2; docs/LIMINAL_HOST.md): one request on stdin, one response
     /// on stdout. Pure — no repository, no file, no network, no process.
@@ -2687,6 +2822,8 @@ enum AdminCommand {
         #[arg(long)]
         output: Option<Utf8PathBuf>,
     },
+    /// Serve the Model Context Protocol over stdio.
+    ///
     /// Serve the Model Context Protocol over stdio (OW-ADR-0014): the daily
     /// commands as tools, answering in the CLI's text; `--all` serves every
     /// read, request half and agent-permitted write. No signing, no ingest.
@@ -2700,6 +2837,8 @@ enum AdminCommand {
         all: bool,
     },
 
+    /// Knowledge Fabric seam.
+    ///
     /// §67 Knowledge Fabric seam. `health` reads; `act` WRITES and needs
     /// --confirm-write.
     Kf {
@@ -2707,6 +2846,8 @@ enum AdminCommand {
         cmd: KfCommand,
     },
 
+    /// Telemetry baseline, untracked-work candidates, metrics.
+    ///
     /// §94 telemetry baseline, §95 untracked-work candidates, §100 metrics.
     Telemetry {
         /// Legacy declared commit label; with --derived, the exact retained Git source subject.
@@ -2740,6 +2881,8 @@ enum AdminCommand {
         #[command(subcommand)]
         command: BonsaiCommand,
     },
+    /// Lower a computational Warrant's stage graph into a BLUT PlanSpec.
+    ///
     /// Lower a computational Warrant's stage graph into a BLUT PlanSpec (§49).
     Blut {
         /// The Warrant's local alias.
@@ -2756,6 +2899,8 @@ enum AdminCommand {
         #[arg(long, value_name = "PATH")]
         emit: Option<camino::Utf8PathBuf>,
     },
+    /// The repositories this user works in, remembered on use: the list `war` opens from anywhere.
+    ///
     /// The repositories this user works in, remembered on use (OW-WAR-0115):
     /// the list `war` opens from anywhere. Each row is read from that
     /// project's own records; a path that no longer holds one is reported
@@ -2769,6 +2914,8 @@ enum AdminCommand {
         #[arg(long)]
         forget: Option<Utf8PathBuf>,
     },
+    /// Install a published release into ~/.local/lib/openwarrant and repoint the links this tool put on PATH.
+    ///
     /// Install a published release into ~/.local/lib/openwarrant and repoint
     /// the links this tool put on PATH. Reads the network; never touches a
     /// `war` it did not install.
@@ -2795,6 +2942,8 @@ enum AdminCommand {
         #[arg(long, hide = true, value_name = "DIR")]
         probe: Option<Utf8PathBuf>,
     },
+    /// The JSON Schema pack: write `schemas/` from the record types.
+    ///
     /// The JSON Schema pack (OW-WAR-0032): write `schemas/` from the record
     /// types, or `--check` the tree against them. Built with `--features schema`.
     #[cfg(feature = "schema")]
@@ -2803,6 +2952,8 @@ enum AdminCommand {
         #[arg(long)]
         check: bool,
     },
+    /// git's merge driver for ticket files.
+    ///
     /// git's merge driver for ticket files: checklists item by item, notes
     /// appended (`merge=war-ticket` in .gitattributes). `--install` writes
     /// the .gitattributes lines and this clone's git configuration.
@@ -2832,6 +2983,8 @@ enum AdminCommand {
 /// the rest.
 #[derive(Subcommand)]
 enum EvidenceGroup {
+    /// Run the gates the Warrant's assurance atom cites and mint each receipt into `docs/warrants/<alias>/gate-runs/`.
+    ///
     /// Run the gates the Warrant's assurance atom cites and mint each §44.6
     /// receipt into `docs/warrants/<alias>/gate-runs/`, bound to the Warrant's
     /// current contract digest. Refuses a Warrant that cites no gate, and a
@@ -2863,6 +3016,8 @@ enum EvidenceGroup {
 enum ViewGroup {
     #[command(flatten)]
     Member(ViewCommand),
+    /// The corpus timeline (`oh.war/corpus-timeline/v1`): every journal event by day.
+    ///
     /// The corpus timeline (`oh.war/corpus-timeline/v1`): every journal
     /// event by day. The same as `war status --timeline`, and its envelope's
     /// command is `status`, as that one's is.
@@ -2876,6 +3031,8 @@ enum ViewGroup {
 enum SignGroup {
     #[command(flatten)]
     Member(SignCommand),
+    /// Review an exact native acceptance response; explicitly request SSH signing.
+    ///
     /// Review an exact native acceptance response; explicitly request SSH signing.
     /// No TTY approval or agent-signing fallback. Without --ssh-sign, no write.
     NativeResolve {
@@ -3681,10 +3838,22 @@ fn ticket_answer(mode: output::Mode, command: &str, outcome: &ticket::Outcome) -
                 println!("{}", outcome.human);
             }
         }
-        output::Mode::Json => println!(
-            "{}",
-            output::envelope(command, &outcome.report, Some(outcome.result.clone()))
-        ),
+        output::Mode::Json => {
+            let mut result = outcome.result.clone();
+            // `war start --json` names a host instruction file by path and
+            // digest; over MCP the client may not have read it, so `war_start`
+            // keeps delivering it whole.
+            if command == "start"
+                && let Some(md) = result["context"]["projection"]["markdown"].as_str()
+            {
+                result["context"]["projection"]["markdown"] =
+                    serde_json::json!(context::task::lean_markdown(md));
+            }
+            println!(
+                "{}",
+                output::envelope(command, &outcome.report, Some(result))
+            );
+        }
     }
     output::exit_code(&outcome.report)
 }
@@ -4515,9 +4684,26 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                         }
                     }
                     output::Mode::Human => {
-                        let (_, text) = status::corpus_status_md(&repository)?;
+                        // Only the sections whose records exist: with no
+                        // Warrant, SAS requirement or objective, the corpus
+                        // projection is empty tables and provenance notes.
+                        let corpus = corpus::Corpus::new(&repository);
+                        let bare = corpus.status().is_ok_and(|s| {
+                            s.warrants.is_empty()
+                                && s.requirements.is_empty()
+                                && s.objectives.iter().all(|o| o.roadmap_ref.is_none())
+                        });
+                        let text = if bare {
+                            String::new()
+                        } else {
+                            status::corpus_status_md_with(&corpus)?.1
+                        };
                         print!("{}", asked_of_you(&repository));
-                        println!("{text}");
+                        if bare {
+                            print!("{}", status_brief::Brief::read(&repository).render());
+                        } else {
+                            println!("{text}");
+                        }
                         for line in [
                             repos::status_line(&repository.root),
                             interfaces::drift_line(&repository),
@@ -8197,14 +8383,23 @@ fn run_admin(ctx: &Ctx, command: AdminCommand) -> Result<u8, Box<dyn std::error:
             ready,
         } => {
             if stdout {
+                let lanes = ctx
+                    .tickets(None)
+                    .ok()
+                    .is_some_and(|(_, store)| ticket::prompt::lanes_wanted(&store));
                 println!(
                     "{}",
-                    openwarrant_core::instruction::block_text(instructions::version())
+                    openwarrant_core::instruction::block_full(instructions::version(), &[], lanes)
                 );
                 return Ok(EXIT_OK);
             }
             let repository = ctx.open_repo()?;
             let root = &repository.root;
+            let lanes = ctx
+                .tickets(None)
+                .ok()
+                .is_some_and(|(_, store)| ticket::prompt::lanes_wanted(&store))
+                .then_some(true);
             let mut report = diagnostic::Report::default();
             let mut targets = Vec::new();
             for f in &files {
@@ -8236,7 +8431,7 @@ fn run_admin(ctx: &Ctx, command: AdminCommand) -> Result<u8, Box<dyn std::error:
                 }
                 None => None,
             };
-            match instructions::write_blocks_with(root, &targets, rows.as_deref()) {
+            match instructions::write_blocks_full(root, &targets, rows.as_deref(), lanes) {
                 Ok(written) => {
                     let human = written
                         .iter()

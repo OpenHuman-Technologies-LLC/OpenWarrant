@@ -289,7 +289,8 @@ cc_war "$CC_X/m1" claim "$CC_M/$CC_MA" --as solo >/dev/null 2>&1; CC_S=$?
 CC_OFF=$(cc_refs)
 cc_war "$CC_X/m1" release "$CC_M/$CC_MA" --as solo >/dev/null 2>&1
 for m in m1 m2; do printf '\n[claims]\nremote = "origin"\n' >> "$CC_X/$m/openwarrant.toml"; done
-cc_claimed() { grep -c '"work.claimed"' "$(ev "$CC_X/$1" "$CC_M")" 2>/dev/null; }
+# A clone that never claimed has no events file yet: that is zero claims.
+cc_claimed() { local f; f=$(ev "$CC_X/$1" "$CC_M"); [[ -f "$f" ]] || { echo 0; return; }; grep -c '"work.claimed"' "$f"; return 0; }
 CC_J1=$(cc_claimed m1); CC_J2=$(cc_claimed m2)
 CC_PIDS=()
 for n in 1 2 3 4; do
