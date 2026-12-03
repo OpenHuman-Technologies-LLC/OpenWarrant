@@ -4255,9 +4255,9 @@ pub(crate) fn claim_scoped_at(
                 } else {
                     c.as_ref().map_or_else(String::new, |c| {
                         format!(
-                            "{}, lease runs out in {}; then `war admin claim {what}`",
+                            "{}, free in {}; then war admin claim {what}",
                             c.coordination.as_ref().map_or(String::new(), |co| format!(
-                                " (workspace {})",
+                                " ({})",
                                 Utf8Path::new(&co.workspace)
                                     .file_name()
                                     .unwrap_or(&co.workspace)

@@ -121,7 +121,7 @@ fi
 HP_GREP=("grep -rhoE '\"(actor_ref|workspace|lease_until|type)\":\"[^\"]*\"' \"\$(git rev-parse --git-common-dir)/openwarrant/events/$HP_D/\"")
 HP_GREQ=('"actor_ref":"other"' '"lease_until":"' '"type":"work.claimed"')
 HP_WARC=("\"$HP_WAR\" start $HP_D")
-HP_WREQ=("claimed by other" "lease runs out")
+HP_WREQ=("claimed by other" "free in")
 hp_question "who holds it, may I take it"
 
 # ---- what must this ticket pass before done -----------------------------------

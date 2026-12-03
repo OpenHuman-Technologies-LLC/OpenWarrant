@@ -71,7 +71,7 @@ fi
 # ---- a live claim is refused naming holder, lease and workspace -------------------------
 CL_OUT=$(cl_war b "$CL_B" start "$CL_3" 2>&1); CL_S=$?
 if [[ $CL_S -ne 0 ]] && grep -qF 'work.claimed-by-other' <<<"$CL_OUT" && grep -qF 'claimed by a ' <<<"$CL_OUT" \
-    && grep -qF "(workspace ${CL_A##*/})" <<<"$CL_OUT" && grep -qF 'lease runs out in' <<<"$CL_OUT" \
+    && grep -qF "(${CL_A##*/})" <<<"$CL_OUT" && grep -qF ', free in ' <<<"$CL_OUT" \
     && ! grep -qF '# ' <<<"$CL_OUT"; then
     cl_ok "a live claim refuses start" "exit $CL_S, work.claimed-by-other naming a, the lease and a's workspace; no brief"
 else
