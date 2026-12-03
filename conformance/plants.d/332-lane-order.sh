@@ -66,7 +66,7 @@ out=$(lr_war --json start --lane beta)
     || lr_fail "after waits" "$(lr_rules <<<"$out")"
 s=$(lr_war --json start --lane alpha | lr_started)
 [[ "$s" == "$LR_A1" ]] && lr_ok "start --lane order" "$LR_A1 first" || lr_fail "start --lane order" "got $s"
-LR_CL=$(cat $(find "$LR_T/docs" -path "*/$LR_A1/journal.jsonl") 2>/dev/null)
+LR_CL=$(cat "$(ev "$LR_T" "$LR_A1")" 2>/dev/null)
 [[ "$LR_CL" == *'"a/**"'* ]] && lr_ok "claim covers the lane" "a/**" || lr_fail "claim covers the lane" "no a/** in the claim"
 s=$(lr_war --json start --lane alpha | lr_started)
 [[ "$s" == "$LR_A1" ]] && lr_ok "held is resumed" "not $LR_A2" || lr_fail "held is resumed" "got $s"

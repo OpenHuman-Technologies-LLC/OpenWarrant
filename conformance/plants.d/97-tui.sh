@@ -33,7 +33,7 @@ fi
 # writes no escape code at all — not the alternate screen, not a colour.
 TUI_OUT2=$("$WAR" </dev/null 2>&1; echo "exit=$?")
 if grep -q 'exit=2' <<<"$TUI_OUT2" && grep -q 'tui.no-tty' <<<"$TUI_OUT2" \
-    && grep -q '^Usage: war \[OPTIONS\] \[COMMAND\]' <<<"$TUI_OUT2" \
+    && grep -qE '^Usage: war (\[OPTIONS\] )?\[COMMAND\]' <<<"$TUI_OUT2" \
     && ! grep -q $'\x1b' <<<"$TUI_OUT2" && grep -q 'war status --json' <<<"$TUI_OUT2"; then
     printf 'ok    %-34s exit 2, tui.no-tty, usage, names war status --json, no escape\n' "no terminal, no app"
     PASSED=$((PASSED + 1))

@@ -87,3 +87,12 @@ itself already lived under git's common directory.
 - Estimates and usage are per clone: another clone's claims are not in them.
 - The cache trusts the command to be a function of the tree. One that reads the
   network or the clock should not be `done_test`.
+
+## Amendment (2026-12-02)
+
+Decision 6 left a lane stalled: its next item ran after the one closed on the lane's
+branch, which the main checkout still read as open. A ticket closed on an unmerged branch
+now counts as done for the items after it **in its own lane**, which resume in the lane's
+worktree on top of that branch. It is still never ready nor claimable itself. A dependent
+outside the lane, and a lane that runs `after` it, keep waiting for the merge: they start
+from the default branch, which does not hold the work yet.

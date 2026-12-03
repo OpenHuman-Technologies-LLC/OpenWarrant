@@ -871,9 +871,17 @@ pub fn pick(store: &Store, query: &str) -> Result<Pick, RepoError> {
     {
         Ok(item(m.id(), true))
     } else {
-        let Some(m) = members.iter().find(|m| !m.is_done()) else {
+        // OW-ADR-0038: an item closed on a branch that has not merged is
+        // behind the lane; the next one resumes on that branch.
+        let Some(m) = members.iter().find(|m| !m.is_done() && m.merging.is_none()) else {
             let said = if members.is_empty() {
                 format!("lane {name} has no items: `war create \"...\" --lane {name}`")
+            } else if let Some(m) = members.iter().find(|m| m.merging.is_some()) {
+                format!(
+                    "lane {name}: every item is done; {} waits for branch {} to merge",
+                    m.id(),
+                    m.merging.as_deref().unwrap_or_default()
+                )
             } else {
                 format!("lane {name} is done")
             };
@@ -1229,7 +1237,7 @@ pub fn rows(tickets: &[Ticket]) -> (Vec<Row>, Vec<Join>) {
             let members = ordered(super::children_of(tickets, l.id()));
             let next = members
                 .iter()
-                .find(|m| !m.is_done())
+                .find(|m| !m.is_done() && m.merging.is_none())
                 .map(|m| m.id().to_owned());
             let finished = members.iter().filter(|m| m.is_done()).count();
             Row {
@@ -1240,7 +1248,7 @@ pub fn rows(tickets: &[Ticket]) -> (Vec<Row>, Vec<Join>) {
                 for_who: l.for_who.clone(),
                 state: if members.is_empty() {
                     "empty".into()
-                } else if next.is_none() {
+                } else if done(&members) {
                     "done".into()
                 } else {
                     "open".into()

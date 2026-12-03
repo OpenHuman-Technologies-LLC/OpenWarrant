@@ -351,6 +351,10 @@ pub struct Ticket {
     /// was read from the clone's register or the claims remote
     /// ([`shared`]). `war start` brings its document here.
     pub elsewhere: Option<shared::Place>,
+    /// Set only as read (OW-ADR-0038): the branch this ticket was closed on
+    /// that has not merged. Never ready nor claimable here; done for the
+    /// items after it in its own lane.
+    pub merging: Option<String>,
 }
 
 /// `sha256:<hex>` of `bytes`, as `war plan model` writes a revision.
@@ -1079,6 +1083,7 @@ impl Store {
             done_whole: false,
             depends_on: Vec::new(),
             elsewhere: None,
+            merging: None,
         })
     }
 
@@ -1169,6 +1174,13 @@ impl Store {
         )?;
         // OW-ADR-0036: a lane whose items are all done is done.
         lanes::settle(&mut tickets);
+        // OW-ADR-0038: closed on a branch that has not merged.
+        let mut merging = claim::done_on_branches(&self.root);
+        if !merging.is_empty() {
+            for t in tickets.iter_mut().filter(|t| !t.is_done()) {
+                t.merging = merging.remove(t.id());
+            }
+        }
         Ok((tickets, faults))
     }
 
@@ -2103,6 +2115,17 @@ fn record_done<'a>(
         return Some(done);
     }
     let owner: &Ticket = if tid == t.id() { t } else { find(tid)? };
+    // OW-ADR-0038: closed on a branch that has not merged counts as done
+    // for what comes after it in its own lane, which resumes on that
+    // branch; anything else waits for the merge.
+    if owner.merging.is_some()
+        && owner.id() != t.id()
+        && let Some(lane) = owner.manifest.part_of.as_deref()
+        && t.manifest.part_of.as_deref() == Some(lane)
+        && find(lane).is_some_and(lanes::is_lane)
+    {
+        return Some(true);
+    }
     match iid {
         Some(i) => owner.item(i).map(|x| x.done),
         None => Some(owner.is_done()),
@@ -3440,16 +3463,11 @@ pub fn ready_rows_at(
         .collect();
     // Each ticket's rows depend on it, the claims and the blockers alone:
     // on the disk they are made across threads, kept in ticket order.
-    // OW-ADR-0038: done on a branch that has not merged: not ready here.
-    let merging = claim::done_on_branches(&store.root);
     let rows_of = |t: &Ticket| -> Vec<ReadyRow> {
         let mut rows = Vec::new();
         // A lane is worked through its items (OW-ADR-0036), never whole.
-        if t.is_done()
-            || merging.contains_key(t.id())
-            || held.contains_key(t.id())
-            || lanes::is_lane(t)
-        {
+        // OW-ADR-0038: done on a branch that has not merged: not ready here.
+        if t.is_done() || t.merging.is_some() || held.contains_key(t.id()) || lanes::is_lane(t) {
             return rows;
         }
         if reference {
@@ -7590,6 +7608,7 @@ mod lookup_tests {
             done_whole: false,
             depends_on: Vec::new(),
             elsewhere: None,
+            merging: None,
             dir,
         }
     }
