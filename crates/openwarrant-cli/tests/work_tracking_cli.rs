@@ -200,10 +200,7 @@ fn a_format_ticket_is_worked_with_a_v2_journal() {
     )
     .unwrap();
     assert_eq!(claimed["v"], 2, "{claimed}");
-    assert!(
-        claimed["payload"]["lease_until"].is_string(),
-        "{claimed}"
-    );
+    assert!(claimed["payload"]["lease_until"].is_string(), "{claimed}");
     // `war check` reads the v2 journal as it reads any.
     let check = json(&root, None, &["check"]);
     assert!(

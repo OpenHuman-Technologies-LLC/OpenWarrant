@@ -664,9 +664,8 @@ fn done_runs_the_repository_default_where_the_ticket_declares_no_check() {
     assert!(o.status.success(), "{}", said(&o));
     assert!(
         said(&o).contains("ticked at observed: t-0c01/CHK-a passed; default passed")
-            && said(&o).contains(
-                "1 of 2 items have no test of their own; done_test is the only evidence"
-            ),
+            && said(&o)
+                .contains("1 of 2 items have no test of their own; done_test is the only evidence"),
         "{}",
         said(&o)
     );

@@ -57,6 +57,11 @@ pub fn local_events(root: &Path, id: &str) -> String {
             .map(|c| gitdir.join(c.trim()))
             .unwrap_or(gitdir)
     };
-    std::fs::read_to_string(common.join("openwarrant/events").join(id).join("journal.jsonl"))
-        .unwrap_or_default()
+    std::fs::read_to_string(
+        common
+            .join("openwarrant/events")
+            .join(id)
+            .join("journal.jsonl"),
+    )
+    .unwrap_or_default()
 }

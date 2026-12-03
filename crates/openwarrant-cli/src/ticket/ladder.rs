@@ -1752,10 +1752,11 @@ fn keep_pass(root: &camino::Utf8Path, cmd: &str, tree: &str, round: &CheckRound)
         return;
     };
     let tmp = dir.join(format!(".{}.tmp", openwarrant_core::WarUuid::mint()));
-    if std::fs::create_dir_all(dir).is_ok() && std::fs::write(&tmp, body.to_string()).is_ok() {
-        if std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
+    if std::fs::create_dir_all(dir).is_ok()
+        && std::fs::write(&tmp, body.to_string()).is_ok()
+        && std::fs::rename(&tmp, &path).is_err()
+    {
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 

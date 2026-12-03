@@ -521,7 +521,8 @@ pub fn mark_done_on_branch(root: &Utf8Path, id: &str) {
         "commit": crate::go::git::rev(root, "HEAD"),
     });
     let tmp = dir.join(format!(".{}.tmp", openwarrant_core::WarUuid::mint()));
-    if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&tmp, body.to_string()).is_ok()
+    if std::fs::create_dir_all(&dir).is_ok()
+        && std::fs::write(&tmp, body.to_string()).is_ok()
         && std::fs::rename(&tmp, dir.join(format!("{id}.json"))).is_err()
     {
         let _ = std::fs::remove_file(&tmp);

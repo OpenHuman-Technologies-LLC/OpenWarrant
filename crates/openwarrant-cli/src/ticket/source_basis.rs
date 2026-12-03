@@ -344,7 +344,10 @@ pub fn work_tree(root: &Utf8Path) -> Result<String, String> {
         let removed = crate::go::git::git_env(
             &root,
             &rm,
-            &[("GIT_INDEX_FILE", file.as_str()), ("GIT_LITERAL_PATHSPECS", "1")],
+            &[
+                ("GIT_INDEX_FILE", file.as_str()),
+                ("GIT_LITERAL_PATHSPECS", "1"),
+            ],
         );
         if !removed.ok {
             return Err(format!("work tree unavailable: {}", removed.why()));

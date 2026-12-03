@@ -3437,7 +3437,11 @@ pub fn ready_rows_at(
     let rows_of = |t: &Ticket| -> Vec<ReadyRow> {
         let mut rows = Vec::new();
         // A lane is worked through its items (OW-ADR-0036), never whole.
-        if t.is_done() || merging.contains_key(t.id()) || held.contains_key(t.id()) || lanes::is_lane(t) {
+        if t.is_done()
+            || merging.contains_key(t.id())
+            || held.contains_key(t.id())
+            || lanes::is_lane(t)
+        {
             return rows;
         }
         if reference {
