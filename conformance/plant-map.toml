@@ -241,8 +241,16 @@ paths = [
 plants = [
     "82-context.sh", "179-context.sh", "184-format-context-apply.sh", "186-token-budget.sh",
     "188-live-updates.sh", "270-ladder.sh", "300-create-index.sh", "301-ready-fast.sh",
-    "302-touched-index.sh", "341-item-context-depth.sh",
+    "302-touched-index.sh", "341-item-context-depth.sh", "344-adr-amendments.sh",
 ]
+
+[[rule]]
+name = "ADR amendments"
+paths = [
+    "crates/openwarrant-cli/src/adr_amendments.rs",
+    "crates/openwarrant-core/src/adr_amendments.rs",
+]
+plants = ["344-adr-amendments.sh"]
 
 [[rule]]
 name = "live updates"
