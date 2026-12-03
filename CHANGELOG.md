@@ -6,6 +6,39 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+Agent context cost (Argos v0.7.0 pair round; bytes printed, a throwaway repository with
+tickets and two lanes, `1.0.0-alpha.9` before, this branch after):
+
+| output | before | after |
+|---|---:|---:|
+| `war plan --help` | 8,426 | 3,211 |
+| `war create` (lane item) | 162 | 35 |
+| `war start --lane` | 434 | 433 |
+| `war start --json` | 10,050 | 6,187 |
+| `war status` | 449 | 449 |
+| `war status --verbose` | 6,501 | 4,264 |
+| `war view prime` | 1,094 | 1,608 (the lane recipe, +514) |
+| lane-outside refusal, 500 planted files | 13,077 | 390 |
+
+- One output cap for lists in messages (#460): grouped by directory (`vendor/ladybird/** — 850
+  files`), at most 10 names then `… and N more`, the full list in
+  `.git/openwarrant/reports/<run>.txt` named in the same line. First used by
+  `lane.outside-paths`, which also names the likely fix (`git checkout -- <dir>` when the files
+  are only reformatted, or `war plan lane widen`), and by the merge-conflict file lists of `war go`.
+- `war view prime` and `war admin agents-md --block` carry a six-line lane recipe when a lane
+  exists or `openwarrant.toml` has `[lanes]` (#461). A block keeps it on rewrite.
+- `war status --verbose` prints the corpus tables only when Warrants, requirements or objectives
+  exist; a repository with only tickets and lanes gets the brief (#463).
+- `war create` prints `<id>  <title>  (lane <x>, <n> items)`; the rest only with `--verbose` (#466).
+- Short help: one plain line per subcommand, no design-document references; the global options
+  are described once, in the footer of `war --help`; `war plan` lists the everyday commands
+  first and hides the advanced ones behind a one-line pointer (#456).
+- `war start --json`: host instruction files (`AGENTS.md`, `CLAUDE.md`) are named by path and
+  digest, not inlined in `result.context`, and checklist-only section records are dropped (#455,
+  this part only).
+
 ## [1.0.0-alpha.9] — 2026-11-21
 
 ### Added

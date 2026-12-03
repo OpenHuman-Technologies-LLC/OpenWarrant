@@ -232,6 +232,18 @@ fn listed(tickets: &[Ticket], found: &BTreeSet<usize>) -> String {
     format!("{HEAD}{names}{TAIL}")
 }
 
+/// Whether this repository works in lanes: a lane exists, or `openwarrant.toml`
+/// has a `[lanes]` table. Then prime and the agents-md block carry the recipe.
+#[must_use]
+pub fn lanes_wanted(store: &Store) -> bool {
+    let configured = std::fs::read_to_string(store.root.join("openwarrant.toml"))
+        .is_ok_and(|t| t.lines().any(|l| l.trim() == "[lanes]"));
+    configured
+        || store
+            .load_all()
+            .is_ok_and(|(tickets, _)| tickets.iter().any(super::lanes::is_lane))
+}
+
 /// The first `count` Warrants ready by their records alone, one row each, for
 /// the managed block (`war admin agents-md --block --ready`). Claims are left
 /// out: they live outside the tree, so a file holding them would differ
