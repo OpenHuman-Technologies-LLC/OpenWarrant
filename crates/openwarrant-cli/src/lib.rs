@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 use openwarrant_core::Profile;
 
 pub mod acceptance;
+pub mod adr_amendments;
 pub mod alias;
 pub mod amendment_id;
 pub mod apply_cmd;
@@ -2373,7 +2374,18 @@ enum ViewCommand {
         /// Print the index (section 10.2) instead of a packet.
         #[arg(long, conflicts_with_all = ["target", "budget", "tokens", "depth", "strict", "full", "at"])]
         index: bool,
+        /// For an ADR with amendments: every amendment, superseded ones
+        /// too, in date order, with no budget unless one is given.
+        #[arg(long, conflicts_with = "index")]
+        history: bool,
     },
+}
+
+/// What `war admin migrate <what>` migrates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum MigrateWhat {
+    /// ADR amendment sections to records, in place.
+    AdrAmendments,
 }
 
 /// `war admin …`: setting up and maintaining. Also flattened, hidden, into
@@ -2757,6 +2769,17 @@ enum AdminCommand {
     ///
     /// Import a legacy ADR corpus (§96), discharging OW-WAR-0043.
     Migrate {
+        /// `adr-amendments`: draft record lines (status, date, supersedes)
+        /// under each `## Amendment N` heading from the heading, and a stub
+        /// `## Current rule`. A dry run unless `--apply`.
+        #[arg(value_enum, conflicts_with_all = ["dry_run", "corpus", "commit", "verify", "attempt_promotion"])]
+        what: Option<MigrateWhat>,
+        /// With `adr-amendments`: only this ADR (alias or path).
+        #[arg(requires = "what")]
+        adr: Option<String>,
+        /// With `adr-amendments`: write the drafted lines.
+        #[arg(long, requires = "what")]
+        apply: bool,
         /// Print what would move and what would stay, and write nothing.
         /// Without `--corpus`, `war admin migrate` moves the tickets kept
         /// outside `docs/work/` into it as masters (ids kept, `git mv`).
@@ -7679,6 +7702,7 @@ fn run_view_member(ctx: &Ctx, command: ViewCommand) -> Result<u8, Box<dyn std::e
             preset,
             at,
             index,
+            history,
         } => {
             let repository = ctx.open_repo()?;
             // One-shot and read-only: the tree does not move under it (t-eca6).
@@ -7741,6 +7765,7 @@ fn run_view_member(ctx: &Ctx, command: ViewCommand) -> Result<u8, Box<dyn std::e
             let mut opts = context::Options::with(preset, budget, tokens, depth);
             opts.unasked = unasked;
             opts.strict = strict;
+            opts.history = history;
             if full {
                 opts.budget = None;
             }
@@ -8511,6 +8536,24 @@ fn run_admin(ctx: &Ctx, command: AdminCommand) -> Result<u8, Box<dyn std::error:
             }
         }
 
+        AdminCommand::Migrate {
+            what: Some(MigrateWhat::AdrAmendments),
+            adr,
+            apply,
+            ..
+        } => {
+            let repository = ctx.open_repo()?;
+            let (found, report) = adr_amendments::migrate(&repository, adr.as_deref(), apply)?;
+            if mode != output::Mode::Json {
+                print!("{}", adr_amendments::render(&found, apply));
+            }
+            Ok(output::finish(
+                mode,
+                "migrate",
+                &report,
+                Some(serde_json::to_value(&found)?),
+            ))
+        }
         AdminCommand::Migrate {
             dry_run,
             corpus: None,
