@@ -288,6 +288,7 @@ impl Store {
             done_whole: checklist_empty && done_whole(&state, alias),
             depends_on,
             elsewhere: None,
+            merging: None,
         })
     }
 

@@ -6,6 +6,8 @@
 #   `{common}/openwarrant/build`, in `.openwarrant/env` and the Claude
 #   settings `env`. Refused: a repository without `[resources]` gets neither.
 # - A lane's items reuse one worktree; an item outside a lane gets its own.
+#   Refused: the item closed on the lane's unmerged branch is not ready or
+#   claimable from the main checkout; a ticket outside the lane after it waits.
 # - The seed line appears with no seed, disappears once `war admin seed` ran,
 #   and appears again ("stale") for a base the seed is not in.
 # - `max_worktrees` refuses one more (`resources.worktree-limit`), naming the
@@ -96,6 +98,17 @@ if [[ "$out4" == *"resumed $RW_A2"* && "$out4" == *"work in $RW_W1 "* && $n_befo
     rw_ok "a lane reuses its worktree" "$RW_A2 in $RW_LANE's worktree; $n_after worktrees; solo has its own"
 else
     rw_fail "a lane reuses its worktree" "$n_before -> $n_after: $(head -n 3 <<<"$out4")"
+fi
+# Refused: the item closed on the lane's unmerged branch is not ready or
+# claimable here, and work outside the lane after it waits for the merge.
+RW_X=$(rw_id "$(rw_in "$RW_R" "$RW_WAR" create "after api one" --depends-on "$RW_A1")")
+ready6=$(rw_in "$RW_R" "$RW_WAR" --json view ready)
+out6=$(rw_in "$RW_R" "$RW_WAR" start "$RW_A1"); rc6=$?
+if [[ -n "$RW_X" && $rc6 -ne 0 && "$out6" == *"$RW_A1 is done on branch "* \
+    && "$ready6" != *"\"$RW_A1\""* && "$ready6" != *"\"$RW_X\""* ]]; then
+    rw_ok "a lane's merging item stays held" "$RW_A1 not ready, start refused; $RW_X (after it, no lane) not ready"
+else
+    rw_fail "a lane's merging item stays held" "x '$RW_X' rc $rc6: $(head -n 2 <<<"$out6") ready: $(tr '\n' ' ' <<<"$ready6" | cut -c1-300)"
 fi
 
 # The limit: three managed; the solo one finished, so it is named idle.

@@ -41,7 +41,7 @@ de_commit() { de_g add -A; de_g commit -qm "$1"; }
 de_start() { de_as "$1" "$DE_ROOT" --json start --worktree --print "$2" && de_field result.worktree; }
 de_merge() { git -C "$1" -c user.email=p@i -c user.name=p merge -q --no-edit main >/dev/null 2>&1; }
 de_commit_wt() { git -C "$1" -c user.email=p@i -c user.name=p commit -qam "$2"; }
-de_state() { (cd "$DE_ROOT" && git status --porcelain; cat "$1"/docs/tickets/*.md "$1"/docs/work/*/*.md "$1"/docs/tickets/*/journal.jsonl "$1"/docs/work/*/journal.jsonl 2>/dev/null) | sha256sum; }
+de_state() { (cd "$DE_ROOT" && git status --porcelain; cat "$1"/docs/tickets/*.md "$1"/docs/work/*/*.md "$1"/docs/tickets/*/journal.jsonl "$1"/docs/work/*/journal.jsonl "$DE_ROOT"/.git/openwarrant/events/*/journal.jsonl 2>/dev/null) | sha256sum; }
 de_says() { grep -qF -- "$1" "$DE_T/err"; }
 de_open() { grep -qE -- "^- \[ \] " "$1"; }
 
