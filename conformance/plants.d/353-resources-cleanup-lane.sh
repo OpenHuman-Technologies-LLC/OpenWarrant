@@ -1,14 +1,14 @@
 # shellcheck shell=bash
-# The cleanup pass is a lane (OW-ADR-0037).
+# The cleanup pass is opt-in and one ticket (OW-ADR-0037, amendment 2026-12-02).
 #
 # Each claim beside its refusal:
-# - A lane plan gets one `cleanup` lane, after every work lane, with three
-#   items; a third work lane joins its `depends_on` and adds no second lane
-#   and no item (idempotent). `war check` passes over it. Refused:
-#   `[lanes] cleanup = false` gives no cleanup lane.
+# - With `[lanes] cleanup = true` a lane plan gets one `cleanup` ticket (a
+#   join, not a lane) waiting on every work lane, with a 3-line checklist; a
+#   third work lane joins its `depends_on` and adds no second ticket
+#   (idempotent). `war check` passes over it. Refused: the default (no
+#   `[lanes]` key) and `cleanup = false` give no cleanup ticket.
 # - A lane's brief names its `war.reuse` paths (`Reuse: …`); a lane without
-#   them says nothing of reuse. The cleanup lane's brief recommends a
-#   different runner.
+#   them says nothing of reuse.
 
 echo "== resources: the cleanup lane (OW-ADR-0037) =="
 unset OPENWARRANT_SESSION_ID KATANA_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID OPENCODE_SESSION_ID OPENCODE
@@ -26,33 +26,45 @@ cl_lanes() { cl_in "$1" "$CL_WAR" status | grep '^lane '; }
 
 CL_R="$CL_T/repo"
 cl_repo "$CL_R" || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
+printf '\n[lanes]\ncleanup = true\n' >> "$CL_R/openwarrant.toml"
 CL_A=$(cl_in "$CL_R" "$CL_WAR" lane new api --paths src/api --reuse src/core/registry.rs | sed -n 's/^lane api \([^ ]*\) .*/\1/p')
 CL_B=$(cl_in "$CL_R" "$CL_WAR" lane new db --paths src/db | sed -n 's/^lane db \([^ ]*\) .*/\1/p')
-first=$(cl_lanes "$CL_R" | grep -c '^lane cleanup ')
+first=$(cl_in "$CL_R" "$CL_WAR" status | grep -c '^join .* cleanup ')
 CL_C=$(cl_in "$CL_R" "$CL_WAR" lane new web --paths src/web | sed -n 's/^lane web \([^ ]*\) .*/\1/p')
-row=$(cl_lanes "$CL_R" | grep '^lane cleanup ')
+row=$(cl_in "$CL_R" "$CL_WAR" status | grep '^join .* cleanup ')
 n=$(grep -c . <<<"$row")
+nlane=$(cl_lanes "$CL_R" | grep -c '^lane cleanup ')
+nitems=$(cat "$CL_R"/docs/work/*/*-cleanup.md 2>/dev/null | grep -c '^- \[ \]')
 cl_in "$CL_R" "$CL_WAR" check >/dev/null; crc=$?
-if [[ -n "$CL_A" && -n "$CL_B" && -n "$CL_C" && $first -eq 1 && $n -eq 1 && "$row" == *" 0/3 "* \
-    && "$row" == *"after $CL_A, $CL_B, $CL_C"* && $crc -eq 0 ]]; then
-    cl_ok "one cleanup lane, after every lane" "3 items, after $CL_A, $CL_B, $CL_C; a third lane added no second; check passes"
+if [[ -n "$CL_A" && -n "$CL_B" && -n "$CL_C" && $first -eq 1 && $n -eq 1 && $nlane -eq 0 && $nitems -eq 3 \
+    && "$row" == *"$CL_A"* && "$row" == *"$CL_B"* && "$row" == *"$CL_C"* && $crc -eq 0 ]]; then
+    cl_ok "one cleanup ticket, after every lane" "3-line checklist, waits on $CL_A, $CL_B, $CL_C; a third lane added no second; no cleanup lane; check passes"
 else
-    cl_fail "one cleanup lane, after every lane" "first $first, now $n, check $crc: $row"
+    cl_fail "one cleanup ticket, after every lane" "first $first, now $n, lanes $nlane, items $nitems, check $crc: $row"
 fi
 
+# Refusals: the default, and an explicit false, give no cleanup ticket.
 CL_F="$CL_T/off"
 cl_repo "$CL_F" || { printf 'PLANT SETUP FAILED: second repository\n' >&2; exit 9; }
-printf '\n[lanes]\ncleanup = false\n' >> "$CL_F/openwarrant.toml"
-cl_in "$CL_F" "$CL_WAR" lane new api --paths src/api >/dev/null
-cl_in "$CL_F" "$CL_WAR" lane new db --paths src/db >/dev/null
-off=$(cl_lanes "$CL_F")
-if [[ "$(grep -c . <<<"$off")" -eq 2 && "$off" != *"lane cleanup "* ]]; then
-    cl_ok "cleanup = false gives none" "two work lanes, no cleanup lane"
+CL_G="$CL_T/off2"
+cl_repo "$CL_G" || { printf 'PLANT SETUP FAILED: third repository\n' >&2; exit 9; }
+printf '\n[lanes]\ncleanup = false\n' >> "$CL_G/openwarrant.toml"
+for d in "$CL_F" "$CL_G"; do
+    cl_in "$d" "$CL_WAR" lane new api --paths src/api >/dev/null
+    cl_in "$d" "$CL_WAR" lane new db --paths src/db >/dev/null
+done
+offs=0
+for d in "$CL_F" "$CL_G"; do
+    st=$(cl_in "$d" "$CL_WAR" status)
+    if [[ "$(cl_lanes "$d" | grep -c .)" -eq 2 && "$st" != *"cleanup"* ]]; then offs=$((offs + 1)); fi
+done
+if [[ $offs -eq 2 ]]; then
+    cl_ok "cleanup is opt-in" "default and cleanup = false: two work lanes, no cleanup ticket"
 else
-    cl_fail "cleanup = false gives none" "$off"
+    cl_fail "cleanup is opt-in" "$(cl_in "$CL_F" "$CL_WAR" status | tr '\n' '|')"
 fi
 
-# Briefs: Reuse on api, none on db; the cleanup lane names a different runner.
+# Briefs: Reuse on api, none on db.
 CL_I=$(cl_in "$CL_R" "$CL_WAR" create "api work" --lane api | sed -n 's/^\([a-z][a-z]*-[0-9a-f][0-9a-f]*\)  .*/\1/p' | head -n 1)
 cl_in "$CL_R" "$CL_WAR" create "db work" --lane db >/dev/null
 cl_in "$CL_R" "$CL_WAR" create "web work" --lane web >/dev/null
@@ -63,14 +75,4 @@ if [[ "$api" == *"Reuse: src/core/registry.rs"* && "$db" != *"Reuse:"* ]]; then
     cl_ok "a lane brief names what to reuse" "api says Reuse: src/core/registry.rs; db says nothing"
 else
     cl_fail "a lane brief names what to reuse" "api: $(grep -i reuse <<<"$api") db: $(grep -i reuse <<<"$db")"
-fi
-cl_in "$CL_R" "$CL_WAR" done --as runner >/dev/null
-cl_in "$CL_R" "$CL_WAR" done --as other >/dev/null
-cl_in "$CL_R" "$CL_WAR" start --lane web --as third >/dev/null
-cl_in "$CL_R" "$CL_WAR" done --as third >/dev/null
-wait_out=$(cl_in "$CL_R" "$CL_WAR" start --lane cleanup --as cleaner)
-if [[ "$wait_out" == *"cleanup lane: best run by a different runner"* && "$wait_out" == *"docs pass"* ]]; then
-    cl_ok "the cleanup brief: another runner" "after every lane: docs pass first, a different runner"
-else
-    cl_fail "the cleanup brief: another runner" "$(head -n 6 <<<"$wait_out" | tr '\n' '|')"
 fi

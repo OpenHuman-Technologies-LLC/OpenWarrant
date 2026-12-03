@@ -182,7 +182,7 @@ impl Store {
         bytes: Vec<u8>,
     ) -> Result<Ticket, Diagnostic> {
         let rel = self.rel(file);
-        let doc = format::parse(&bytes);
+        let doc = format::parse_with(&bytes, self.profiles(), &rel);
         if let Some(f) = doc.findings.iter().find(|f| {
             f.outcome == format::Outcome::Refusal
                 || (f.outcome == format::Outcome::Unknown && doc.unknown())
@@ -369,10 +369,47 @@ impl Store {
                     self.rel(path),
                     "multiple master documents claim the same identity",
                 ))),
+                // A document in the directory that names another alias is no
+                // one's ticket; saying nothing would hide it from every check.
+                Some(crate::subject::HeldAs::None) => {
+                    if let Some(d) = self.misnamed(path) {
+                        out.push(Err(d));
+                    }
+                }
                 _ => {}
             }
         }
         out
+    }
+
+    /// `ticket.alias-mismatch`: a `<id>-*.md` in master directory `dir` that
+    /// declares Format 1.0 but a different `alias`.
+    fn misnamed(&self, dir: &Utf8Path) -> Option<Diagnostic> {
+        let id = dir.file_name()?;
+        let prefix = format!("{id}-");
+        for p in crate::vfs::read_dir_utf8(dir).unwrap_or_default() {
+            let n = p.file_name()?;
+            if !(n.starts_with(&prefix) && n.ends_with(".md")) {
+                continue;
+            }
+            let Ok(bytes) = crate::vfs::read(&p) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&bytes);
+            if format::declares_format(&text)
+                && crate::subject::frontmatter_value(&text, "alias").is_some_and(|a| a != id)
+            {
+                return Some(Diagnostic::error(
+                    "ticket.alias-mismatch",
+                    self.rel(&p),
+                    format!(
+                        "{n} says alias {}, but its directory is {id}; it is not worked until they agree",
+                        crate::subject::frontmatter_value(&text, "alias").unwrap_or_default()
+                    ),
+                ));
+            }
+        }
+        None
     }
 
     /// Every Format 1.0 ticket's alias and document among `entries` (the

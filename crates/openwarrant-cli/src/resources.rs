@@ -148,8 +148,8 @@ pub fn load(root: &Utf8Path) -> Result<Config, String> {
     config_text(root).map_or_else(|| Ok(Config::default()), |t| parse(&t))
 }
 
-/// `[lanes] cleanup` (default true): `war plan lane new` ensures the cleanup
-/// lane.
+/// `[lanes] cleanup` (default false): `war plan lane new` ensures the cleanup
+/// ticket.
 #[must_use]
 pub fn cleanup_lane(root: &Utf8Path) -> bool {
     #[derive(Deserialize)]
@@ -166,7 +166,7 @@ pub fn cleanup_lane(root: &Utf8Path) -> bool {
         .and_then(|t| toml::from_str::<File>(&t).ok())
         .and_then(|f| f.lanes)
         .and_then(|l| l.cleanup)
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 fn env_name(k: &str) -> bool {

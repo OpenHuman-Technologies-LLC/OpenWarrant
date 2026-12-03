@@ -622,6 +622,7 @@ pub const GROUP_MEMBERS: &[(&str, &[&str])] = &[
         &[
             "cleanup",
             "seed",
+            "config",
             "worktrees",
             "claim",
             "compile",
@@ -2412,6 +2413,15 @@ enum AdminCommand {
     /// Build the shared cache once: run `[resources] seed` in the main
     /// checkout with `[resources.env]`, and record the seeded revision.
     Seed,
+    /// Print the repository's whole configuration, defaults included.
+    ///
+    /// `openwarrant.toml` holds only what differs from the defaults;
+    /// `--effective` shows the file as the program reads it.
+    Config {
+        /// The full configuration with every default filled in.
+        #[arg(long)]
+        effective: bool,
+    },
     /// Inventory workspaces and conservatively reclaim only finished tool-owned ones.
     Worktrees {
         #[arg(long)]
@@ -4917,9 +4927,14 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                     // M9: no `--namespace` means one derived from the
                     // directory name, never a refusal and never a question.
                     let dir = init::init_root(ctx.root.clone())?;
-                    let derived = namespace.is_none().then(|| {
-                        init::derive_namespace(dir.file_name().unwrap_or_default(), false)
-                    });
+                    let (picked, from) = match name.as_deref() {
+                        Some(n) => (n.to_owned(), "--name"),
+                        None => init::detect_name(&dir),
+                    };
+                    let name = Some(picked.clone());
+                    let derived = namespace
+                        .is_none()
+                        .then(|| init::derive_namespace(&picked, false));
                     let ns = namespace.or_else(|| derived.clone()).unwrap_or_default();
                     if ctx.json {
                         setup_messages.extend(init::run_with_messages(
@@ -4932,15 +4947,16 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                     } else {
                         init::run_with(&ns, name.as_deref(), ctx.root.clone(), chosen, true)?;
                     }
-                    if let Some(d) = derived {
-                        let hint = format!(
-                            "namespace {d}, from the directory name (`--namespace` picks another)"
-                        );
-                        if ctx.json {
-                            setup_messages.push(hint);
-                        } else {
-                            println!("{hint}");
-                        }
+                    let hint = match &derived {
+                        Some(d) => format!(
+                            "name {picked}, from {from}; namespace {d}, from the name (`--name`, `--namespace` pick others)"
+                        ),
+                        None => format!("name {picked}, from {from}"),
+                    };
+                    if ctx.json {
+                        setup_messages.push(hint);
+                    } else {
+                        println!("{hint}");
                     }
                 }
             }
@@ -6327,7 +6343,7 @@ fn run_plan_member(ctx: &Ctx, command: PlanCommand) -> Result<u8, Box<dyn std::e
             let repository = ctx.open_repo()?;
             // One-shot and read-only: the tree does not move under it (t-eca6).
             gate_cmd::source::remember_tree_reads();
-            let (report, mut f) = frontier::run(&repository, alias.as_deref())?;
+            let (mut report, mut f) = frontier::run(&repository, alias.as_deref())?;
             if alias.is_none() {
                 f.documents = work::Work::read(&repository)
                     .documents()
@@ -6338,6 +6354,28 @@ fn run_plan_member(ctx: &Ctx, command: PlanCommand) -> Result<u8, Box<dyn std::e
                 if let Ok(store) = ticket::Store::open(&repository, None) {
                     let (tickets, _) = store.load_all()?;
                     (f.lanes, f.joins) = ticket::lanes::rows(&tickets);
+                    // The tickets `war status` counts as ready: a frontier
+                    // that listed stages only would read as "nothing ready".
+                    match ticket::ready_rows(&store, &tickets) {
+                        Ok(rows) => {
+                            let lines = ticket::ready_lines(&rows);
+                            f.ready_total = rows
+                                .iter()
+                                .map(|r| r.ticket.as_str())
+                                .collect::<std::collections::BTreeSet<_>>()
+                                .len();
+                            f.ready_tickets = lines
+                                .lines()
+                                .take(frontier::READY_LISTED)
+                                .map(str::to_owned)
+                                .collect();
+                        }
+                        Err(e) => report.push(diagnostic::Diagnostic::unknown(
+                            "frontier.tickets-unread",
+                            "docs/work",
+                            format!("ready tickets not read: {e}"),
+                        )),
+                    }
                 }
             }
             match mode {
@@ -8252,6 +8290,21 @@ fn run_admin(ctx: &Ctx, command: AdminCommand) -> Result<u8, Box<dyn std::error:
         AdminCommand::Seed => {
             let repo = ctx.open_repo()?;
             Ok(resources::seed(&repo.root, mode == output::Mode::Json))
+        }
+        AdminCommand::Config { effective } => {
+            let repo = ctx.open_repo()?;
+            let text = if effective {
+                toml::to_string_pretty(&repo.config)?
+            } else {
+                std::fs::read_to_string(repo.root.join(init::CONFIG_FILE))?
+            };
+            output::emit(
+                mode,
+                "config",
+                text.trim_end(),
+                serde_json::json!({"effective": effective, "toml": text}),
+            );
+            Ok(EXIT_OK)
         }
         AdminCommand::Worktrees {
             prune,

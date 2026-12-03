@@ -1143,6 +1143,8 @@ mod tests {
             documents: Vec::new(),
             lanes: Vec::new(),
             joins: Vec::new(),
+            ready_tickets: Vec::new(),
+            ready_total: 0,
         };
         let mut report = crate::diagnostic::Report::default();
         report.push(crate::diagnostic::Diagnostic::unknown(

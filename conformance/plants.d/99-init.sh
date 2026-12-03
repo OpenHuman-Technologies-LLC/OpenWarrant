@@ -20,7 +20,7 @@ GI_OUT=$(cd "$GI_PLAINDIR" && git init -q . && "$WAR_ABS" init </dev/null 2>&1)
 GI_STATUS=$?
 GI_SAS=$(find "$GI_PLAINDIR/docs/sas" -type f 2>/dev/null | head -1)
 GI_WARRANT=$(find "$GI_PLAINDIR/docs/warrants" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)
-if [[ $GI_STATUS -eq 0 ]] && grep -q '^namespace MGE, from the directory name' <<<"$GI_OUT" \
+if [[ $GI_STATUS -eq 0 ]] && grep -q '^name my-game-engine, from the directory name; namespace MGE' <<<"$GI_OUT" \
     && grep -q '^namespace = "MGE"$' "$GI_PLAINDIR/openwarrant.toml" \
     && [[ -f "$GI_PLAINDIR/AGENTS.md" ]] && [[ ! -e "$GI_PLAINDIR/docs/authority" ]] \
     && [[ -z $GI_SAS && -z $GI_WARRANT ]]; then
