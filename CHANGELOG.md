@@ -6,6 +6,19 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- One cargo build dir per checkout (#474). A `CARGO_BUILD_BUILD_DIR` shared by
+  worktrees let a build link another worktree's crates (cargo names a workspace
+  member's artifacts by its path in the workspace and trusts mtimes): a stale link
+  or a spurious `cannot find function`. `{worktree}` in `[resources.env]` is now the
+  checkout's own name; use `"{common}/openwarrant/build/{worktree}"`. `war admin
+  seed` records the workspace members; `war start --worktree` seeds a new
+  worktree's dir with the third-party dependencies only, hard-linked. `war admin
+  doctor` (`resources.shared-build-dir`) and the `env:` line of `war start` warn
+  of a dir two live checkouts share; `war admin cleanup` removes the dirs of gone
+  worktrees.
+
 ### Changed
 
 Agent context cost (Argos v0.7.0 pair round; bytes printed, a throwaway repository with

@@ -87,3 +87,40 @@ builds, a limit on worktrees, an everyday cleanup, and a lane that does the pass
   `24h`, `0` off) is idle and removable, and the row names that signal. A newer
   file keeps it. Claims, a dirty tree and unmerged commits keep it regardless.
 - A slot is per clone (its common dir), not per machine.
+
+## Amendment: one build dir per checkout (2026-12-02, #474)
+
+One `CARGO_BUILD_BUILD_DIR` for every checkout mixes them. Cargo names a
+workspace member's artifacts from its path relative to the workspace root and
+judges them fresh by mtime, so the same crate in two worktrees has one
+artifact, and the last build wins. Reproduced with cargo 1.97.1 and a
+two-member workspace in two worktrees: building the worktree that adds a
+function and then the main checkout runs the worktree's code with no
+rebuild; the other order fails with `cannot find function` once one file is
+touched. A green test run can link another branch's code.
+
+- **`{worktree}`** in `[resources.env]` expands to the checkout's own name
+  (`<dir name>-<8 hex of its path>`). The recommended value is
+  `CARGO_BUILD_BUILD_DIR = "{common}/openwarrant/build/{worktree}"`: one dir per
+  checkout under one root.
+- **Dependencies stay shared.** `war admin seed` builds in the main checkout's
+  dir and records the workspace members (`cargo metadata --no-deps`) in
+  `seed.json`. `war start --worktree` seeds a new worktree's dir from it with the
+  third-party units only: outputs in `deps/` hard-linked (rustc replaces an
+  output by rename, so a rebuild breaks the link and never writes through it;
+  observed), metadata copied with its mtime; members and `incremental/` left
+  out. A seed without a member list seeds nothing and says so.
+- **Warned, not refused.** `war admin doctor` (`resources.shared-build-dir`) and
+  the `env:` line of `war start` name a cargo build or target dir that two live
+  checkouts share.
+- **`war admin cleanup`** lists and removes the per-checkout dirs no listed
+  checkout owns.
+
+Options considered: cargo's own `{workspace-path-hash}` (per checkout, but `war`
+cannot name the dir to seed it, so every worktree builds its dependencies
+cold); a reflink copy (`/mnt/4tb` is ext4: no reflinks, and a full copy of the
+seed per worktree); `sccache` (another tool to install). Consequence: each
+checkout now holds its own members' artifacts. On this repository the
+dependencies a worktree takes from the seed are 478 hard-linked files
+(0.53 GiB, no new disk) and 0.04 GiB copied; its own members cost what one
+checkout's build of them costs.
