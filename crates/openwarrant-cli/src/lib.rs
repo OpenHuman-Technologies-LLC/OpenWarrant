@@ -4723,7 +4723,9 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                         None => init::detect_name(&dir),
                     };
                     let name = Some(picked.clone());
-                    let derived = namespace.is_none().then(|| init::derive_namespace(&picked, false));
+                    let derived = namespace
+                        .is_none()
+                        .then(|| init::derive_namespace(&picked, false));
                     let ns = namespace.or_else(|| derived.clone()).unwrap_or_default();
                     if ctx.json {
                         setup_messages.extend(init::run_with_messages(
@@ -6148,8 +6150,16 @@ fn run_plan_member(ctx: &Ctx, command: PlanCommand) -> Result<u8, Box<dyn std::e
                     match ticket::ready_rows(&store, &tickets) {
                         Ok(rows) => {
                             let lines = ticket::ready_lines(&rows);
-                            f.ready_total = rows.iter().map(|r| r.ticket.as_str()).collect::<std::collections::BTreeSet<_>>().len();
-                            f.ready_tickets = lines.lines().take(frontier::READY_LISTED).map(str::to_owned).collect();
+                            f.ready_total = rows
+                                .iter()
+                                .map(|r| r.ticket.as_str())
+                                .collect::<std::collections::BTreeSet<_>>()
+                                .len();
+                            f.ready_tickets = lines
+                                .lines()
+                                .take(frontier::READY_LISTED)
+                                .map(str::to_owned)
+                                .collect();
                         }
                         Err(e) => report.push(diagnostic::Diagnostic::unknown(
                             "frontier.tickets-unread",
@@ -8077,7 +8087,12 @@ fn run_admin(ctx: &Ctx, command: AdminCommand) -> Result<u8, Box<dyn std::error:
             } else {
                 std::fs::read_to_string(repo.root.join(init::CONFIG_FILE))?
             };
-            output::emit(mode, "config", text.trim_end(), serde_json::json!({"effective": effective, "toml": text}));
+            output::emit(
+                mode,
+                "config",
+                text.trim_end(),
+                serde_json::json!({"effective": effective, "toml": text}),
+            );
             Ok(EXIT_OK)
         }
         AdminCommand::Worktrees {

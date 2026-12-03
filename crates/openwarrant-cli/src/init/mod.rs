@@ -171,8 +171,13 @@ fn manifest_name(root: &Utf8Path) -> Option<(String, &'static str)> {
             return Some((n, "Cargo.toml"));
         }
     }
-    if let Some(v) = read("package.json").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
-        let name = v["name"].as_str().map(|n| n.rsplit('/').next().unwrap_or(n)).and_then(usable);
+    if let Some(v) =
+        read("package.json").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    {
+        let name = v["name"]
+            .as_str()
+            .map(|n| n.rsplit('/').next().unwrap_or(n))
+            .and_then(usable);
         if let Some(n) = name {
             return Some((n, "package.json"));
         }
@@ -181,7 +186,11 @@ fn manifest_name(root: &Utf8Path) -> Option<(String, &'static str)> {
         let name = v
             .get("project")
             .and_then(|p| p.get("name"))
-            .or_else(|| v.get("tool").and_then(|t| t.get("poetry")).and_then(|p| p.get("name")))
+            .or_else(|| {
+                v.get("tool")
+                    .and_then(|t| t.get("poetry"))
+                    .and_then(|p| p.get("name"))
+            })
             .and_then(toml::Value::as_str)
             .and_then(usable);
         if let Some(n) = name {
@@ -205,7 +214,9 @@ fn minimal_config(config: &RepositoryConfig) -> Result<String, toml::ser::Error>
                     }
                     Some(bv) => {
                         prune(t.get_mut(&k).expect("key listed"), bv);
-                        if matches!(&t[&k], toml::Value::Table(x) if x.is_empty()) && matches!(bv, toml::Value::Table(_)) {
+                        if matches!(&t[&k], toml::Value::Table(x) if x.is_empty())
+                            && matches!(bv, toml::Value::Table(_))
+                        {
                             t.remove(&k);
                         }
                     }
@@ -227,7 +238,10 @@ fn minimal_config(config: &RepositoryConfig) -> Result<String, toml::ser::Error>
             });
         }
     }
-    let base = RepositoryConfig::new(config.project.name.clone(), config.project.namespace.clone());
+    let base = RepositoryConfig::new(
+        config.project.name.clone(),
+        config.project.namespace.clone(),
+    );
     let mut full = toml::Value::try_from(config)?;
     let base = toml::Value::try_from(&base)?;
     prune(&mut full, &base);

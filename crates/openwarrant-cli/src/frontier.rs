@@ -455,7 +455,7 @@ pub fn render(f: &Frontier) -> String {
             out.push_str(&format!("  {line}\n"));
         }
         if f.ready_total > f.ready_tickets.len() {
-            out.push_str("  more: `war ready`\n");
+            out.push_str("  more: `war view ready`\n");
         }
     }
     out

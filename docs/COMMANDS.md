@@ -178,7 +178,7 @@ so it stays there. Its top-level spelling is what retires.
 | Inventory workspaces and conservatively reclaim only finished tool-owned ones | `war admin worktrees` | `war worktrees` | rare | group; `war worktrees` retiring |
 | Remove finished managed worktrees and merged, unclaimed `war-go/*` branches; a dry run unless `--apply` (OW-ADR-0037) | `war admin cleanup` | `war cleanup` | often | new; `war cleanup` kept, the everyday spelling |
 | Build the shared cache once: `[resources] seed` in the main checkout, with `[resources.env]`; records the seeded revision (OW-ADR-0037) | `war admin seed` | `war seed` | rare | new; `war seed` retiring |
-| Print the configuration: the file as written, or `--effective` with every default filled in (`war init` writes only non-default keys) | `war admin config` | - | rare | new in alpha.10 |
+| Print the configuration: the file as written, or `--effective` with every default filled in (`war init` writes only non-default keys) | `war admin config` | `war config` | rare | new; `war config` retiring |
 | Take an item or a whole Warrant, so no other agent works it | `war start <id> --claim` | `war admin claim`, `war claim` | daily | flag added; `war claim` retiring |
 | Compile the configured projections (§71.8) | `war admin compile` | `war compile` | daily | group; `war compile` retiring |
 | Read-only repository diagnostics; never signs, repairs, or starts work | `war admin doctor` | `war doctor` | daily | group; `war doctor` retiring |
@@ -390,6 +390,7 @@ and reports bounded recorded-question counts. See [INTERVIEWS.md](INTERVIEWS.md)
 | `war admin worktrees` (alpha.6) | none: new, and only under the group | `worktrees` |
 | `war admin cleanup` (alpha.9, OW-ADR-0037) | `war cleanup` (kept) | `cleanup` |
 | `war admin seed` (alpha.9, OW-ADR-0037) | `war seed` (hidden, as every group member) | (no envelope: the seed command's output and exit code) |
+| `war admin config` (alpha.10) | `war config` (hidden, as every group member) | `config` |
 
 ### Top level, hidden, no group
 
