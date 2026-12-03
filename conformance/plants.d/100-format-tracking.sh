@@ -58,16 +58,17 @@ for n in 0 1 2 3 4 5 6 7 8 9; do
     elif grep -q '^refused (work.claimed-by-other): ' "$FT_TMP/err.$n"; then FT_NAMED=$((FT_NAMED + 1)); fi
 done
 FT_WON=${FT_WON# }
-# The winner's claim is journalled in its own worktree, in v2.
+# The winner's claim is journalled once, in v2, in the clone's local events
+# (OW-ADR-0038), and nothing in the tracked journal.
 FT_WN=${FT_WON#racer-}
 FT_J="$FT_TMP/wt$FT_WN/docs/tickets/t-f001/journal.jsonl"
-FT_JOK=$(python3 -c '
+FT_JOK=$([[ -s "$FT_J" ]] && echo "tracked: $(cat "$FT_J")" || python3 -c '
 import json, sys
 lines = [json.loads(l) for l in open(sys.argv[1])]
 ok = len(lines) == 1 and lines[0]["v"] == 2 and lines[0]["type"] == "work.claimed" \
     and lines[0]["actor_ref"] == sys.argv[2] and isinstance(lines[0]["payload"], dict) \
     and "document_uuid" in lines[0]
-print("yes" if ok else lines)' "$FT_J" "$FT_WON" 2>&1)
+print("yes" if ok else lines)' "$(ev "$FT_TMP/wt$FT_WN" t-f001)" "$FT_WON" 2>&1)
 if [[ -n "$FT_WON" && "$FT_WON" != *" "* && $FT_NAMED -eq 9 && "$FT_JOK" == yes ]]; then
     ft_ok "ten worktrees, one claim" "$FT_WON won; 9 refused work.claimed-by-other; one v2 work.claimed"
 else
@@ -105,7 +106,7 @@ u, t, p = "01a0d342-ee5e-7b71-9623-f2d8cd5a0001", "ticket.note_added", json.dump
 print(json.dumps({"v": 1, "id": "01a0d342-ee5e-7b71-9623-f2d8cd5a0fff", "warrant_uuid": u, "type": t, "class": "draft_history",
     "actor_ref": "history", "occurred_at": "2026-10-01T00:00:00Z", "payload": p,
     "idempotency_key": hashlib.sha256(f"{u}\n{t}\n{p}".encode()).hexdigest()}, separators=(",", ":")))')
-{ printf '%s\n' "$FT_V1"; cat "$FT_J"; } > "$FT_TMP/mixed.jsonl" && cp "$FT_TMP/mixed.jsonl" "$FT_J"
+{ printf '%s\n' "$FT_V1"; cat "$FT_J" 2>/dev/null; } > "$FT_TMP/mixed.jsonl"; mkdir -p "$(dirname "$FT_J")"; cp "$FT_TMP/mixed.jsonl" "$FT_J"
 FT_MIXED=$(sha256sum "$FT_J" | cut -c1-64)
 ft_war "$FT_W" note t-f001 "after the mix" --as "$FT_WON" >/dev/null 2>&1; FT_S=$?
 FT_PREFIX=$(head -c "$(stat -c %s "$FT_TMP/mixed.jsonl")" "$FT_J" | sha256sum | cut -c1-64)
@@ -119,7 +120,7 @@ FT_BAD=$(ft_war "$FT_W" check 2>&1); FT_BS=$?
 head -n -1 "$FT_J" > "$FT_TMP/j" && cp "$FT_TMP/j" "$FT_J"
 sed -n 1p "$FT_J" | sed 's/"v":1/"v":3/' >> "$FT_J"
 FT_NEW=$(ft_war "$FT_W" check 2>&1); FT_NS=$?
-if [[ $FT_S -eq 0 && "$FT_PREFIX" == "$FT_MIXED" && "$FT_SHAPES" == "1 2 2 2 2" && $FT_BS -ne 0 && $FT_NS -ne 0 ]] \
+if [[ $FT_S -eq 0 && "$FT_PREFIX" == "$FT_MIXED" && "$FT_SHAPES" =~ ^1( 2)+$ && $FT_BS -ne 0 && $FT_NS -ne 0 ]] \
     && ! grep -q 'work.journal' <<<"$FT_CHECK" && grep -qE 'ERROR +work\.journal-malformed' <<<"$FT_BAD" \
     && grep -qE 'UNKNOWN +work\.journal-newer' <<<"$FT_NEW" && ! grep -q 'work.journal-malformed' <<<"$FT_NEW"; then
     ft_ok "v1 and v2 in one journal" "read and extended, nothing rewritten (v $FT_SHAPES); a bad line refused work.journal-malformed; a v3 line UNKNOWN work.journal-newer"

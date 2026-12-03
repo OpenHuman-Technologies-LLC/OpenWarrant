@@ -408,6 +408,12 @@ pub fn read(repo: &Repository, tickets: &[crate::ticket::Ticket]) -> (Usage, Vec
         });
     let mut dirs: BTreeSet<camino::Utf8PathBuf> = tickets.iter().map(|t| t.dir.clone()).collect();
     dirs.extend(repo.warrant_dirs().unwrap_or_default());
+    // OW-ADR-0038: usage is journalled under git's common directory.
+    let local: BTreeSet<camino::Utf8PathBuf> = tickets
+        .iter()
+        .filter_map(|t| crate::ticket::claim::local_events(&t.dir, t.id()))
+        .filter(|d| d.is_dir())
+        .collect();
     let mut runs = Vec::new();
     for dir in &dirs {
         if let Ok(journal) = crate::journal_cmd::load(dir) {
@@ -422,6 +428,15 @@ pub fn read(repo: &Repository, tickets: &[crate::ticket::Ticket]) -> (Usage, Vec
             }
         }
         captures(dir, dir.file_name().unwrap_or("?"), &mut runs, &mut faults);
+    }
+    for dir in &local {
+        if let Ok(journal) = crate::journal_cmd::load(dir) {
+            for e in &journal.events {
+                if crate::journal_cmd::work_type(&e.event_type) == crate::session_usage::EVENT {
+                    runs.extend(runs_of_session(&e.payload, &e.actor_ref, &e.occurred_at));
+                }
+            }
+        }
     }
     let mut usage = sum(&runs, table.as_ref());
     if let Some(d) = usage.dollars.as_mut() {

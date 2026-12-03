@@ -78,6 +78,20 @@ pub const STAMP_PREFIX: &str = "<!-- openwarrant agents-md: written by war ";
 pub const READY_HEAD: &str =
     "Ready when last refreshed (`war view ready` is live; `war start <id>` takes one):";
 
+/// The line that opens the block's optional lane recipe.
+pub const LANES_HEAD: &str =
+    "Lanes (ordered, path-scoped work; this is all you need, no `--help`):";
+
+/// The lane recipe, six lines.
+pub const LANES_RECIPE: [&str; 6] = [
+    "war plan lane new <name> --paths '<glob>'… [--after <lane>] [--for <who>]",
+    "war create \"<ticket>\" --lane <name> --item \"<step>\" --test \"<cmd that proves it>\"",
+    "war start --lane <name>        # claims the next ready ticket, prints its brief",
+    "war done <item|ticket> --note \"…\"   # runs the item's test; the ticket close runs done_test",
+    "war plan lane widen <name> '<glob>'   # when the work truly needs another path",
+    "war status                     # lanes, next items, what waits on what",
+];
+
 /// One `##` section of an instruction file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
@@ -370,6 +384,12 @@ pub fn block_text(version: &str) -> String {
 /// row becomes a `- ` line, so none can be a marker or open a fence.
 #[must_use]
 pub fn block_with(version: &str, ready: &[String]) -> String {
+    block_full(version, ready, false)
+}
+
+/// [`block_with`], and with `lanes` the lane recipe after the intro lines.
+#[must_use]
+pub fn block_full(version: &str, ready: &[String], lanes: bool) -> String {
     let mut lines: Vec<String> = [
         BLOCK_BEGIN,
         "<!-- Written by `war admin agents-md --block`, which rewrites these lines. -->",
@@ -381,6 +401,10 @@ pub fn block_with(version: &str, ready: &[String]) -> String {
     ]
     .map(str::to_owned)
     .to_vec();
+    if lanes {
+        lines.push(LANES_HEAD.to_owned());
+        lines.extend(LANES_RECIPE.iter().map(|l| format!("    {l}")));
+    }
     if !ready.is_empty() {
         lines.push(READY_HEAD.to_owned());
         lines.extend(
@@ -404,6 +428,14 @@ pub fn block_ready(text: &str, block: &Block) -> Vec<String> {
         .map_while(|l| l.strip_prefix("- "))
         .map(str::to_owned)
         .collect()
+}
+
+/// Whether `block` in `text` carries the lane recipe.
+#[must_use]
+pub fn block_has_lanes(text: &str, block: &Block) -> bool {
+    text[block.start..block.end]
+        .lines()
+        .any(|l| l == LANES_HEAD)
 }
 
 /// What [`upsert`] did.
@@ -434,6 +466,17 @@ pub fn upsert_with(
     version: &str,
     ready: Option<&[String]>,
 ) -> Result<(String, Change), BlockError> {
+    upsert_full(text, version, ready, None)
+}
+
+/// [`upsert_with`], setting the lane recipe to `lanes`; `None` keeps it as
+/// the block holds it.
+pub fn upsert_full(
+    text: &str,
+    version: &str,
+    ready: Option<&[String]>,
+    lanes: Option<bool>,
+) -> Result<(String, Change), BlockError> {
     let s = scan(text);
     if let Some(e) = s.problems.into_iter().next() {
         return Err(e);
@@ -443,7 +486,8 @@ pub fn upsert_with(
         .blocks
         .first()
         .map_or_else(Vec::new, |b| block_ready(text, b));
-    let mut block = block_with(version, ready.unwrap_or(&kept));
+    let kept_lanes = s.blocks.first().is_some_and(|b| block_has_lanes(text, b));
+    let mut block = block_full(version, ready.unwrap_or(&kept), lanes.unwrap_or(kept_lanes));
     if crlf {
         block = block.replace('\n', "\r\n");
     }

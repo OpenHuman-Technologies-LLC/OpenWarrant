@@ -1506,6 +1506,27 @@ pub fn has_own_check(t: &Ticket, item: Option<&str>) -> bool {
     !tests.is_empty() || !kpis.is_empty()
 }
 
+/// OW-ADR-0038: at a close `done_test` decided, the line that says how many
+/// items it alone stands for: `N of M items have no test of their own;
+/// done_test is the only evidence`. `None` when every item has one, or the
+/// ticket has no items.
+#[must_use]
+pub fn untested_line(t: &Ticket) -> Option<String> {
+    let ids: Vec<&str> = t
+        .checklist
+        .items
+        .iter()
+        .filter_map(|i| i.id.as_deref())
+        .collect();
+    let bare = ids.iter().filter(|i| !has_own_check(t, Some(i))).count();
+    (bare > 0).then(|| {
+        format!(
+            "{bare} of {} items have no test of their own; done_test is the only evidence",
+            ids.len()
+        )
+    })
+}
+
 /// A passing default round `t`'s journal already holds for exactly these
 /// bytes: the last `work.item_done` whose `default` names this command and
 /// this source basis. Only a pass is ever kept there.
@@ -1524,6 +1545,8 @@ fn default_reused(t: &Ticket, cmd: &str, basis: &super::source_basis::Basis) -> 
         let r = p.get("runs")?.as_array()?.first()?;
         let s = |k: &str| r.get(k).and_then(|v| v.as_str()).map(str::to_owned);
         (r.get("verdict")?.as_str()? == "pass").then_some(())?;
+        // A close that ran the item's own check first names that round.
+        (r.get("name")?.as_str()? == DEFAULT_NAME).then_some(())?;
         Some(CheckRound {
             run: p.get("run")?.as_str()?.to_owned(),
             runs: vec![Run {
@@ -1562,14 +1585,17 @@ pub struct DefaultRound {
 }
 
 /// `[tickets] done_test`, the repository's own test, run for `what`: once
-/// per `war done`, whatever it ticks. `Ok(Ok(round))` on a pass; a fail
+/// per `war done` that asks (the close of a ticket, OW-ADR-0038), whatever
+/// it ticks. `Ok(Ok(round))` on a pass; a fail
 /// (`ticket.check-failed`) or a run that could not be established (UNKNOWN,
 /// `ticket.check-unknown`) is the refusal, journalled as `work.check_run`,
 /// and ticks nothing. The caller asks only where no check of the ticket's
 /// own applies ([`has_own_check`]) and the key is set.
 ///
-/// A pass is reused, not rerun, only when this ticket's journal holds one
-/// for the same command over the same source basis
+/// A pass is reused, not rerun, when the clone keeps one for the same
+/// command over the same work tree ([`super::source_basis::work_tree`],
+/// under `<git common dir>/openwarrant/done-test/`), or this ticket's
+/// journal holds one for the same command over the same source basis
 /// ([`super::source_basis::capture`]: HEAD, every tracked difference and every
 /// new file git does not ignore, the ticket's own ticks aside). A basis that
 /// cannot be read is never equal to another, so the test runs.
@@ -1587,6 +1613,19 @@ pub fn run_default(
     ))?;
     let basis = super::source_basis::capture(&repo.root, &t.dir).ok();
     let mut record = serde_json::json!({"cmd": cmd});
+    // OW-ADR-0038: a pass over this tree, by any ticket in any worktree of
+    // the clone, is not run again.
+    let tree = super::source_basis::work_tree(&repo.root).ok();
+    if let Some(tree) = &tree {
+        record["tree"] = serde_json::json!(tree);
+        if let Some(round) = cached_pass(&repo.root, cmd, tree) {
+            return Ok(Ok(DefaultRound {
+                round,
+                record,
+                reused: true,
+            }));
+        }
+    }
     if let Some(b) = &basis {
         record["source_basis"] = serde_json::to_value(b).unwrap_or_default();
         if let Some(round) = default_reused(t, cmd, b) {
@@ -1631,13 +1670,94 @@ pub fn run_default(
         output,
     });
     let file = crate::init::CONFIG_FILE.to_owned();
-    Ok(
-        judge_round(store, t, None, what, round, file)?.map(|round| DefaultRound {
-            round,
-            record,
-            reused: false,
-        }),
+    let judged = judge_round(store, t, None, what, round, file)?;
+    if let (Ok(round), Some(tree)) = (&judged, &tree) {
+        keep_pass(&repo.root, cmd, tree, round);
+    }
+    Ok(judged.map(|round| DefaultRound {
+        round,
+        record,
+        reused: false,
+    }))
+}
+
+/// Where the clone keeps done-test passes (OW-ADR-0038): under git's common
+/// directory, shared by every worktree, never tracked. `None` outside git.
+fn pass_file(root: &camino::Utf8Path, cmd: &str, tree: &str) -> Option<camino::Utf8PathBuf> {
+    let common = crate::go::git::common_dir(root)?;
+    let key = openwarrant_core::format::sha256(format!("{cmd}\0{tree}").as_bytes());
+    Some(
+        common
+            .join("openwarrant/done-test")
+            .join(format!("{}.json", key.trim_start_matches("sha256:"))),
     )
+}
+
+/// A pass of `cmd` the clone kept for exactly `tree`, as the round it was.
+fn cached_pass(root: &camino::Utf8Path, cmd: &str, tree: &str) -> Option<CheckRound> {
+    let text = std::fs::read_to_string(pass_file(root, cmd, tree)?).ok()?;
+    let p: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if p.get("cmd")?.as_str()? != cmd || p.get("tree")?.as_str()? != tree {
+        return None;
+    }
+    let s = |k: &str| p.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+    Some(CheckRound {
+        run: s("run")?,
+        runs: vec![Run {
+            kind: "test",
+            name: DEFAULT_NAME.to_owned(),
+            cmd: cmd.to_owned(),
+            item: None,
+            verdict: "pass",
+            gating: true,
+            status: s("status")?,
+            reason: None,
+            value: None,
+            target: None,
+            direction: None,
+            mode: None,
+            duration_ms: p
+                .get("duration_ms")
+                .and_then(serde_json::Value::as_u64)
+                .map_or(0, u128::from),
+            stdout_sha256: s("stdout_sha256"),
+            output: s("output").unwrap_or_default(),
+        }],
+        commit: s("commit"),
+    })
+}
+
+/// Keep a pass of `cmd` over `tree`; best effort (a cache that cannot be
+/// written only means the next close runs it again). Written whole, then
+/// renamed into place.
+fn keep_pass(root: &camino::Utf8Path, cmd: &str, tree: &str, round: &CheckRound) {
+    let Some(path) = pass_file(root, cmd, tree) else {
+        return;
+    };
+    let Some(r) = round.runs.first().filter(|r| r.verdict == "pass") else {
+        return;
+    };
+    let body = serde_json::json!({
+        "schema": "oh.war/done-test-pass/v1",
+        "cmd": cmd,
+        "tree": tree,
+        "run": round.run,
+        "commit": round.commit,
+        "status": r.status,
+        "duration_ms": u64::try_from(r.duration_ms).unwrap_or(u64::MAX),
+        "stdout_sha256": r.stdout_sha256,
+        "output": r.output,
+    });
+    let Some(dir) = path.parent() else {
+        return;
+    };
+    let tmp = dir.join(format!(".{}.tmp", openwarrant_core::WarUuid::mint()));
+    if std::fs::create_dir_all(dir).is_ok()
+        && std::fs::write(&tmp, body.to_string()).is_ok()
+        && std::fs::rename(&tmp, &path).is_err()
+    {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 /// `war done <item> --check` on an item already done: run its checks, and

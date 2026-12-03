@@ -1388,7 +1388,7 @@ impl Run<'_> {
                 git::remove_worktree(root, &path, Some(&branch), &self.policy.integration);
                 return Err(format!(
                     "the branch of {dep}, which it waits on, does not merge cleanly: {}",
-                    files.join(", ")
+                    crate::capped::cap(&files, root, "go-merge")
                 ));
             }
         }
@@ -2065,7 +2065,10 @@ impl Run<'_> {
                     "FETCH_HEAD",
                     &format!("war go: {} from {a}", l.node),
                 ) {
-                    let detail = format!("the work at {a} conflicts in {}", files.join(", "));
+                    let detail = format!(
+                        "the work at {a} conflicts in {}",
+                        crate::capped::cap(&files, &self.repo.root, "go-conflict")
+                    );
                     self.report.push(Diagnostic::warn(
                         "go.conflict",
                         l.node.clone(),
@@ -2085,7 +2088,7 @@ impl Run<'_> {
             {
                 let detail = format!(
                     "merging {integration} into its branch conflicted in {}",
-                    files.join(", ")
+                    crate::capped::cap(&files, &self.repo.root, "go-conflict")
                 );
                 self.report.push(Diagnostic::warn(
                     "go.conflict",
@@ -2461,7 +2464,10 @@ impl Run<'_> {
                 give_back(
                     self,
                     "conflict",
-                    format!("merging {integration} conflicted in {}", files.join(", ")),
+                    format!(
+                        "merging {integration} conflicted in {}",
+                        crate::capped::cap(&files, &self.repo.root, "go-conflict")
+                    ),
                 );
                 return Ok(());
             }

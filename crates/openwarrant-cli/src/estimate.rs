@@ -159,7 +159,7 @@ pub fn learn_from<'a>(
         ..History::default()
     };
     for t in tickets {
-        let journal = match crate::journal_cmd::load(&t.dir) {
+        let journal = match crate::ticket::claim::events_of(t) {
             Ok(j) => j,
             Err(e) => {
                 report.push(Diagnostic::unknown(
@@ -175,7 +175,7 @@ pub fn learn_from<'a>(
             }
         };
         let mut claimed: BTreeMap<String, i64> = BTreeMap::new();
-        for e in &journal.events {
+        for e in &journal {
             let payload: serde_json::Value =
                 serde_json::from_str(&e.payload).unwrap_or(serde_json::Value::Null);
             let target = payload

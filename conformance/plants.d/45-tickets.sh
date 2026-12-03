@@ -106,7 +106,7 @@ for n in 1 2 3 4 5 6 7 8; do
 done
 TK_WON=0
 for pid in "${TK_PIDS[@]}"; do wait "$pid" && TK_WON=$((TK_WON + 1)); done
-TK_JC=$(grep -c '"work.claimed"' "$(tk "$PLANT_ROOT/docs/tickets/$TK3/journal.jsonl")")
+TK_JC=$(grep -c '"work.claimed"' "$(ev "$PLANT_ROOT" "$TK3")")
 if [[ $TK_WON -eq 1 && $TK_JC -eq 1 ]]; then
     tk_ok "concurrent claims: exactly one wins" "8 processes, 1 claim, 1 journal event"
 else
@@ -120,7 +120,7 @@ tkw claim "$TK2/$TK2_I" --as bob --steal >/dev/null 2>&1; TK_S2=$?
 git -C "$PLANT_ROOT" checkout -q -- openwarrant.toml
 TK_ERR3=$(tkw claim "$TK2/$TK2_I" --as carol --steal 2>&1 >/dev/null); TK_S3=$?
 if [[ $TK_S -eq 2 && $TK_S2 -eq 0 && $TK_S3 -eq 2 ]] && grep -q -- '--steal. takes it' <<<"$TK_ERR" \
-    && grep -q '"from":"alice".*"work.claim_stolen"' "$(tk "$PLANT_ROOT/docs/tickets/$TK2/journal.jsonl")" \
+    && grep -q '"from":"alice".*"work.claim_stolen"' "$(ev "$PLANT_ROOT" "$TK2")" \
     && grep -q 'not stale' <<<"$TK_ERR3"; then
     tk_ok "a stale claim is stolen, journalled" "past the TTL: refused, then --steal took it from alice; fresh: refused"
 else
