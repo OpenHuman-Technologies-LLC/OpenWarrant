@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.10] — 2026-12-03
+
 ### Added
 
 - `war admin seen --reset` drops this session's seen record (#484). Claude Code's `SessionStart` hook (matcher
