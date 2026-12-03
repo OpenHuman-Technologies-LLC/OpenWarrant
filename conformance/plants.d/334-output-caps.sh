@@ -30,9 +30,12 @@ mkdir -p "$OC_T/src" "$OC_T/vendor/lib/sub" && echo a >"$OC_T/src/a.rs"
 prime=$(oc_war view prime)
 grep -q 'war plan lane new' <<<"$prime" && oc_fail "no lane, no recipe" "prime carries it" \
     || oc_ok "no lane, no recipe" "prime has no lane recipe"
+block=$(oc_war admin agents-md --block --stdout)
+grep -q 'plan lane widen' <<<"$block" \
+    && oc_fail "no lane, no block recipe" "block carries it" || oc_ok "no lane, no block recipe" "block has no lane recipe"
 oc_war plan lane new core --paths 'src/**' >/dev/null
 created=$(oc_war create "capped work" --lane core --item "step" --test true)
-OC_I=$(oc_war --json create "second" --lane core | oc_id)
+OC_I=${created%% *}
 oc_git add -A && oc_git commit -qm seed
 if [[ $(wc -l <<<"$created") -eq 1 && "$created" == *"capped work"*"lane core"*"1 item"* && ${#created} -lt 120 ]]; then
     oc_ok "create is one line" "$created"
@@ -42,6 +45,9 @@ fi
 prime=$(oc_war view prime)
 grep -q 'war plan lane new' <<<"$prime" && grep -q 'war start --lane' <<<"$prime" \
     && oc_ok "lane recipe in prime" "carried once a lane exists" || oc_fail "lane recipe in prime" "absent"
+block=$(oc_war admin agents-md --block --stdout)
+grep -q 'plan lane widen' <<<"$block" \
+    && oc_ok "lane recipe in the block" "carried once a lane exists" || oc_fail "lane recipe in the block" "absent"
 status=$(oc_war status --verbose)
 if ! grep -q 'Corpus Status' <<<"$status" && ! grep -q 'SAS §' <<<"$status" && ! grep -q 'Requirements (' <<<"$status"; then
     oc_ok "ticket-only status" "no corpus tables"
