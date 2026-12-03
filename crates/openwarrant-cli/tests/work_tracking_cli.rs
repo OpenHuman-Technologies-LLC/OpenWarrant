@@ -182,21 +182,27 @@ fn a_format_ticket_is_worked_with_a_v2_journal() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     let types: Vec<&str> = events.iter().map(|e| e["type"].as_str().unwrap()).collect();
-    assert_eq!(
-        types,
-        ["work.claimed", "work.item_done", "work.item_reopened"]
-    );
+    // The claim is local (OW-ADR-0038); the tracked journal holds the rest.
+    assert_eq!(types, ["work.item_done", "work.item_reopened"]);
+    assert!(crate::work_paths::local_events(&root, "t-3f2a").contains("\"work.claimed\""));
     for e in &events {
         assert_eq!(e["v"], 2, "{e}");
         assert_eq!(e["document_uuid"], U1, "{e}");
         assert!(e["payload"].is_object(), "{e}");
         assert!(e.get("warrant_uuid").is_none(), "{e}");
     }
-    assert_eq!(events[2]["payload"]["reason"], "regressed");
+    assert_eq!(events[1]["payload"]["reason"], "regressed");
+    let claimed: serde_json::Value = serde_json::from_str(
+        crate::work_paths::local_events(&root, "t-3f2a")
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(claimed["v"], 2, "{claimed}");
     assert!(
-        events[0]["payload"]["lease_until"].is_string(),
-        "{}",
-        events[0]
+        claimed["payload"]["lease_until"].is_string(),
+        "{claimed}"
     );
     // `war check` reads the v2 journal as it reads any.
     let check = json(&root, None, &["check"]);
@@ -409,7 +415,13 @@ fn ten_actors_racing_one_format_item_one_wins() {
         let err = String::from_utf8_lossy(&o.stderr);
         assert!(err.contains("refused (work.claimed-by-other)"), "{err}");
     }
-    assert_eq!(journal(&root, "t-3f2a").lines().count(), 1);
+    assert_eq!(
+        crate::work_paths::local_events(&root, "t-3f2a")
+            .lines()
+            .count(),
+        1
+    );
+    assert!(journal(&root, "t-3f2a").is_empty());
 }
 
 /// §11.3: a write whose base revision is stale is refused

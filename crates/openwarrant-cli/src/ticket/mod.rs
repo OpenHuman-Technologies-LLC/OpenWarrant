@@ -5711,11 +5711,13 @@ fn finish(
     // its last open item, or the document itself. Another item ticks at
     // claimed, unless its least tick is observed. Not run for a tick
     // `observed` could not earn anyway.
+    // An Order's items left for a person do not keep it open to the agent.
     let closes = item_id.as_deref().is_none_or(|id| {
-        t.checklist
-            .items
-            .iter()
-            .all(|i| i.done || i.id.as_deref() == Some(id))
+        t.checklist.items.iter().all(|i| {
+            i.done
+                || i.id.as_deref() == Some(id)
+                || ladder::minimum(store, t, &checks, i.id.as_deref()).0 >= Level::Signed
+        })
     });
     let least = ladder::minimum(store, t, &checks, item_id.as_deref()).0;
     let by_default = matches!(how, How::Claimed)
