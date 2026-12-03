@@ -154,6 +154,7 @@ DT_N=$(dt_runs)
 DT_OUT=$(dtw done "$DT_ID/$DT_A" 2>&1); DT_S=$?
 dtw done "$DT_ID/$DT_B" >/dev/null 2>&1
 DT_N2=$(dt_runs)
+printf 'changed\n' > "$DT_R/source.txt"  # not the tree the close above passed on
 DT_OUT2=$(dtw done "$DT_ID/$DT_C" 2>&1); DT_S2=$?
 if [[ $DT_S -eq 0 && $DT_N2 == "$DT_N" ]] && grep -qF 'ticked as claimed: nothing was checked' <<<"$DT_OUT" \
     && [[ $DT_S2 -eq 0 && $(dt_runs) == $((DT_N + 1)) ]] && grep -qF 'ticked at observed: default passed' <<<"$DT_OUT2"; then
