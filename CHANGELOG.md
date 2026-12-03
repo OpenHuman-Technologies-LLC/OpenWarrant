@@ -28,6 +28,20 @@ Notable changes to OpenWarrant. Format loosely follows
     same in-force view. Its newest amendments (17 and 43 KB) exceed the budget alone, so its
     `## Current rule` is what makes the default view whole; `adr.oversize` says so.
 
+### Fixed
+
+- One cargo build dir per checkout (#474). A `CARGO_BUILD_BUILD_DIR` shared by
+  worktrees let a build link another worktree's crates (cargo names a workspace
+  member's artifacts by its path in the workspace and trusts mtimes): a stale link
+  or a spurious `cannot find function`. `{worktree}` in `[resources.env]` is now the
+  checkout's own name; use `"{common}/openwarrant/build/{worktree}"`. `war admin
+  seed` records the workspace members; `war start --worktree` seeds a new
+  worktree's dir with the third-party dependencies only, hard-linked. `war admin
+  doctor` (`resources.shared-build-dir`) and the `env:` line of `war start` warn
+  of a dir two live checkouts share; `war admin cleanup` removes the dirs of gone
+  worktrees. The seed reads cargo's new build-dir layout too, and carries nothing
+  over from a layout it does not recognise (cargo 1.100+ carried members over).
+
 ### Changed
 
 - `war start` hands over pointers, not record bodies (#476): a block of at most about ten lines

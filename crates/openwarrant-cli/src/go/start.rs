@@ -447,7 +447,7 @@ pub fn run(
         allowed_here
     };
     // OW-ADR-0037: the resources env, where each harness reads it.
-    let resource_vars = match crate::resources::vars(&root) {
+    let resource_vars = match crate::resources::vars_for(&root, &worktree) {
         Ok(v) => v,
         Err(why) => {
             report.push(Diagnostic::unknown(
@@ -469,6 +469,12 @@ pub fn run(
         )?;
         wrote.push(env_path.to_string());
     }
+    // #474: its own build dir, dependencies taken from the seed.
+    let seeded = if resource_vars.is_empty() {
+        Vec::new()
+    } else {
+        crate::resources::seed_worktree(&root, &worktree)
+    };
     let acts = match policy.acts {
         policy::Acts::Projected => "projected",
         policy::Acts::Declared => "declared",
@@ -553,7 +559,9 @@ pub fn run(
         &root,
         &base,
         !resource_vars.is_empty(),
+        &worktree,
     ));
+    extra.extend(seeded);
     if !extra.is_empty() {
         brief.push('\n');
         brief.push_str(&extra.join("\n"));
