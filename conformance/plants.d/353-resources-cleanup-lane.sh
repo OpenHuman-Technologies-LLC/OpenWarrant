@@ -34,7 +34,8 @@ CL_C=$(cl_in "$CL_R" "$CL_WAR" lane new web --paths src/web | sed -n 's/^lane we
 row=$(cl_in "$CL_R" "$CL_WAR" status | grep '^join .* cleanup ')
 n=$(grep -c . <<<"$row")
 nlane=$(cl_lanes "$CL_R" | grep -c '^lane cleanup ')
-nitems=$(cat "$CL_R"/docs/work/*/*-cleanup.md 2>/dev/null | grep -c '^- \[ \]')
+CL_ID=$(awk '{print $2; exit}' <<<"$row")
+nitems=$(grep -c '^- \[ \]' "$(tk "$CL_R/docs/tickets/$CL_ID.md")" 2>/dev/null)
 cl_in "$CL_R" "$CL_WAR" check >/dev/null; crc=$?
 if [[ -n "$CL_A" && -n "$CL_B" && -n "$CL_C" && $first -eq 1 && $n -eq 1 && $nlane -eq 0 && $nitems -eq 3 \
     && "$row" == *"$CL_A"* && "$row" == *"$CL_B"* && "$row" == *"$CL_C"* && $crc -eq 0 ]]; then

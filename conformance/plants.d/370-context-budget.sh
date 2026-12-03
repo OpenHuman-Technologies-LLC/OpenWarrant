@@ -56,7 +56,7 @@ bg_run "lane new db"                    200     -  "$BG_WAR" plan lane new db --
 bg_run "create (2 items, test)"         200   200  "$BG_WAR" create "api one" --lane api --item "do a" --item "do b" --test true
 BG_ID=$(awk '{print $1; exit}' "$BG_T/last")
 bg_run "create (db, 1 item, test)"      200   200  "$BG_WAR" create "db one" --lane db --item "do c" --test true
-[[ "$BG_ID" == w-* ]] || { printf 'PLANT SETUP FAILED: create said: %s\n' "$(head -c 200 "$BG_T/last")" >&2; exit 9; }
+[[ "$BG_ID" == [tw]-* ]] || { printf 'PLANT SETUP FAILED: create said: %s\n' "$(head -c 200 "$BG_T/last")" >&2; exit 9; }
 (cd "$BG_R" && "${BG_ENV[@]}" git add -A && "${BG_ENV[@]}" git commit -qm seed) >/dev/null 2>&1
 bg_run "start --lane"                  2048  2048  "$BG_WAR" start --lane api
 grep -q "^claimed by runner" "$BG_T/last" || { printf 'PLANT SETUP FAILED: start said: %s\n' "$(head -c 200 "$BG_T/last")" >&2; exit 9; }

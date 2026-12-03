@@ -83,7 +83,7 @@ AN_R="$AN_T/repo" && mkdir -p "$AN_R/src/api" "$AN_R/src/db" "$AN_R/src/web"
 an_war() { (cd "$AN_R" && "${AN_ENV[@]}" "$AN_WAR" "$@" </dev/null 2>/dev/null); }
 an_war plan lane new api --paths src/api >/dev/null
 an_war create "api work" --lane api >/dev/null
-OTHER=$(an_war create "web work" --path 'src/web/**' --item x | sed -n 's/^\(w-[0-9a-f]*\) .*/\1/p' | head -n 1)
+OTHER=$(an_war create "web work" --path 'src/web/**' --item x | sed -n 's/^\([tw]-[0-9a-f]*\) .*/\1/p' | head -n 1)
 (cd "$AN_R" && "${AN_ENV[@]}" git add -A >/dev/null 2>&1 && "${AN_ENV[@]}" git commit -qm seed >/dev/null 2>&1)
 AN_O="$AN_T/other"
 (cd "$AN_R" && "${AN_ENV[@]}" git worktree add -q "$AN_O" -b other >/dev/null 2>&1)
