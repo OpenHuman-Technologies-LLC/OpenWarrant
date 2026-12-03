@@ -77,16 +77,16 @@ below was run as written in a scratch repository on alpha.9.
 
 6. **Try it:** `war create "First tracked change" --item "..."`, `war start`,
    `war done --note "..."`.
-7. **Parallel agents, optional: lanes and one build cache.** Add a shared build
-   cache to `openwarrant.toml`, so builds in every checkout and worktree `war`
-   makes start warm and take turns:
+7. **Parallel agents, optional: lanes and one build cache.** Add a build dir
+   per checkout under one root to `openwarrant.toml`; worktrees `war` makes
+   start with the seed's dependencies, and builds take turns:
 
    ```toml
    [resources]
    seed = "cargo build --workspace --all-targets"
 
    [resources.env]
-   CARGO_BUILD_BUILD_DIR = "{common}/openwarrant/build"
+   CARGO_BUILD_BUILD_DIR = "{common}/openwarrant/build/{worktree}"
    ```
 
    Then plan the work as lanes that don't share files, and give each lane to

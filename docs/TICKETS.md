@@ -891,10 +891,18 @@ seed = "cargo build --workspace --all-targets"   # `war admin seed` runs it once
 max_worktrees = 4                                # `war start` refuses a fifth
 idle_after = "24h"                               # default; Nh or Nd; "0" turns it off
 [resources.env]                                  # every war worktree gets these
-CARGO_BUILD_BUILD_DIR = "{common}/openwarrant/build"   # {common}: the git common dir
+CARGO_BUILD_BUILD_DIR = "{common}/openwarrant/build/{worktree}"   # {common}: the git common dir
 [resources.slots]
 build = 1                                        # unconfigured slots hold one
 ```
+
+`{worktree}` is the checkout's own name: one build dir per checkout. A dir
+two checkouts share mixes their crates (cargo names a workspace member's
+artifacts by its path in the workspace and trusts mtimes), so `war admin
+doctor` and `war start` warn of one. `war start --worktree` seeds a new
+worktree's dir from the seed with the third-party dependencies only, hard-linked;
+the workspace's own crates build in the worktree. `war cleanup` removes the
+dirs of worktrees that are gone.
 
 ```bash
 war admin seed                       # build once in the main checkout; records the revision
