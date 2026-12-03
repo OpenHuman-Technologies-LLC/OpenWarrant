@@ -54,6 +54,10 @@ tickets and two lanes, `1.0.0-alpha.9` before, this branch after):
 - Done rides in the work's branch: closing a ticket on a branch other than the default one
   keeps it out of `ready` elsewhere, and refuses a claim naming the branch, until the branch
   is gone (#453).
+  Within its lane it counts as done: the lane's next item is ready and `war start --lane
+  <x> --worktree` resumes it in the lane's worktree, on top of that branch. A ticket outside
+  the lane (`--depends-on`, a lane `--after`) still waits for the merge: its worktree is cut
+  from the default branch, which does not have the work yet.
 
 - `war start` settles usage only for the claim its own worktree holds (a cursor per session
   and workspace), so parallel agents sharing a session id no longer write into each other's
