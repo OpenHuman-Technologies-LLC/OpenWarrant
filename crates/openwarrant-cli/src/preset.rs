@@ -580,15 +580,9 @@ pub fn preset_table(preset: Preset) -> String {
     let d = preset.defaults();
     format!(
         "[preset]\n\
-         # How much rigour this repository asks for (docs/PRESETS.md).\n\
-         # `war admin preset <vibe|team|regulated|none>` switches it.\n\
          name = \"{name}\"\n\
-         # The least every tick shows: claimed, observed, independent or signed.\n\
          ticks = \"{ticks}\"\n\
-         # When signatures are asked for: never, release (one batch per release),\n\
-         # or merge. Agents never wait on one.\n\
          signing = \"{signing}\"\n\
-         # Whether `war check --pr` needs the PR to cite an official Warrant.\n\
          pr_requires_official = {pr}\n",
         name = preset.as_str(),
         ticks = d.ticks.as_str(),
@@ -600,16 +594,7 @@ pub fn preset_table(preset: Preset) -> String {
 /// The `[roles]` table a preset writes.
 #[must_use]
 pub fn roles_table(preset: Preset) -> String {
-    let mut s = String::from(
-        "[roles]\n\
-         # The least formal Warrant each GitHub role may create alone: vibe (a\n\
-         # title is enough), tested (a title and a test), formal (a directory\n\
-         # Warrant that passes `war check`). A less formal one is official once\n\
-         # someone allowed approves it: an approving review on the PR, or\n\
-         # `war sign approve <id> --ssh-sign` by a roster key. A roster\n\
-         # principal (docs/authority/roles.toml `ssh_principal`) is given a\n\
-         # role in [roles.roster]: `<principal> = \"maintain\"`.\n",
-    );
+    let mut s = String::from("[roles]\n");
     for (role, kind) in preset.defaults().roles {
         s.push_str(&format!("{} = \"{}\"\n", role.as_str(), kind.as_str()));
     }

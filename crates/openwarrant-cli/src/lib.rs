@@ -5005,7 +5005,7 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                     }
                     let hint = match &derived {
                         Some(d) => format!(
-                            "name {picked}, from {from}; namespace {d}, from the name (`--name`, `--namespace` pick others)"
+                            "name {picked}, from {from}; namespace {d}"
                         ),
                         None => format!("name {picked}, from {from}"),
                     };

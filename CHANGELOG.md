@@ -50,6 +50,7 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- `war init` writes a 24-line `openwarrant.toml` (one-line comments, no per-key prose) and prints 4 lines (430 B, was 901 B): what was created, the one way to start tracking work, the name and namespace, and the preset.
 - `war start` hands over pointers, not record bodies (#476): a block of at most about ten lines
   after the ticket, `path:line — id: what it says` for each rule that governs it (what the ticket
   implements, what constrains that, an ADR's `## Current rule`; the same records `war context
