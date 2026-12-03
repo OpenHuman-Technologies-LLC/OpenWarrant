@@ -2,9 +2,11 @@
 //! `[resources]` (OW-ADR-0037): use the machine well.
 //!
 //! - `[resources.env]`: variables every `war`-made worktree gets; `{common}`
-//!   is the clone's git common directory, so one build cache serves every
-//!   worktree. `war start` writes them to the session's Claude settings
-//!   `env` and to `.openwarrant/env` (`KEY=VALUE` lines a shell can source).
+//!   is the clone's git common directory, `{worktree}` the checkout's own
+//!   name, so `{common}/openwarrant/build/{worktree}` is one build dir per
+//!   checkout under one root ([`crate::build_dirs`]). `war start` writes them
+//!   to the session's Claude settings `env` and to `.openwarrant/env`
+//!   (`KEY=VALUE` lines a shell can source).
 //! - `seed`: what `war admin seed` runs once in the main checkout, the env
 //!   applied; the seeded revision is kept under the common directory, and
 //!   `war start` says when it is stale. Nothing here builds on its own.
@@ -183,29 +185,65 @@ fn slot_name(k: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// `env` with `{common}` replaced.
+/// `env` with `{common}` and `{worktree}` replaced.
 #[must_use]
-pub fn expand(env: &BTreeMap<String, String>, common: &str) -> Vec<(String, String)> {
+pub fn expand(
+    env: &BTreeMap<String, String>,
+    common: &str,
+    worktree: &str,
+) -> Vec<(String, String)> {
     env.iter()
-        .map(|(k, v)| (k.clone(), v.replace("{common}", common)))
+        .map(|(k, v)| {
+            (
+                k.clone(),
+                v.replace("{common}", common)
+                    .replace(crate::build_dirs::PLACEHOLDER, worktree),
+            )
+        })
         .collect()
 }
 
-/// The resources env of this repository, expanded. `Err`: the config is
-/// malformed, or `{common}` is used and the common directory is UNKNOWN.
+/// The checkout `root` is in: git's top level.
+#[must_use]
+pub fn checkout_of(root: &Utf8Path) -> Option<Utf8PathBuf> {
+    let r = git::git(root, &["rev-parse", "--show-toplevel"]);
+    r.ok.then(|| Utf8PathBuf::from(r.stdout.trim()))
+}
+
+/// The resources env of this repository, expanded for the checkout `root`
+/// is in. `Err`: the config is malformed, or a placeholder it uses is
+/// UNKNOWN.
 pub fn vars(root: &Utf8Path) -> Result<Vec<(String, String)>, String> {
+    match checkout_of(root) {
+        Some(checkout) => vars_for(root, &checkout),
+        None => vars_in(root, None),
+    }
+}
+
+/// The resources env, expanded for `checkout`.
+pub fn vars_for(root: &Utf8Path, checkout: &Utf8Path) -> Result<Vec<(String, String)>, String> {
+    vars_in(root, Some(checkout))
+}
+
+fn vars_in(root: &Utf8Path, checkout: Option<&Utf8Path>) -> Result<Vec<(String, String)>, String> {
     let c = load(root)?;
     if c.env.is_empty() {
         return Ok(Vec::new());
     }
+    let uses = |p: &str| c.env.values().any(|v| v.contains(p));
     let common = worktrees::common_dir(root);
-    match common {
-        Some(common) => Ok(expand(&c.env, common.as_str())),
-        None if c.env.values().any(|v| v.contains("{common}")) => {
-            Err("the clone's git common directory is UNKNOWN; {common} cannot expand".into())
-        }
-        None => Ok(expand(&c.env, "")),
+    if common.is_none() && uses("{common}") {
+        return Err("the clone's git common directory is UNKNOWN; {common} cannot expand".into());
     }
+    if checkout.is_none() && uses(crate::build_dirs::PLACEHOLDER) {
+        return Err("the checkout is UNKNOWN; {worktree} cannot expand".into());
+    }
+    let id = checkout.map(crate::build_dirs::id).unwrap_or_default();
+    Ok(expand(
+        &c.env,
+        common.as_ref().map_or("", |c| c.as_str()),
+        &id,
+    ))
 }
 
 fn quote(s: &str) -> String {
@@ -235,6 +273,10 @@ struct SeedRecord {
     revision: String,
     command: Vec<String>,
     at: String,
+    /// The workspace members' package and target names (`cargo metadata`),
+    /// left out when a worktree's build dir is seeded from this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    members: Option<Vec<String>>,
 }
 
 fn seed_path(common: &Utf8Path) -> Utf8PathBuf {
@@ -247,7 +289,17 @@ pub enum Seed {
     Fresh,
     Missing,
     Stale(String),
+    /// Built before per-checkout build dirs: no member list, so nothing is
+    /// seeded from it.
+    Unlisted,
     Unknown(String),
+}
+
+/// The configured cargo build-dir variables that are one dir per checkout.
+fn per_checkout(c: &Config) -> impl Iterator<Item = (&String, &String)> {
+    c.env.iter().filter(|(k, v)| {
+        crate::build_dirs::VARS.contains(&k.as_str()) && v.contains(crate::build_dirs::PLACEHOLDER)
+    })
 }
 
 /// `None` when no seed is configured.
@@ -267,6 +319,9 @@ pub fn seed_state(root: &Utf8Path, base: &str) -> Option<Seed> {
     let Ok(record) = serde_json::from_slice::<SeedRecord>(&bytes) else {
         return Some(Seed::Unknown(format!("{path} does not parse")));
     };
+    if record.members.is_none() && per_checkout(&c).next().is_some() {
+        return Some(Seed::Unlisted);
+    }
     Some(if git::is_ancestor(root, &record.revision, base) {
         Seed::Fresh
     } else {
@@ -286,6 +341,10 @@ pub fn seed_line(state: &Seed) -> Option<String> {
             "seed: stale ({} is not in this base); `war admin seed` refreshes it",
             &rev[..rev.len().min(12)]
         )),
+        Seed::Unlisted => Some(
+            "seed: lists no workspace members, so worktrees build cold; `war admin seed` refreshes it"
+                .into(),
+        ),
         Seed::Unknown(why) => Some(format!("seed: UNKNOWN ({why})")),
     }
 }
@@ -326,7 +385,7 @@ pub fn seed(root: &Utf8Path, json: bool) -> u8 {
     let Some(revision) = git::rev(&main, "HEAD") else {
         return say_unknown("resources.seed", "the main checkout has no commit");
     };
-    let vars = match vars(root) {
+    let vars = match vars_for(root, &main) {
         Ok(v) => v,
         Err(why) => return say_unknown("resources.config", &why),
     };
@@ -337,11 +396,24 @@ pub fn seed(root: &Utf8Path, json: bool) -> u8 {
         Err(why) => return say_unknown("resources.seed", &why),
     };
     if code == 0 {
+        // Members are what a worktree's seeded build dir must not share.
+        let members = if per_checkout(&c).next().is_some() {
+            match crate::build_dirs::members(&main, &vars) {
+                Ok(m) => Some(m),
+                Err(why) => {
+                    eprintln!("UNKNOWN (resources.seed): {why}; worktrees will build cold");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let record = SeedRecord {
             schema: SEED_SCHEMA.into(),
             revision: revision.clone(),
             command: argv,
             at: crate::gate_cmd::receipt::rfc3339_from_secs(crate::ticket::now_secs()),
+            members,
         };
         let path = seed_path(&common);
         let written = serde_json::to_vec_pretty(&record)
@@ -355,6 +427,135 @@ pub fn seed(root: &Utf8Path, json: bool) -> u8 {
         }
     }
     code
+}
+
+// ---- per-checkout build dirs (#474) ------------------------------------------
+
+fn expand_one(raw: &str, common: &str, worktree: &str) -> String {
+    raw.replace("{common}", common)
+        .replace(crate::build_dirs::PLACEHOLDER, worktree)
+}
+
+/// `war start --worktree`: seed `checkout`'s own build dirs, when new, from
+/// the main checkout's. The brief's lines; none when nothing was seeded.
+#[must_use]
+pub fn seed_worktree(root: &Utf8Path, checkout: &Utf8Path) -> Vec<String> {
+    let (Ok(c), Some(main), Some(common)) =
+        (load(root), main_checkout(root), worktrees::common_dir(root))
+    else {
+        return Vec::new();
+    };
+    let (main_id, id) = (
+        crate::build_dirs::id(&main),
+        crate::build_dirs::id(checkout),
+    );
+    let members = std::fs::read(seed_path(&common))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<SeedRecord>(&b).ok())
+        .and_then(|r| r.members);
+    let (Some(members), false) = (members, main_id == id) else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    for (k, raw) in per_checkout(&c) {
+        let src = Utf8PathBuf::from(expand_one(raw, common.as_str(), &main_id));
+        let dest = Utf8PathBuf::from(expand_one(raw, common.as_str(), &id));
+        if dest.exists() || !src.is_dir() {
+            continue;
+        }
+        lines.push(match crate::build_dirs::seed_into(&src, &dest, &members) {
+            Ok(n) => format!(
+                "{k}: this worktree's own; dependencies taken from the seed ({} files)",
+                n.linked + n.copied
+            ),
+            Err(e) => format!("{k}: not seeded ({e}); the first build is cold"),
+        });
+    }
+    lines
+}
+
+/// A cargo build dir two or more live checkouts share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedDir {
+    pub var: String,
+    pub dir: String,
+    pub checkouts: Vec<Utf8PathBuf>,
+}
+
+impl SharedDir {
+    #[must_use]
+    pub fn message(&self) -> String {
+        format!(
+            "{} is one dir for {} checkouts, so a build can link another checkout's crates; \
+             end it with /{{worktree}} in [resources.env]",
+            self.var,
+            self.checkouts.len()
+        )
+    }
+}
+
+/// The cargo build dirs shared by two or more live checkouts: each one's
+/// `.openwarrant/env` value, else `[resources.env]` expanded for it.
+#[must_use]
+pub fn shared_build_dirs(root: &Utf8Path) -> Vec<SharedDir> {
+    let Ok(c) = load(root) else {
+        return Vec::new();
+    };
+    let vars: Vec<&String> = c
+        .env
+        .keys()
+        .filter(|k| crate::build_dirs::VARS.contains(&k.as_str()))
+        .collect();
+    if vars.is_empty() {
+        return Vec::new();
+    }
+    let Some(checkouts) = crate::build_dirs::live_checkouts(root) else {
+        return Vec::new();
+    };
+    let below = checkout_of(root)
+        .and_then(|top| {
+            let top = top.canonicalize_utf8().ok()?;
+            let here = root.canonicalize_utf8().ok()?;
+            here.strip_prefix(&top).ok().map(Utf8Path::to_owned)
+        })
+        .unwrap_or_default();
+    let common = worktrees::common_dir(root)
+        .map(Utf8PathBuf::into_string)
+        .unwrap_or_default();
+    let mut by: BTreeMap<(String, String), Vec<Utf8PathBuf>> = BTreeMap::new();
+    for co in checkouts {
+        let file = std::fs::read_to_string(co.join(&below).join(ENV_FILE)).ok();
+        for k in &vars {
+            let dir = file
+                .as_deref()
+                .and_then(|t| crate::build_dirs::env_value(t, k))
+                .unwrap_or_else(|| expand_one(&c.env[*k], &common, &crate::build_dirs::id(&co)));
+            by.entry(((*k).clone(), dir)).or_default().push(co.clone());
+        }
+    }
+    by.into_iter()
+        .filter(|(_, v)| v.len() > 1)
+        .map(|((var, dir), checkouts)| SharedDir {
+            var,
+            dir,
+            checkouts,
+        })
+        .collect()
+}
+
+/// The roots of the per-checkout build dirs: values ending in `/{worktree}`.
+fn build_roots(root: &Utf8Path) -> Vec<Utf8PathBuf> {
+    let (Ok(c), Some(common)) = (load(root), worktrees::common_dir(root)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Utf8PathBuf> = per_checkout(&c)
+        .filter_map(|(_, raw)| raw.strip_suffix(&format!("/{}", crate::build_dirs::PLACEHOLDER)))
+        .filter(|prefix| !prefix.contains(crate::build_dirs::PLACEHOLDER))
+        .map(|prefix| Utf8PathBuf::from(expand_one(prefix, common.as_str(), "")))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn write_atomic(path: &Utf8Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -706,11 +907,11 @@ pub fn run(root: &Utf8Path, slot: &str, argv: &[String], actor: &str, json: bool
 
 // ---- briefs ------------------------------------------------------------------
 
-/// The resources lines of a `war start` brief: the env names, the build
-/// slot, a stale seed. `in_worktree`: the env was written there. Nothing
-/// without `[resources]`.
+/// The resources lines of a `war start` brief: the env names (and a build
+/// dir `checkout` shares with another), the build slot, a stale seed.
+/// `in_worktree`: the env was written there. Nothing without `[resources]`.
 #[must_use]
-pub fn brief(root: &Utf8Path, base: &str, in_worktree: bool) -> Vec<String> {
+pub fn brief(root: &Utf8Path, base: &str, in_worktree: bool, checkout: &Utf8Path) -> Vec<String> {
     let c = match load(root) {
         Ok(c) => c,
         Err(why) => return vec![format!("resources: UNKNOWN ({why})")],
@@ -721,11 +922,21 @@ pub fn brief(root: &Utf8Path, base: &str, in_worktree: bool) -> Vec<String> {
     let mut out = Vec::new();
     if !c.env.is_empty() {
         let names = c.env.keys().cloned().collect::<Vec<_>>().join(" ");
-        out.push(if in_worktree {
-            format!("env: {names}, shared by every war worktree ({ENV_FILE})")
+        let mut line = if in_worktree {
+            format!("env: {names} ({ENV_FILE})")
         } else {
             format!("env: {names} (set by `war evidence run`)")
-        });
+        };
+        let here = checkout.canonicalize_utf8().ok();
+        if let Some(s) = shared_build_dirs(root).into_iter().find(|s| {
+            s.checkouts
+                .iter()
+                .any(|c| c.canonicalize_utf8().ok() == here)
+        }) {
+            line.push_str("; warning: ");
+            line.push_str(&s.message());
+        }
+        out.push(line);
     }
     out.push(format!(
         "build through `war evidence run {BUILD} -- <command>` ({} at a time)",
@@ -749,7 +960,8 @@ pub fn after_start(root: &Utf8Path, outcome: &mut Outcome) {
         return;
     }
     let base = git::rev(root, "HEAD").unwrap_or_default();
-    let lines = brief(root, &base, false);
+    let checkout = checkout_of(root).unwrap_or_else(|| root.to_owned());
+    let lines = brief(root, &base, false, &checkout);
     if lines.is_empty() {
         return;
     }
@@ -976,7 +1188,27 @@ pub fn cleanup(repo: &Repository, apply: bool, integration: &str) -> Result<Outc
             lines.push(format!("keep    {}: {}", b.branch, b.reasons.join("; ")));
         }
     }
-    let would = gone.len() + branches.iter().filter(|b| b.deletable).count();
+    // Per-checkout build dirs no listed checkout owns (after the removals).
+    let mut build_dirs: Vec<Utf8PathBuf> = build_roots(&repo.root)
+        .iter()
+        .filter_map(|r| crate::build_dirs::orphans(&repo.root, r))
+        .flatten()
+        .collect();
+    let mut dropped = Vec::new();
+    for d in &build_dirs {
+        if !apply {
+            lines.push(format!("remove  build dir {d}"));
+        } else if let Err(e) = std::fs::remove_dir_all(d) {
+            lines.push(format!("keep    build dir {d}: not removed: {e}"));
+        } else {
+            lines.push(format!("removed build dir {d}"));
+            dropped.push(d.clone());
+        }
+    }
+    if apply {
+        build_dirs = dropped;
+    }
+    let would = gone.len() + build_dirs.len() + branches.iter().filter(|b| b.deletable).count();
     if lines.is_empty() {
         lines.push("nothing to clean".into());
     } else if !apply && would > 0 {
@@ -992,6 +1224,7 @@ pub fn cleanup(repo: &Repository, apply: bool, integration: &str) -> Result<Outc
             "branches": branches,
             "removed": removed,
             "deleted": deleted,
+            "build_dirs": build_dirs.iter().map(|d| d.as_str()).collect::<Vec<_>>(),
         }),
     ))
 }
@@ -1059,12 +1292,20 @@ mod tests {
             "{common}/openwarrant/build".to_owned(),
         );
         env.insert("PLAIN".to_owned(), "x".to_owned());
+        env.insert(
+            "CARGO_TARGET_DIR".to_owned(),
+            "{common}/t/{worktree}".to_owned(),
+        );
         assert_eq!(
-            expand(&env, "/r/.git"),
+            expand(&env, "/r/.git", "wt-12345678"),
             [
                 (
                     "CARGO_BUILD_BUILD_DIR".to_owned(),
                     "/r/.git/openwarrant/build".to_owned()
+                ),
+                (
+                    "CARGO_TARGET_DIR".to_owned(),
+                    "/r/.git/t/wt-12345678".to_owned()
                 ),
                 ("PLAIN".to_owned(), "x".to_owned())
             ]
@@ -1135,6 +1376,11 @@ mod tests {
             seed_line(&Seed::Unknown("x".into()))
                 .unwrap()
                 .contains("UNKNOWN")
+        );
+        assert!(
+            seed_line(&Seed::Unlisted)
+                .unwrap()
+                .contains("war admin seed")
         );
     }
 

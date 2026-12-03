@@ -106,6 +106,14 @@ pub fn run(
             report.push(Diagnostic::warn(rule, "openwarrant.toml", message));
         }
     }
+    // #474: one cargo build dir for two live checkouts mixes their crates.
+    for shared in crate::resources::shared_build_dirs(&repo.root) {
+        report.push(Diagnostic::warn(
+            "resources.shared-build-dir",
+            crate::init::CONFIG_FILE,
+            format!("{} ({})", shared.message(), shared.dir),
+        ));
+    }
     result["configuration"] = json!({
         "performer_configured": !repo.config.perform.performer_argv.is_empty(),
         "verifier_configured": !repo.config.verify.verifier_argv.is_empty(),
