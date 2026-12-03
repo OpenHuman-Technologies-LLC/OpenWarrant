@@ -2922,7 +2922,24 @@ fn create_with_encoding(
     } else {
         store.rel(&source)
     };
-    let mut human = format!("{id}  {title}\ncreated {rel}");
+    // `<id>  <title>  (lane <x>, <n> items)` and nothing more; the rest
+    // (where it was written, hints) is `--verbose`.
+    let lane = part_of.as_deref().and_then(|p| {
+        lanes::all(&all)
+            .iter()
+            .find(|l| l.id() == p)
+            .map(|l| l.name().to_owned())
+    });
+    let count = match made.len() {
+        0 => "no items".to_owned(),
+        1 => "1 item".to_owned(),
+        n => format!("{n} items"),
+    };
+    let mut human = match (&lane, &part_of) {
+        (Some(l), _) => format!("{id}  {title}  (lane {l}, {count})"),
+        (None, Some(p)) => format!("{id}  {title}  (part of {p}, {count})"),
+        (None, None) => format!("{id}  {title}  ({count})"),
+    };
     if let Some(issue) = &args.issue {
         human.push_str(&format!(
             "\nfrom GitHub issue #{}{}",
@@ -2934,35 +2951,6 @@ fn create_with_encoding(
             }
         ));
     }
-    if let Some(p) = &part_of {
-        human.push_str(&format!("\npart of {p}"));
-    }
-    if made.is_empty() {
-        human.push_str(&format!(
-            "\nno items yet: `war plan add {id} \"...\"`, or `war admin claim {id}` and work it whole"
-        ));
-    } else {
-        human.push_str(&format!(
-            "\n{} item(s); `war view next` lists them",
-            made.len()
-        ));
-    }
-    if let Some(parts) = &tests {
-        let names: Vec<&str> = parts
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|p| p["name"].as_str())
-            .collect();
-        human.push_str(&format!(
-            "\n`war done` runs {} and finishes it only on a pass",
-            names.join(", ")
-        ));
-    }
-    // OW-WAR-0148 M13 (decision 2): one line, never a refusal, suggesting
-    // the test a new Warrant does not have yet. `[warrants] hints = false`
-    // turns it off. A directory ticket's tests run on `--check`; a document's
-    // on every `war done`.
     let hint = (tests.is_none() && hints_enabled(&store.root)).then(|| {
         if legacy {
             format!(
@@ -2976,9 +2964,29 @@ fn create_with_encoding(
             )
         }
     });
-    if let Some(h) = &hint {
-        human.push('\n');
-        human.push_str(h);
+    if crate::output::verbose() {
+        human.push_str(&format!("\ncreated {rel}"));
+        if made.is_empty() {
+            human.push_str(&format!(
+                "\nno items yet: `war plan add {id} \"...\"`, or `war admin claim {id}` and work it whole"
+            ));
+        }
+        if let Some(parts) = &tests {
+            let names: Vec<&str> = parts
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p["name"].as_str())
+                .collect();
+            human.push_str(&format!(
+                "\n`war done` runs {} and finishes it only on a pass",
+                names.join(", ")
+            ));
+        }
+        if let Some(h) = &hint {
+            human.push('\n');
+            human.push_str(h);
+        }
     }
     let mut result = serde_json::json!({
         "schema": "oh.war/ticket-created/v1",
