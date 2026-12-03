@@ -1065,14 +1065,15 @@ pub(super) fn outside_refusal(
     if out.is_empty() {
         return Ok(None);
     }
+    let top = crate::capped::top_dir(&out);
     Ok(Some(Outcome::refused(
         OUTSIDE,
         file,
         format!(
-            "{what} is in lane {name} ({}); changed outside it since {}: {}. Undo those, or `war plan lane widen {name} <glob>` (journalled); nothing was written",
-            paths.join(", "),
+            "{what} is in lane {name} ({}); changed outside it since {}: {}. Undo those (`git checkout -- {top}` when they are only reformatted), or `war plan lane widen {name} <glob>`; nothing was written",
+            crate::capped::cap(&paths, &workspace, &format!("{name}-lane")),
             &base[..base.len().min(12)],
-            out.join(", ")
+            crate::capped::cap(&out, &workspace, &format!("{name}-outside"))
         ),
     )))
 }

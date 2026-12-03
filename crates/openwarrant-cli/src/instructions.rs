@@ -289,6 +289,17 @@ pub fn write_blocks_with(
     targets: &[Utf8PathBuf],
     ready: Option<&[String]>,
 ) -> Result<Vec<Written>, Refused> {
+    write_blocks_full(root, targets, ready, None)
+}
+
+/// [`write_blocks_with`], setting whether each block carries the lane recipe;
+/// `None` keeps what each block holds.
+pub fn write_blocks_full(
+    root: &Utf8Path,
+    targets: &[Utf8PathBuf],
+    ready: Option<&[String]>,
+    lanes: Option<bool>,
+) -> Result<Vec<Written>, Refused> {
     /// The file a write lands in, its bytes before (none: absent), after.
     struct Pending {
         real: Utf8PathBuf,
@@ -369,7 +380,7 @@ pub fn write_blocks_with(
             continue;
         }
         let rows = ready.filter(|_| path.file_name() != Some("CLAUDE.md"));
-        match instruction::upsert_with(text, version(), rows) {
+        match instruction::upsert_full(text, version(), rows, lanes) {
             Ok((out, change)) => {
                 let change = match (existing.is_some(), change) {
                     (false, _) => "created",
@@ -485,7 +496,8 @@ pub fn doctor_for(root: &Utf8Path, running: &str) -> Vec<Diagnostic> {
         // A ready list is state, not staleness: however old, it is the
         // block this `war` would keep.
         let rows = instruction::block_ready(&text, block);
-        let current = instruction::block_with(running, &rows);
+        let current =
+            instruction::block_full(running, &rows, instruction::block_has_lanes(&text, block));
         if text[block.start..block.end] == current {
             out.push(Diagnostic::pass(
                 "doctor.agents-block",

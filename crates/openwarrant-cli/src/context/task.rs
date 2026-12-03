@@ -377,3 +377,55 @@ pub fn given(
         reach,
     })
 }
+
+/// The record header `compile` writes before each record's text in the
+/// projection: `> <id> · <kind> · <source>:<line> · sha256:<hex>`.
+fn record_header(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("> ")?;
+    let mut parts = rest.split(" · ");
+    let (id, kind, place, rev) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    (parts.next().is_none() && rev.starts_with("sha256:") && place.contains(':'))
+        .then_some((id, kind))
+}
+
+/// `war start --json`'s view of a projection: a host instruction file
+/// (`AGENTS.md`, `CLAUDE.md`) is named by its path and digest, not inlined,
+/// since the agent already holds it, and a section holding nothing but
+/// checklist lines (its items follow as records of their own) is dropped.
+#[must_use]
+pub fn lean_markdown(markdown: &str) -> String {
+    let mut out = String::new();
+    let mut lines = markdown.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next() {
+        let Some((_, kind)) = record_header(line.trim_end()) else {
+            out.push_str(line);
+            continue;
+        };
+        let mut body = String::new();
+        while let Some(next) = lines.peek() {
+            if record_header(next.trim_end()).is_some() {
+                break;
+            }
+            body.push_str(lines.next().unwrap_or_default());
+        }
+        match kind {
+            "instruction" => {
+                out.push_str(line.trim_end());
+                out.push_str(" · not inlined: read the file\n\n");
+            }
+            "section"
+                if body.lines().all(|l| {
+                    let t = l.trim_start();
+                    t.is_empty()
+                        || t.starts_with('#')
+                        || t.starts_with("- [ ]")
+                        || t.starts_with("- [x]")
+                }) => {}
+            _ => {
+                out.push_str(line);
+                out.push_str(&body);
+            }
+        }
+    }
+    out
+}

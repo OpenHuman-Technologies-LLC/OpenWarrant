@@ -1237,6 +1237,12 @@ pub fn prime(
          needs a signature or anyone's approval.\n{}\n",
         super::close_hint(store, None)
     ));
+    if super::prompt::lanes_wanted(store) {
+        md.push_str("\nLanes:\n");
+        for l in openwarrant_core::instruction::LANES_RECIPE {
+            md.push_str(&format!("    {l}\n"));
+        }
+    }
     // OW-WAR-0148 M17: the file ledger, when this repository keeps one.
     let ledger_dir = crate::ledger::Config::read(&store.root)
         .map(|c| c.dir)
