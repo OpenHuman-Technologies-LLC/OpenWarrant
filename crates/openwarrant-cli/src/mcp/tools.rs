@@ -271,6 +271,9 @@ pub struct ContextParams {
     /// Refuse rather than list a record by summary only.
     #[serde(default)]
     pub strict: bool,
+    /// For an ADR with amendments: every amendment, in date order.
+    #[serde(default)]
+    pub history: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema, Default)]
@@ -1308,6 +1311,7 @@ impl WarServer {
         // The CLI's default: agent.min for a work item, agent otherwise.
         let mut opts = crate::context::Options::unasked(p.budget, p.tokens, p.depth);
         opts.strict = p.strict;
+        opts.history = p.history;
         // W6: another repository's target reads through its pin, or says why
         // it could not.
         let pinned = match crate::repos::classify(&self.repo.root, &p.target) {
