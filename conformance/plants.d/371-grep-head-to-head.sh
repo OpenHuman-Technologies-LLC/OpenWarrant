@@ -147,7 +147,7 @@ printf -- '---\nformat: openwarrant/1.0\nprofile: ticket\nalias: t-0371\nuuid: 0
 (cd "$HP_R" && "${HP_ENV[@]}" git add -A && "${HP_ENV[@]}" git commit -qm limits) >/dev/null 2>&1
 [[ -f "$HP_R/docs/work/t-0371/t-0371-limit.md" ]] || { printf 'PLANT SETUP FAILED: t-0371\n' >&2; exit 9; }
 
-HP_GREP=("rg -n 'src/rules' docs/adr" "sed -n '/^## Current rule/,/^## Amendment/p' docs/adr/atoms/CT-ADR-0071-limits.md")
+HP_GREP=("grep -rn 'src/rules' docs/adr" "sed -n '/^## Current rule/,/^## Amendment/p' docs/adr/atoms/CT-ADR-0071-limits.md")
 HP_GREQ=('CT-ADR-0071-limits.md:[0-9]+:' 'MUST NOT exceed 100 requests a minute' 'Retry-After')
 HP_WARC=("OPENWARRANT_SESSION_ID=$HP_SE \"$HP_WAR\" start t-0371")
 HP_WREQ=('CT-ADR-0071-limits.md:[0-9]+ — current rule: A client MUST NOT exceed 100 requests a minute')
