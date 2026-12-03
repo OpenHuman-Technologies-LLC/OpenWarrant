@@ -233,7 +233,8 @@ else
 fi
 
 # ---- war create names the document ---------------------------------------------------------
-os_as owner create "A named document"
+# The path is a --verbose line since #466 (create prints the id and one line).
+os_as owner create --verbose "A named document"
 OS_MADE=$(sed -n 's/^created //p' "$OS_T/out")
 if [[ ($OS_MADE == docs/tickets/t-*.md || $OS_MADE == docs/work/w-*/w-*.md) && -f "$OS_ROOT/$OS_MADE" ]]; then
     os_ok "create prints the document's path" "$OS_MADE exists"
