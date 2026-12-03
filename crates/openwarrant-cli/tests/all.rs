@@ -10,35 +10,6 @@
 //!
 //! A new test file is a module here, or `cargo test` will not run it.
 
-/// A developer's agent session must not leak into the tests: `war` keys what
-/// a session was already given (`unchanged (...)`) and who holds a claim by
-/// these variables, so a test that runs a command twice would differ under a
-/// harness. They are cleared before `main`, while the process is one thread;
-/// a test that exercises session behaviour sets one on the command itself.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod hermetic {
-    const SESSION: [&str; 8] = [
-        "CLAUDE_CODE_SESSION_ID",
-        "OPENCODE_SESSION_ID",
-        "OPENCODE",
-        "CODEX_THREAD_ID",
-        "CODEX_SESSION_ID",
-        "OPENWARRANT_SESSION_ID",
-        "KATANA_SESSION_ID",
-        "CLAUDECODE",
-    ];
-    extern "C" fn clear() {
-        for name in SESSION {
-            // SAFETY: runs before `main`, with no other thread.
-            unsafe { std::env::remove_var(name) };
-        }
-    }
-    #[used]
-    #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
-    #[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]
-    static CLEAR: extern "C" fn() = clear;
-}
-
 #[path = "adr_amendments_cli.rs"]
 mod adr_amendments_cli;
 #[path = "alpha6_loop.rs"]
@@ -147,6 +118,8 @@ mod ticket_cache_cli;
 mod tickets_cli;
 #[path = "verification_subject_cli.rs"]
 mod verification_subject_cli;
+#[path = "support/war_cmd.rs"]
+mod war_cmd;
 #[path = "support/work_paths.rs"]
 mod work_paths;
 #[path = "work_states_cli.rs"]

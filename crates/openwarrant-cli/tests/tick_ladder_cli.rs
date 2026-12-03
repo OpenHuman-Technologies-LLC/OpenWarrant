@@ -37,7 +37,7 @@ fn scratch(tag: &str) -> PathBuf {
 }
 
 fn war_env(root: &Path, args: &[&str], env: &[(&str, &str)], stdin: Option<&str>) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_war"));
+    let mut cmd = crate::war_cmd::war();
     cmd.current_dir(root)
         .env("OPENWARRANT_NO_PROJECTS", "1")
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")

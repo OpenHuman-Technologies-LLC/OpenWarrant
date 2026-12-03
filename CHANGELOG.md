@@ -12,6 +12,7 @@ Notable changes to OpenWarrant. Format loosely follows
   `compact`) and opencode's war-annotate plugin (`session.compaction.ended`) run it, so the first call after a
   compaction is full, not `unchanged`. `war admin cleanup` prunes records untouched for over 7 days.
 - MCP `war_context` takes `history`, as `war context --history` does.
+- `war done --dry-run` prints `would refuse: lane.outside-paths (N files; first: <dir>/…)` for a lane item with changes outside its paths, from the same read-only judgement and with no report file, and `enforce: not evaluated in a dry run` where the enforce gate could refuse.
 - `war admin annotate <path>...` and a post-tool hook for Claude Code (`PostToolUse` on
   `Read|Grep|Glob`) and opencode (`.opencode/plugins/war-annotate/server.js`, written by `war init` where
   opencode is configured): one line added to the agent's own read or grep of a governed file (an
@@ -53,6 +54,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- `war status --verbose` in a repository with tickets and no Warrant, requirement or objective: 971 B, was about 3.3 KB. The Official block is one line each, the score is one line (`war admin score` has the table and next steps), and the line pointing at `--verbose` is gone.
+- `war init` writes a 24-line `openwarrant.toml` (one-line comments, no per-key prose) and prints 4 lines (430 B, was 901 B): what was created, the one way to start tracking work, the name and namespace, and the preset.
 - `war start` hands over pointers, not record bodies (#476): a block of at most about ten lines
   after the ticket, `path:line — id: what it says` for each rule that governs it (what the ticket
   implements, what constrains that, an ADR's `## Current rule`; the same records `war context

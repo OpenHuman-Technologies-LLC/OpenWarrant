@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn run(root: &Path, actor: &str, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
+    crate::war_cmd::war()
         .args(["--root", root.to_str().unwrap()])
         .args(args)
         .current_dir(root)
@@ -200,7 +200,7 @@ fn off_by_the_switch() {
     let p = program();
     amend(&p, "# Plan\n\nSECOND\n");
     run(&p.bob.1, "bob", &["note", &p.bob.0, "going"]);
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(["--root", p.alice.1.to_str().unwrap(), "view", "ready"])
         .env("OPENWARRANT_ACTOR", "alice")
         .env("OPENWARRANT_NO_NOTICES", "1")
@@ -221,7 +221,7 @@ fn an_agent_on_mcp_reads_the_line_once() {
     let p = program();
     amend(&p, "# Plan\n\nSECOND\n");
     run(&p.bob.1, "bob", &["note", &p.bob.0, "going"]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["mcp", "--all"])
         .current_dir(&p.alice.1)
         .env("OPENWARRANT_ACTOR", "alice")

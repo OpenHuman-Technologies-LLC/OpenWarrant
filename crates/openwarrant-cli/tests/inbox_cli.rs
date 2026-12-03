@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output},
-};
+use std::{fs, path::Path, process::Output};
 fn war(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
+    crate::war_cmd::war()
         .current_dir(root)
         .args(args)
         .output()

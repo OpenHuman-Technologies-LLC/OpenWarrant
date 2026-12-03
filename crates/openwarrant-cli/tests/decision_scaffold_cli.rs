@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, path::PathBuf};
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
@@ -31,7 +31,7 @@ impl Fixture {
         Self(path)
     }
     fn run(&self, args: &[&str]) -> serde_json::Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
+        let out = crate::war_cmd::war()
             .current_dir(&self.0)
             .arg("--json")
             .args(args)

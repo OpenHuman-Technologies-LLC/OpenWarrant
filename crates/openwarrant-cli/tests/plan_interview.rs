@@ -195,7 +195,7 @@ fn interview_command_resumes_stored_input_and_exposes_bounded_question_counts() 
     )
     .unwrap();
     let before = bytes(&root);
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .args([
             "--root",
             root.to_str().unwrap(),
@@ -249,7 +249,7 @@ fn interview_command_resumes_stored_input_and_exposes_bounded_question_counts() 
         serde_json::to_vec(&request).unwrap(),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .args([
             "--root",
             root.to_str().unwrap(),
@@ -295,7 +295,7 @@ fn interview_command_resumes_stored_input_and_exposes_bounded_question_counts() 
         serde_json::to_vec(&foreign).unwrap(),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .args([
             "--root",
             root.to_str().unwrap(),
@@ -320,7 +320,7 @@ fn interview_command_resumes_stored_input_and_exposes_bounded_question_counts() 
         fs::remove_file(dir.join("request.json")).unwrap();
         std::os::unix::fs::symlink(warrant.join("plan/request.json"), dir.join("request.json"))
             .unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .args([
                 "--root",
                 root.to_str().unwrap(),

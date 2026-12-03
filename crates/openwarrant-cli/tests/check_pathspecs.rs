@@ -27,7 +27,7 @@ fn git(root: &Path, args: &[&str]) {
 fn git_argvs(root: &Path, args: &[&str]) -> Vec<Vec<String>> {
     let trace = root.with_extension("trace2.jsonl");
     let _ = std::fs::remove_file(&trace);
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .env("OPENWARRANT_NO_CACHE", "1")
         .env("GIT_TRACE2_EVENT", &trace)
         .current_dir(root)
@@ -67,7 +67,7 @@ fn scaffold(tag: &str) -> std::path::PathBuf {
     git(&root, &["init", "-q", "."]);
     git(&root, &["config", "user.email", "t@example.invalid"]);
     git(&root, &["config", "user.name", "t"]);
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(["init", "--program", "Held Out", "--namespace", "HO"])
         .current_dir(&root)
         .output()
@@ -124,7 +124,7 @@ fn check_changed(root: &Path) -> (i32, String) {
 }
 
 fn check_changed_with(root: &Path, extra: &[&str]) -> (i32, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .env("OPENWARRANT_NO_CACHE", "1")
         .env_remove("OPENWARRANT_VERBOSE")
         .args(["check", "--changed"])
@@ -143,7 +143,7 @@ fn check_changed_with(root: &Path, extra: &[&str]) -> (i32, String) {
 }
 
 fn war_in(root: &Path, args: &[&str]) {
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(args)
         .current_dir(root)
         .output()

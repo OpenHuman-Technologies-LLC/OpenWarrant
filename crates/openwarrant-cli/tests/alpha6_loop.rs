@@ -3,7 +3,7 @@
 use std::process::Command;
 
 fn war(root: &std::path::Path, args: &[&str]) -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(["--root", root.to_str().unwrap(), "--json"])
         .args(args)
         .current_dir(root)
@@ -236,10 +236,7 @@ fn single_source_milestone_cannot_skip_its_signed_minimum() {
 
 #[test]
 fn six_daily_commands_and_grouped_compatibility() {
-    let help = Command::new(env!("CARGO_BIN_EXE_war"))
-        .arg("--help")
-        .output()
-        .unwrap();
+    let help = crate::war_cmd::war().arg("--help").output().unwrap();
     assert!(help.status.success());
     let text = String::from_utf8(help.stdout).unwrap();
     let section = text
@@ -266,11 +263,11 @@ fn six_daily_commands_and_grouped_compatibility() {
         ("plan", "note"),
         ("plan", "edit"),
     ] {
-        let canonical = Command::new(env!("CARGO_BIN_EXE_war"))
+        let canonical = crate::war_cmd::war()
             .args([group, member, "--help"])
             .output()
             .unwrap();
-        let old = Command::new(env!("CARGO_BIN_EXE_war"))
+        let old = crate::war_cmd::war()
             .args([member, "--help"])
             .output()
             .unwrap();
@@ -1259,7 +1256,7 @@ fn a_ticket_declares_what_its_work_may_run_without_changing_how_it_ends() {
             .success()
     );
     let war = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .args(["--root", root.to_str().unwrap(), "--json"])
             .args(args)
             .current_dir(root)
@@ -1426,7 +1423,7 @@ fn a_refused_test_at_create_leaves_nothing_behind() {
     for flag in ["--legacy", "--draft --records"] {
         let mut args = vec!["create", "No test", "--test", "true"];
         args.extend(flag.split(' '));
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
+        let out = crate::war_cmd::war()
             .args(["--root", root.path().to_str().unwrap()])
             .args(&args)
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -1455,7 +1452,7 @@ fn bare_status_is_a_few_lines_and_verbose_is_the_projection() {
     assert_eq!(war(root.path(), &["start", closed])["exit_code"], 0);
     assert_eq!(war(root.path(), &["done", closed])["exit_code"], 0);
     let text = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
+        let out = crate::war_cmd::war()
             .args(["--root", root.path().to_str().unwrap()])
             .args(args)
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -1527,7 +1524,7 @@ fn every_section_an_author_wrote_reaches_the_brief_once() {
             .success()
     );
     let war = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
+        let out = crate::war_cmd::war()
             .args(["--root", root.to_str().unwrap()])
             .args(args)
             .current_dir(root)
@@ -1647,7 +1644,7 @@ fn init_records_the_repository_test_and_done_is_checked_by_default() {
     assert_eq!(war(root, &["start", &id])["exit_code"], 0);
     let done = war(root, &["done", &id]);
     assert_eq!(done["result"]["level"], "claimed", "{done}");
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(["--root", root.to_str().unwrap(), "init", "--done-test"])
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
         .output()

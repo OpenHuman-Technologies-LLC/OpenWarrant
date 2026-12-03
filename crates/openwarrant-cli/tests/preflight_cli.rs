@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{path::PathBuf, process::Command};
+use std::path::PathBuf;
 #[test]
 fn unknown_runtime_blocks_without_omitting_any_dimension() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../conformance/fixtures/inbox/repository");
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         // This checkout's .git is not a test's to write caches into.
         .env("OPENWARRANT_NO_CACHE", "1")
         .args(["preflight", "IX-WAR-0001", "--json"])
@@ -74,7 +74,7 @@ fn fixture(name: &str) -> PathBuf {
     dir
 }
 fn run(root: &std::path::Path, alias: &str) -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         // This checkout's .git is not a test's to write caches into.
         .env("OPENWARRANT_NO_CACHE", "1")
         .args(["preflight", alias, "--json"])
@@ -252,7 +252,7 @@ fn read_only_and_human_output_names_all_dimensions() {
     }
     let root = fixture("readonly");
     let before = files(&root);
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         // This checkout's .git is not a test's to write caches into.
         .env("OPENWARRANT_NO_CACHE", "1")
         .args(["preflight", "IX-WAR-0003"])

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 fn war(root: &Path, args: &[&str]) -> (std::process::ExitStatus, serde_json::Value) {
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .current_dir(root)
         .args(args)
         .arg("--json")
@@ -53,7 +53,7 @@ fn doctor_aggregates_refusals_without_running_backends_or_mutating_records() {
     );
     fs::remove_file(root.join("openwarrant.toml")).unwrap();
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&root)
             .args(["init", "--namespace", "DOC"])
             .output()
@@ -132,7 +132,7 @@ fn doctor_accepts_clean_scaffold_and_refuses_generated_drift() {
             .as_nanos()
     ));
     fs::create_dir_all(&root).unwrap();
-    let init = Command::new(env!("CARGO_BIN_EXE_war"))
+    let init = crate::war_cmd::war()
         .current_dir(&root)
         .args([
             "init",
@@ -149,7 +149,7 @@ fn doctor_accepts_clean_scaffold_and_refuses_generated_drift() {
         String::from_utf8_lossy(&init.stderr)
     );
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&root)
             .arg("compile")
             .output()

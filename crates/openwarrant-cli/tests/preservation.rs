@@ -31,7 +31,7 @@ impl Fixture {
         Self(path)
     }
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&self.0)
             .args(args)
             .output()
@@ -724,7 +724,7 @@ fn historical_artifact_versions_are_selected_by_digest_not_current_path() {
         "history.json",
         "--history",
     ]));
-    let redirected = Command::new(env!("CARGO_BIN_EXE_war"))
+    let redirected = crate::war_cmd::war()
         .current_dir(&f.0)
         .args([
             "archive",

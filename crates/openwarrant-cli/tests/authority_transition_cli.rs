@@ -5,10 +5,7 @@ use std::{
     process::{Command, Output},
 };
 fn war(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
-        .args(args)
-        .output()
-        .unwrap()
+    crate::war_cmd::war().args(args).output().unwrap()
 }
 fn text(path: &Path) -> &str {
     path.to_str().unwrap()
@@ -286,7 +283,7 @@ fn unsigned_proposal_cannot_activate_and_signed_transition_survives_restart() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let poisoned = Command::new(env!("CARGO_BIN_EXE_war"))
+    let poisoned = crate::war_cmd::war()
         .env("PATH", format!("{}:/usr/bin:/bin", fake_dir.display()))
         .args([
             "authority",
@@ -444,13 +441,13 @@ fn unsigned_proposal_cannot_activate_and_signed_transition_survives_restart() {
         &race_arg,
         "--unprotected-test-store",
     ];
-    let mut a = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut a = crate::war_cmd::war()
         .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    let mut b = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut b = crate::war_cmd::war()
         .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

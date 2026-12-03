@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use serde_json::{Value, json};
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 fn invoke(request: &Value) -> (bool, Value) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["sdk", "--request", "-"])
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
@@ -250,7 +250,7 @@ fn file_backed_operations_and_named_refusals() {
     );
 }
 fn raw(input: &[u8], extra: &[&str]) -> std::process::Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["sdk", "--request", "-"])
         .args(extra)
         .current_dir(std::env::temp_dir())
@@ -299,7 +299,7 @@ fn file_io_is_explicit_and_never_replaces_existing_output() {
     assert_eq!(std::fs::read(&path).unwrap(), b"existing bytes");
     let request = root.join("request.json");
     std::fs::write(&request, input).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(["sdk", "--request", request.to_str().unwrap()])
         .current_dir(&root)
         .output()
@@ -317,7 +317,7 @@ fn file_io_is_explicit_and_never_replaces_existing_output() {
         assert_eq!(std::fs::read(&path).unwrap(), b"existing bytes");
     }
     // Cancellation while input is pending cannot publish or replace anything.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .args(["sdk", "--request", "-", "--output", path.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -327,7 +327,7 @@ fn file_io_is_explicit_and_never_replaces_existing_output() {
     child.wait().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"existing bytes");
     let missing = root.join("missing");
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .args(["sdk", "--request", missing.to_str().unwrap()])
         .output()
         .unwrap();
@@ -361,10 +361,7 @@ fn malformed_cli_arguments_return_one_envelope_without_changing_legacy_help() {
         vec!["--json", "sdk", "--request"],
         vec!["sdk", "--wrong"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
-            .args(args)
-            .output()
-            .unwrap();
+        let out = crate::war_cmd::war().args(args).output().unwrap();
         assert!(!out.status.success());
         assert_eq!(
             serde_json::from_slice::<Value>(&out.stdout).unwrap()["diagnostics"][0]["code"],
@@ -372,10 +369,7 @@ fn malformed_cli_arguments_return_one_envelope_without_changing_legacy_help() {
         );
     }
     for args in [vec!["sdk", "--help"], vec!["document", "review", "--help"]] {
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
-            .args(args)
-            .output()
-            .unwrap();
+        let out = crate::war_cmd::war().args(args).output().unwrap();
         assert!(out.status.success());
         assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"));
     }

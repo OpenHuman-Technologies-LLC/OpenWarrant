@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn run(root: &Path, actor: &str, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
+    crate::war_cmd::war()
         .args(["--root", root.to_str().unwrap()])
         .args(args)
         .current_dir(root)

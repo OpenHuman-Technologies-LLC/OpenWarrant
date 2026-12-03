@@ -11,7 +11,7 @@ fn explicit_target_reports_field_movement_and_ignores_json_layout() {
     fs::write(&from, r#"{"contract_digest":"old","scope":{"limit":1}}"#).unwrap();
     fs::write(&to, r#"{"contract_digest":"new","scope":{"limit":2}}"#).unwrap();
     let run = || {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&root)
             .args(["diff", "OW-WAR-0037", "--from"])
             .arg(&from)
@@ -128,7 +128,7 @@ fn retained_contracts_name_digest_inputs_and_refuse_missing_history() {
     ir.identity.title = "Changed fixture outcome".into();
     write_revision(&ir, &mut auth);
     let compare = |from: &str, to: &str| {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&temp)
             .args(["diff", "OW-WAR-0037", "--from", from, "--to", to, "--json"])
             .output()
@@ -147,7 +147,7 @@ fn retained_contracts_name_digest_inputs_and_refuse_missing_history() {
     let missing = compare("contract:1", "contract:99");
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stdout).contains("unavailable"));
-    let omitted = Command::new(env!("CARGO_BIN_EXE_war"))
+    let omitted = crate::war_cmd::war()
         .current_dir(&temp)
         .args(["diff", "OW-WAR-0037", "--from", "contract:1", "--json"])
         .output()
@@ -196,7 +196,7 @@ fn retained_contracts_name_digest_inputs_and_refuse_missing_history() {
         .output()
         .unwrap();
     assert!(cloned.status.success());
-    let refused = Command::new(env!("CARGO_BIN_EXE_war"))
+    let refused = crate::war_cmd::war()
         .current_dir(&shallow)
         .args([
             "diff",

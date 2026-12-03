@@ -2,10 +2,10 @@
 //! Issue #132: `[independence] single_actor = true` (item 3), and `war sign`'s
 //! structural refusals said once, with the register's resolved path, before
 //! any sign screen (item 1).
-use std::{fs, path::Path, path::PathBuf, process::Command};
+use std::{fs, path::Path, path::PathBuf};
 
 fn war(root: &Path, args: &[&str]) -> (i32, serde_json::Value) {
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .arg("--root")
         .arg(root)
         .args(args)
@@ -39,7 +39,7 @@ fn scratch(tag: &str) -> PathBuf {
     ));
     fs::create_dir_all(&root).unwrap();
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .arg("--root")
             .arg(&root)
             .args(["init", "--namespace", "SA"])

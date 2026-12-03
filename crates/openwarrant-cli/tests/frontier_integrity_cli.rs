@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::path::{Path, PathBuf};
 
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -26,7 +23,7 @@ fn damaged_journal_never_becomes_open_work() {
         &root,
     );
     let run = || {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .args(["frontier", "IX-WAR-0001", "--json"])
             .current_dir(&root)
             .output()

@@ -5,14 +5,13 @@
 //! Reads the repository's own corpus; compilation writes only disposable fixtures.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn war(args: &[&str]) -> (i32, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         // This checkout's .git is not a test's to write caches into.
         .env("OPENWARRANT_NO_CACHE", "1")
         .env("OPENWARRANT_NO_PROJECTS", "1")
@@ -44,7 +43,7 @@ fn schema_discovery_keeps_toml_root_and_body_rules() {
     let root = std::env::temp_dir().join(format!("war-schema-header-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let invoke = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
             .env("OPENWARRANT_NO_CACHE", "1")
@@ -124,7 +123,7 @@ fn init_emits_one_json_value_without_changing_the_created_configuration() {
     std::fs::create_dir_all(&machine).unwrap();
     std::fs::create_dir_all(&human).unwrap();
     let run = |dir: &std::path::Path, json: bool| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_war"));
+        let mut cmd = crate::war_cmd::war();
         cmd.env("OPENWARRANT_NO_PROJECTS", "1")
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
             .args([
@@ -190,7 +189,7 @@ fn init_json_covers_presets_and_the_program_scaffold() {
     for (name, flags) in cases {
         let dir = root.join(name);
         std::fs::create_dir_all(&dir).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_war"))
+        let out = crate::war_cmd::war()
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
             .args(["init", "--json"])
@@ -241,7 +240,7 @@ fn fixture_eval_keeps_setup_output_inside_the_child_process() {
     ));
     std::fs::create_dir_all(&root).unwrap();
     let run = |task: &str, name: &str| {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .env("OPENWARRANT_NO_CACHE", "1")
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -467,7 +466,7 @@ fn compile_emits_one_envelope_and_reports_skipped_warrants() {
     let documents = root.join("docs/records/password-reset");
     copy(&repo_root().join("docs/records/password-reset"), &documents);
     std::fs::remove_dir_all(documents.join("generated")).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         // This checkout's .git is not a test's to write caches into.
         .env("OPENWARRANT_NO_CACHE", "1")
         .args(["compile", "--json"])
@@ -488,7 +487,7 @@ fn compile_emits_one_envelope_and_reports_skipped_warrants() {
     for name in ["prd", "architecture", "test-plan", "agent-packet"] {
         assert!(documents.join(format!("generated/{name}.md")).is_file());
     }
-    let human = Command::new(env!("CARGO_BIN_EXE_war"))
+    let human = crate::war_cmd::war()
         // This checkout's .git is not a test's to write caches into.
         .env("OPENWARRANT_NO_CACHE", "1")
         .arg("compile")
@@ -510,7 +509,7 @@ fn compile_emits_one_envelope_and_reports_skipped_warrants() {
         source.replacen("ordinal = 20", "ordinal = 10", 1),
     )
     .unwrap();
-    let rejected = Command::new(env!("CARGO_BIN_EXE_war"))
+    let rejected = crate::war_cmd::war()
         // This checkout's .git is not a test's to write caches into.
         .env("OPENWARRANT_NO_CACHE", "1")
         .args(["compile", "IX-WAR-0001", "--json"])

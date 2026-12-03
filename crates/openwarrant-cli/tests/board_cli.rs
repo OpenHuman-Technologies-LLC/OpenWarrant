@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{collections::BTreeMap, fs, path::Path, process::Command};
+use std::{collections::BTreeMap, fs, path::Path};
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -38,7 +38,7 @@ fn board_is_complete_read_only_and_refuses_corrupt_questions() {
         &root,
     );
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             // This checkout's .git is not a test's to write caches into.
             .env("OPENWARRANT_NO_CACHE", "1")
             .args(args)

@@ -83,10 +83,9 @@ pub fn prepare_schemas(root: &Utf8Path) -> Result<schema_seed::Seed, InitError> 
 /// ticket, and nothing in that loop needs a signature. The `--program`
 /// scaffold does not print it — its three lines are pinned (99-init,
 /// 59-adoption), and asking for the scaffold is asking for the authority layer.
-pub const START_HINT: &str = "start: ordinary coding needs no ticket and no Warrant. To track work, \
-     `war create \"what this work accomplishes\" --item \"...\"`, then `war start` takes it and \
-     `war done --note \"...\"` closes it; no signature needed. Agents run `war view prime` first \
-     (AGENTS.md). One Warrant keeps its ID as detail grows. Authority requirements are opt-in; honor any already configured.";
+pub const START_HINT: &str = "start: ordinary coding needs no ticket and no Warrant. To track work: \
+     `war create \"what this work accomplishes\" --item \"...\"`, `war start`, `war done --note \"...\"`; \
+     no signature needed. Agents run `war view prime` first.";
 
 /// The namespace `war init` uses when none is given (M9): derived from a
 /// name, so a script or an agent's shell never has to invent one and a
@@ -628,17 +627,16 @@ fn run_with_output(
 
     // OW-WAR-0132 AM-002: a new program can perform. No performer adapter
     // meters spend, so every performance's cost is UNKNOWN; the key says run
-    // it anyway, knowing that, and the file says so beside it. A repository
-    // WITHOUT the key is still refused `perform.unmetered-not-allowed`.
+    // it anyway, knowing that (docs/HOTLINE.md). A repository WITHOUT the key
+    // is still refused `perform.unmetered-not-allowed`.
     config.perform.allow_unmetered = Some(true);
-    let rendered = minimal_config(&config).map_err(InitError::Serialize)?;
-    let rendered = rendered.replacen(
+    let rendered = format!(
+        "# Only keys that differ from the defaults; `war admin config --effective` shows all.\n{}",
+        minimal_config(&config).map_err(InitError::Serialize)?
+    )
+    .replacen(
         "allow_unmetered = true\n",
-        "# No performer adapter meters spend: every performance's cost is UNKNOWN,\n\
-         # journalled as `spend: \"unknown\"`, never 0. `true` runs it knowing that;\n\
-         # it does not make the cost known. Remove it and `war perform` refuses\n\
-         # `perform.unmetered-not-allowed` (docs/HOTLINE.md).\n\
-         allow_unmetered = true\n",
+        "# Spend is UNKNOWN (no adapter meters it), never 0; true runs it anyway.\nallow_unmetered = true\n",
         1,
     );
     fs::write(&config_path, rendered).map_err(|source| InitError::Io {
@@ -892,23 +890,13 @@ pub fn apply_preset(
     fs::write(&config_path, updated).map_err(io(format!("could not write {config_path}")))?;
     let d = preset.defaults();
     let mut lines = vec![format!(
-        "preset {preset}: ticks at least {}, signing {}, the PR gate {}; [roles] admin {}, \
-         maintain {}, write {}, read and outsiders {} (docs/PRESETS.md; `war admin preset` shows \
-         or switches it)",
+        "preset {preset}: ticks at least {}, signing {}, PR gate {} (docs/PRESETS.md)",
         d.ticks.as_str(),
         d.signing.as_str(),
         if d.pr_requires_official { "on" } else { "off" },
-        d.roles[0].1,
-        d.roles[1].1,
-        d.roles[2].1,
-        d.roles[4].1,
     )];
     match preset {
-        Preset::Vibe => lines.push(
-            "vibe: `war done <id>` claims an unclaimed item itself, so the first done is `war \
-             create \"...\"` then `war done <id>`; nothing here asks for a signature"
-                .to_owned(),
-        ),
+        Preset::Vibe => {}
         Preset::Team | Preset::Regulated => {
             let auth = root.join("docs/authority");
             fs::create_dir_all(&auth).map_err(io(format!("could not create {auth}")))?;

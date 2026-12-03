@@ -6,8 +6,9 @@
 # is a cost nobody chose. One scripted ticket-and-lane session, each command's
 # stdout+stderr bytes measured, a compact table printed, and each command
 # held to a budget. A budget is the issue's where the binary is under it. Target
-# `-` means the issue named none (init, lane new, status --verbose): measured +
-# ~10%. `start --json` is held to the issue's 4,096 (compact, without what the
+# `-` means the issue named none (init, lane new): measured + ~10%. `status
+# --verbose` in a ticket-only repository: target 1,500 (alpha.10 cleanup), held
+# to measured + ~10%. `start --json` is held to the issue's 4,096 (compact, without what the
 # brief and the packet say twice); a repeat `war start` by the same agent session
 # to 400 (#477: parts it already gave are `unchanged (<digest8>)`).
 #
@@ -49,7 +50,7 @@ mkdir -p "$BG_R/src/api" "$BG_R/src/db" && echo a >"$BG_R/src/api/a.rs" && echo 
 (cd "$BG_R" && "${BG_ENV[@]}" git init -q -b main) || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 
 #            name                     budget target
-bg_run "init"                          1000     -  "$BG_WAR" init
+bg_run "init"                           475     -  "$BG_WAR" init
 bg_run "lane new api"                   200     -  "$BG_WAR" plan lane new api --paths 'src/api/**'
 bg_run "lane new db"                    200     -  "$BG_WAR" plan lane new db --paths 'src/db/**'
 bg_run "create (2 items, test)"         200   200  "$BG_WAR" create "api one" --lane api --item "do a" --item "do b" --test true
@@ -71,7 +72,7 @@ rm -f "$BG_R"/new*.txt
 bg_run "done (pass)"                    400   400  "$BG_WAR" done --note "did it"
 BG_PASS=$(cat "$BG_T/last")
 bg_run "status"                        1536  1536  "$BG_WAR" status
-bg_run "status --verbose"              3600     -  "$BG_WAR" status --verbose
+bg_run "status --verbose"              1070  1500  "$BG_WAR" status --verbose
 bg_run "view prime"                    2560  2560  "$BG_WAR" view prime
 bg_run "start --json"                  4096  4096  "$BG_WAR" start --lane db --json
 

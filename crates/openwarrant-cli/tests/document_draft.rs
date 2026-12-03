@@ -26,7 +26,7 @@ impl Drop for Temp {
     }
 }
 fn command(root: &Path, resume: bool) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_war"));
+    let mut c = crate::war_cmd::war();
     c.current_dir(root).args([
         "--json",
         "document",
@@ -82,7 +82,7 @@ fn interactive_save_matches_noninteractive_sdk_author_bytes() {
     assert!(preview.contains("# Reset password"));
     let state = latest(&root.0);
     let request = json!({"schema":"oh.war/sdk-request/v1","operation":"author","metadata":state["metadata"],"units":state["units"]});
-    let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+    let mut child = crate::war_cmd::war()
         .current_dir(&root.0)
         .args(["sdk", "--request", "-"])
         .stdin(Stdio::piped())
@@ -283,7 +283,7 @@ fn oversized_history_and_output_inside_session_refuse() {
     }
     assert!(!run(&root.0, true, "").0);
     let other = Temp::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .current_dir(&other.0)
         .args([
             "--json",

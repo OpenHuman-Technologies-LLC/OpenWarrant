@@ -2,7 +2,7 @@
 use std::{
     fs,
     path::PathBuf,
-    process::{Command, Output},
+    process::Output,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -46,7 +46,7 @@ impl Fixture {
         Self(root)
     }
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_war"))
+        crate::war_cmd::war()
             .current_dir(&self.0)
             .args(args)
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")

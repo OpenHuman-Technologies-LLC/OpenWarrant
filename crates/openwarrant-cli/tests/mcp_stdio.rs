@@ -32,7 +32,7 @@ impl Session {
     }
 
     fn start_with(root: &std::path::Path, args: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+        let mut child = crate::war_cmd::war()
             .arg("mcp")
             .args(args)
             .current_dir(root)
@@ -263,7 +263,7 @@ fn resources_are_listed_and_readable() {
 
 #[test]
 fn outside_a_repository_the_server_refuses_before_any_runtime() {
-    let out = Command::new(env!("CARGO_BIN_EXE_war"))
+    let out = crate::war_cmd::war()
         .arg("mcp")
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
@@ -276,7 +276,7 @@ fn outside_a_repository_the_server_refuses_before_any_runtime() {
 #[test]
 fn war_create_writes_the_tests_it_is_given() {
     let root = tempfile::tempdir().unwrap();
-    let init = Command::new(env!("CARGO_BIN_EXE_war"))
+    let init = crate::war_cmd::war()
         .args(["--root", root.path().to_str().unwrap()])
         .args(["init", "--namespace", "MT"])
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -311,7 +311,7 @@ fn war_create_writes_the_tests_it_is_given() {
 #[test]
 fn war_create_refuses_a_duplicate_and_force_creates_it() {
     let root = tempfile::tempdir().unwrap();
-    let init = Command::new(env!("CARGO_BIN_EXE_war"))
+    let init = crate::war_cmd::war()
         .args(["--root", root.path().to_str().unwrap()])
         .args(["init", "--namespace", "MT"])
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
@@ -418,7 +418,7 @@ fn questions_tool_preserves_partial_store_diagnostics() {
 #[test]
 fn starting_work_always_delivers_required_context_to_both_client_shapes() {
     let root = tempfile::tempdir().unwrap();
-    let init = Command::new(env!("CARGO_BIN_EXE_war"))
+    let init = crate::war_cmd::war()
         .args(["init", "--namespace", "CTX"])
         .env("OPENWARRANT_NO_PROJECTS", "1")
         .current_dir(root.path())
@@ -494,7 +494,7 @@ fn native_work_record_checks_match_the_cli_at_every_completion_level() {
         ("Order record", vec!["true"], true),
     ] {
         let root = tempfile::tempdir().unwrap();
-        let init = Command::new(env!("CARGO_BIN_EXE_war"))
+        let init = crate::war_cmd::war()
             .args(["init", "--namespace", "PAR"])
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .current_dir(root.path())
@@ -525,7 +525,7 @@ fn native_work_record_checks_match_the_cli_at_every_completion_level() {
                 )
                 .unwrap();
             }
-            let cli = Command::new(env!("CARGO_BIN_EXE_war"))
+            let cli = crate::war_cmd::war()
                 .args(["--json", "check", id])
                 .env("OPENWARRANT_NO_PROJECTS", "1")
                 .current_dir(root.path())

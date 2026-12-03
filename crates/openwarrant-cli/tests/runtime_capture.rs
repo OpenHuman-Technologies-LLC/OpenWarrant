@@ -204,7 +204,7 @@ impl Drop for Fixture {
     }
 }
 fn war(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
+    crate::war_cmd::war()
         .args(args)
         .arg("--root")
         .arg(root)
@@ -1963,7 +1963,7 @@ fn cli_selection_accepts_stdin_without_creating_repository_input_files() {
             "-",
         ],
     ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+        let mut child = crate::war_cmd::war()
             .args(args)
             .args(["--json", "--root"])
             .arg(&f.root)
@@ -2023,7 +2023,7 @@ fn cli_stdin_selection_refuses_oversize_and_duplicate_fields_and_keeps_future_sc
             vec!["runtime", "assess", "IX-WAR-0003", "--selection", "-"],
             vec!["resolve", "IX-WAR-0003", "--dry-run", "--runtime-selection", "-"],
         ] {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+            let mut child = crate::war_cmd::war()
                 .args(args).args(["--json", "--root"]).arg(&f.root)
                 .env("OPENWARRANT_NO_PROJECTS", "1")
                 .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
@@ -2930,7 +2930,7 @@ fn inline_capture_retains_exact_bytes_without_receipt_files_and_refuses_wrong_re
     let invoke = |request: &Value| {
         let input = json!({"schema":"oh.war/runtime-capture-inline/v1-draft.1",
             "request":request,"receipt_base64":base64_encode(&raw)});
-        let mut child = Command::new(env!("CARGO_BIN_EXE_war"))
+        let mut child = crate::war_cmd::war()
             .args([
                 "runtime",
                 "import-inline",

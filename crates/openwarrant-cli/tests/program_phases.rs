@@ -2,7 +2,6 @@
 use std::{
     fs,
     path::PathBuf,
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -33,7 +32,7 @@ impl Fixture {
     }
 
     fn status(&self) -> serde_json::Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_war"))
+        let output = crate::war_cmd::war()
             .args(["status", "--json"])
             .current_dir(&self.0)
             .output()
@@ -107,7 +106,7 @@ fn conflicting_phase_declarations_stay_unknown() {
 #[test]
 fn undeclared_referenced_phase_stays_visible_without_an_invented_exit() {
     let fixture = Fixture::new("# Program with no declared phases\n");
-    let created = Command::new(env!("CARGO_BIN_EXE_war"))
+    let created = crate::war_cmd::war()
         .args(["new", "Test phase reference"])
         .current_dir(&fixture.0)
         .output()
@@ -134,7 +133,7 @@ fn undeclared_referenced_phase_stays_visible_without_an_invented_exit() {
 
     // The model lists no record for the undeclared phase: the Warrant's
     // relation to it stays visible and is reported as naming no record.
-    let output = Command::new(env!("CARGO_BIN_EXE_war"))
+    let output = crate::war_cmd::war()
         .args(["model", "--json"])
         .current_dir(&fixture.0)
         .output()
@@ -172,7 +171,7 @@ fn undeclared_referenced_phase_stays_visible_without_an_invented_exit() {
 fn a_scaffolded_program_projects_its_own_two_phases() {
     let fixture = Fixture::empty();
     let root = fixture.0.to_str().unwrap();
-    let init = Command::new(env!("CARGO_BIN_EXE_war"))
+    let init = crate::war_cmd::war()
         .args([
             "init",
             "--program",

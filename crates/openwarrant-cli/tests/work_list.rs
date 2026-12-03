@@ -3,14 +3,13 @@
 //! comes back as one kind of item, and a level is what the item's fields make
 //! it. Each claim is paired with the case that must not satisfy it.
 use std::path::Path;
-use std::process::Command;
 
 use camino::Utf8PathBuf;
 use openwarrant_cli::repo::Repository;
 use openwarrant_cli::work::{Encoding, Item, Level, LevelCounts, Work};
 
 fn war_raw(root: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_war"))
+    crate::war_cmd::war()
         .args(["--root", root.to_str().unwrap()])
         .args(args)
         .current_dir(root)
