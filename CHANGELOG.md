@@ -9,7 +9,7 @@ Notable changes to OpenWarrant. Format loosely follows
 ### Added
 
 - `war admin annotate <path>...` and a post-tool hook for Claude Code (`PostToolUse` on
-  `Read|Grep|Glob`) and opencode (`.opencode/plugins/war-annotate.js`, written by `war init` where
+  `Read|Grep|Glob`) and opencode (`.opencode/plugins/war-annotate/server.js`, written by `war init` where
   opencode is configured): one line added to the agent's own read or grep of a governed file (an
   ADR's rule in force, a resolved pin, a path outside the lane, a path another workspace claims),
   nothing for any other file (#478).

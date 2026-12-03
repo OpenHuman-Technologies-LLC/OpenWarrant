@@ -384,7 +384,7 @@ line is `war admin annotate <path>...`, answered from a small index under
 
 - Claude Code: the plugin's `PostToolUse` hook on `Read|Grep|Glob`
   (`.claude/hooks/annotate.sh`).
-- opencode: `.opencode/plugins/war-annotate.js` (a `tool.execute.after` hook).
+- opencode: `.opencode/plugins/war-annotate/server.js` (an `execute.after` tool hook).
   `war init` writes it when the repository already has `opencode.json`,
   `opencode.jsonc` or `.opencode/`, and never over a file that is there.
 

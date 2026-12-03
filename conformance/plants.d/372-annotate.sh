@@ -104,12 +104,12 @@ rm -rf "$AN_R/docs/warrants/AN-WAR-9001"
 an_expect "after the pin is removed"      "$AN_R" src/api/new-pin.rs -
 
 # ---- the opencode plugin is the one init installs ------------------------------
-if cmp -s "$REPO_ROOT/.opencode/plugins/war-annotate.js" "$REPO_ROOT/crates/openwarrant-cli/templates/opencode-annotate.js"; then
+if cmp -s "$REPO_ROOT/.opencode/plugins/war-annotate/server.js" "$REPO_ROOT/crates/openwarrant-cli/templates/opencode-annotate.js"; then
     an_ok "the shipped plugin is the template" "same bytes"
 else an_fail "the shipped plugin is the template" "differs"; fi
 AN_I="$AN_T/init-oc" && mkdir -p "$AN_I/.opencode" && (cd "$AN_I" && "${AN_ENV[@]}" git init -q -b main && "${AN_ENV[@]}" "$AN_WAR" init >/dev/null 2>&1)
-[[ -f "$AN_I/.opencode/plugins/war-annotate.js" ]] \
-    && an_ok "init installs it where opencode is configured" ".opencode/plugins/war-annotate.js" || an_fail "init installs it where opencode is configured" "missing"
+[[ -f "$AN_I/.opencode/plugins/war-annotate/server.js" ]] \
+    && an_ok "init installs it where opencode is configured" ".opencode/plugins/war-annotate/server.js" || an_fail "init installs it where opencode is configured" "missing"
 AN_J="$AN_T/init-plain" && mkdir -p "$AN_J" && (cd "$AN_J" && "${AN_ENV[@]}" git init -q -b main && "${AN_ENV[@]}" "$AN_WAR" init >/dev/null 2>&1)
 [[ ! -e "$AN_J/.opencode" ]] \
     && an_ok "init leaves other repositories alone" "no .opencode" || an_fail "init leaves other repositories alone" ".opencode written"

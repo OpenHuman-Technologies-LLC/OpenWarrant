@@ -1231,7 +1231,7 @@ fn instructions_on_init(root: &Utf8Path, namespace: &str) -> Result<Vec<String>,
 }
 
 /// The opencode plugin that adds `war admin annotate`'s line to a read, grep or
-/// glob result (#478). The same bytes as `.opencode/plugins/war-annotate.js`.
+/// glob result (#478). The same bytes as `.opencode/plugins/war-annotate/server.js`.
 pub const OPENCODE_PLUGIN: &str = include_str!("../../templates/opencode-annotate.js");
 
 /// At `war init`, in a repository that already configures opencode
@@ -1241,13 +1241,13 @@ fn opencode_plugin_on_init(root: &Utf8Path) -> Option<String> {
     let uses = ["opencode.json", "opencode.jsonc", ".opencode"]
         .iter()
         .any(|f| root.join(f).exists());
-    let path = root.join(".opencode/plugins/war-annotate.js");
+    let path = root.join(".opencode/plugins/war-annotate/server.js");
     if !uses || path.exists() {
         return None;
     }
     fs::create_dir_all(path.parent()?).ok()?;
     fs::write(&path, OPENCODE_PLUGIN).ok()?;
-    Some(".opencode/plugins/war-annotate.js: opencode reads and greps now show one line for governed files".to_owned())
+    Some(".opencode/plugins/war-annotate/server.js: opencode reads and greps now show one line for governed files".to_owned())
 }
 
 /// Write `AGENTS.md` at the root. Refuses to overwrite unless `force`: an

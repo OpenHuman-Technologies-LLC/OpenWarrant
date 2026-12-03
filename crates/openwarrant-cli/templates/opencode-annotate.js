@@ -6,32 +6,35 @@ import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-export const WarAnnotate = async ({ directory, worktree }) => {
-  const root = worktree || directory || process.cwd();
-  const local = join(root, "target", "debug", "war");
-  const war = existsSync(local) ? local : "war";
-  const isFile = (p) => {
-    try { return statSync(isAbsolute(p) ? p : join(root, p)).isFile(); } catch { return false; }
-  };
-  return {
-    "tool.execute.after": async (input, output) => {
+const TOOLS = new Set(["read", "grep", "glob"]);
+
+export default {
+  id: "openwarrant.annotate",
+  async setup(ctx) {
+    const root = process.cwd();
+    const local = join(root, "target", "debug", "war");
+    const war = existsSync(local) ? local : "war";
+    const isFile = (p) => {
+      try { return statSync(isAbsolute(p) ? p : join(root, p)).isFile(); } catch { return false; }
+    };
+    await ctx.tool.hook("execute.after", (e) => {
       try {
-        if (!["read", "grep", "glob"].includes(input.tool)) return;
-        const found = [input.args?.filePath, input.args?.path];
-        for (const line of String(output.output ?? "").split("\n").slice(0, 400)) {
-          const m = line.match(/^(\/[^\s:][^:]*?):?(?:\d+:.*)?$/);
-          if (m) found.push(m[1]);
+        if (e.status !== "completed" || !TOOLS.has(e.tool)) return;
+        const found = [e.input?.path, e.input?.filePath];
+        for (const part of e.result?.content ?? []) {
+          if (part?.type !== "text") continue;
+          for (const line of String(part.text).split("\n").slice(0, 400)) {
+            const m = line.match(/^(\/[^\s:][^:]*?):?(?:\d+:.*)?$/);
+            if (m) found.push(m[1]);
+          }
         }
-        const paths = [...new Set(found.filter((p) => typeof p === "string" && p))]
-          .filter(isFile).slice(0, 20);
+        const paths = [...new Set(found.filter((p) => typeof p === "string" && p))].filter(isFile).slice(0, 20);
         if (!paths.length) return;
         const text = execFileSync(war, ["admin", "annotate", "--", ...paths], {
           cwd: root, encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"],
         }).trim();
-        if (text) output.output = `${output.output}\n${text}`;
+        if (text) e.result = { ...e.result, content: [...(e.result.content ?? []), { type: "text", text }] };
       } catch {}
-    },
-  };
+    });
+  },
 };
-
-export default { id: "openwarrant.annotate", server: WarAnnotate, setup() {} };
