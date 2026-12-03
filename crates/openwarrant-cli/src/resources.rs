@@ -468,6 +468,9 @@ pub fn seed_worktree(root: &Utf8Path, checkout: &Utf8Path) -> Vec<String> {
                 "{k}: this worktree's own; dependencies taken from the seed ({} files)",
                 n.linked + n.copied
             ),
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                format!("{k}: this worktree's own; dependencies not seeded: {e}")
+            }
             Err(e) => format!("{k}: not seeded ({e}); the first build is cold"),
         });
     }

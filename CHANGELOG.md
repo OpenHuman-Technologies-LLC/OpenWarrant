@@ -39,7 +39,8 @@ Notable changes to OpenWarrant. Format loosely follows
   worktree's dir with the third-party dependencies only, hard-linked. `war admin
   doctor` (`resources.shared-build-dir`) and the `env:` line of `war start` warn
   of a dir two live checkouts share; `war admin cleanup` removes the dirs of gone
-  worktrees.
+  worktrees. The seed reads cargo's new build-dir layout too, and carries nothing
+  over from a layout it does not recognise (cargo 1.100+ carried members over).
 
 ### Changed
 

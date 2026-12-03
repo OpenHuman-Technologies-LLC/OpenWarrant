@@ -11,6 +11,13 @@
 //! breaks the link and never writes through it), their small metadata
 //! copied with its mtime. Workspace members, named by `cargo metadata` when
 //! the seed was built, are never carried over; they build in each checkout.
+//!
+//! Two layouts are known: the old one (`<profile>/{deps,.fingerprint,build,
+//! examples}`, units named `name-hash`) and cargo's new one
+//! (`<profile>/build/<package>/<hash>/{fingerprint,out,run}`, `-Z
+//! build-dir-new-layout`, stable since cargo 1.100). A profile dir that is
+//! neither, with certainty, fails the seed whole ([`UNRECOGNISED`]): nothing
+//! is carried over, and the per-checkout dir alone keeps the checkouts apart.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -23,7 +30,9 @@ pub const VARS: [&str; 2] = ["CARGO_BUILD_BUILD_DIR", "CARGO_TARGET_DIR"];
 pub const PLACEHOLDER: &str = "{worktree}";
 /// Cargo's own per-workspace templates: also one dir per checkout.
 const CARGO_PER_WORKSPACE: [&str; 2] = ["{workspace-path-hash}", "{workspace-root}"];
-/// The unit directories of a cargo profile dir.
+/// Why a seed carried nothing over: the dir is in no layout this code knows.
+pub const UNRECOGNISED: &str = "unrecognised cargo build-dir layout";
+/// The unit directories of a cargo profile dir (old layout).
 const UNIT_DIRS: [&str; 4] = ["deps", ".fingerprint", "build", "examples"];
 
 /// `{worktree}` for `checkout`: its directory name and a hash of its path.
@@ -169,8 +178,67 @@ enum Kind {
     Link,
 }
 
-fn is_profile(dir: &Utf8Path) -> bool {
-    dir.join(".fingerprint").is_dir()
+/// What a directory under a build dir is.
+enum Class {
+    /// Not a profile dir: a root, a target triple, or anything else.
+    Plain,
+    /// Old layout profile dir.
+    Old,
+    /// New layout profile dir.
+    New,
+    /// Looks like cargo's, but is neither layout with certainty.
+    Unknown,
+}
+
+fn subdirs(dir: &Utf8Path) -> Option<Vec<(String, Utf8PathBuf)>> {
+    let mut out = Vec::new();
+    for e in dir.read_dir_utf8().ok()? {
+        let e = e.ok()?;
+        if !e.file_type().ok()?.is_dir() {
+            return None;
+        }
+        out.push((e.file_name().to_owned(), e.path().to_owned()));
+    }
+    Some(out)
+}
+
+/// `build/` in the new layout: only `<package>/<hash>/` unit dirs holding
+/// nothing but `fingerprint`, `out` and `run` dirs (one of the first two).
+fn is_new_build(build: &Utf8Path) -> bool {
+    let Some(packages) = subdirs(build) else {
+        return false;
+    };
+    packages.iter().all(|(_, pkg)| {
+        subdirs(pkg).is_some_and(|units| {
+            !units.is_empty()
+                && units.iter().all(|(_, unit)| {
+                    subdirs(unit).is_some_and(|parts| {
+                        parts.iter().any(|(n, _)| n == "fingerprint" || n == "out")
+                            && parts
+                                .iter()
+                                .all(|(n, _)| matches!(n.as_str(), "fingerprint" | "out" | "run"))
+                    })
+                })
+        })
+    })
+}
+
+fn classify(dir: &Utf8Path) -> Class {
+    if dir.join(".fingerprint").is_dir() {
+        return Class::Old;
+    }
+    let signs = ["deps", "fingerprint", "build"].map(|n| dir.join(n).exists());
+    if !signs.contains(&true) {
+        return Class::Plain;
+    }
+    if signs == [false, false, true]
+        && dir.join("build").is_dir()
+        && is_new_build(&dir.join("build"))
+    {
+        Class::New
+    } else {
+        Class::Unknown
+    }
 }
 
 fn walk(
@@ -180,32 +248,100 @@ fn walk(
     members: &BTreeSet<String>,
     done: &mut Seeded,
 ) -> io::Result<()> {
-    let profile = kind == Kind::Plain && is_profile(src);
+    let class = if kind == Kind::Plain {
+        classify(src)
+    } else {
+        Class::Plain
+    };
+    if matches!(class, Class::Unknown) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, UNRECOGNISED));
+    }
+    let profile = matches!(class, Class::Old);
+    let new_profile = matches!(class, Class::New);
     for entry in src.read_dir_utf8()? {
         let entry = entry?;
         let name = entry.file_name();
         let from = entry.path();
         let to = dest.join(name);
         let ty = entry.file_type()?;
-        if profile && (name == "incremental" || is_member(name, members)) {
+        if (profile || new_profile) && name == "incremental" {
+            continue;
+        }
+        if profile && is_member(name, members) {
+            continue;
+        }
+        // New layout: only uplifted files carry a member's name here.
+        if new_profile && !ty.is_dir() && is_member(name, members) {
             continue;
         }
         if ty.is_dir() {
             std::fs::create_dir(&to)?;
-            if profile && UNIT_DIRS.contains(&name) {
+            if new_profile && name == "build" {
+                new_units(from, &to, members, done)?;
+            } else if profile && UNIT_DIRS.contains(&name) {
                 let link = if matches!(name, "deps" | "examples") {
                     Kind::Link
                 } else {
                     Kind::Copy
                 };
                 units(from, &to, link, members, done)?;
-            } else if kind == Kind::Plain && !profile {
+            } else if kind == Kind::Plain && !profile && !new_profile {
                 walk(from, &to, Kind::Plain, members, done)?;
             } else {
                 walk(from, &to, Kind::Copy, members, done)?;
             }
         } else {
             file(from, &to, kind == Kind::Link, done)?;
+        }
+    }
+    Ok(())
+}
+
+/// New layout `build/`: package dirs of members left out; in the rest, a
+/// compiled unit's `out/` outputs are hard-linked, a build script's run
+/// unit (it has `run/`) and every `fingerprint/` copied.
+fn new_units(
+    src: &Utf8Path,
+    dest: &Utf8Path,
+    members: &BTreeSet<String>,
+    done: &mut Seeded,
+) -> io::Result<()> {
+    for (pkg_name, pkg) in subdirs(src).unwrap_or_default() {
+        if is_member(&pkg_name, members) {
+            continue;
+        }
+        let pkg_to = dest.join(&pkg_name);
+        std::fs::create_dir(&pkg_to)?;
+        for (hash, unit) in subdirs(&pkg).unwrap_or_default() {
+            let unit_to = pkg_to.join(&hash);
+            std::fs::create_dir(&unit_to)?;
+            let ran = unit.join("run").is_dir();
+            for (part, from) in subdirs(&unit).unwrap_or_default() {
+                let to = unit_to.join(&part);
+                std::fs::create_dir(&to)?;
+                let kind = if part == "out" && !ran {
+                    Kind::Link
+                } else {
+                    Kind::Copy
+                };
+                copy_dir(&from, &to, kind, done)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `src`'s contents into `dest`: files hard-linked under `Kind::Link`,
+/// subdirectories copied.
+fn copy_dir(src: &Utf8Path, dest: &Utf8Path, kind: Kind, done: &mut Seeded) -> io::Result<()> {
+    for entry in src.read_dir_utf8()? {
+        let entry = entry?;
+        let to = dest.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            std::fs::create_dir(&to)?;
+            copy_dir(entry.path(), &to, Kind::Copy, done)?;
+        } else {
+            file(entry.path(), &to, kind == Kind::Link, done)?;
         }
     }
     Ok(())
@@ -453,5 +589,133 @@ mod tests {
             1,
             "no temp left"
         );
+    }
+
+    fn touch_all(root: &Utf8Path, dirs: &[&str], files: &[&str]) {
+        for d in dirs {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        for f in files {
+            std::fs::write(root.join(f), f).unwrap();
+        }
+    }
+
+    fn new_layout_src(src: &Utf8Path) {
+        touch_all(
+            src,
+            &[
+                "debug/build/serde/aaaaaaaaaaaaaaaa/fingerprint",
+                "debug/build/serde/aaaaaaaaaaaaaaaa/out",
+                "debug/build/serde/bbbbbbbbbbbbbbbb/fingerprint",
+                "debug/build/serde/bbbbbbbbbbbbbbbb/out/sub",
+                "debug/build/serde/bbbbbbbbbbbbbbbb/run",
+                "debug/build/core/cccccccccccccccc/fingerprint",
+                "debug/build/core/cccccccccccccccc/out",
+                "debug/build/openwarrant-core/dddddddddddddddd/out",
+                "debug/incremental/core-x",
+            ],
+            &[
+                "debug/.cargo-build-lock",
+                "debug/build/serde/aaaaaaaaaaaaaaaa/fingerprint/lib-serde",
+                "debug/build/serde/aaaaaaaaaaaaaaaa/out/libserde-aaaaaaaaaaaaaaaa.rlib",
+                "debug/build/serde/aaaaaaaaaaaaaaaa/out/serde-aaaaaaaaaaaaaaaa.d",
+                "debug/build/serde/bbbbbbbbbbbbbbbb/out/sub/gen.rs",
+                "debug/build/serde/bbbbbbbbbbbbbbbb/run/stdout",
+                "debug/build/core/cccccccccccccccc/out/libcore-cccccccccccccccc.rlib",
+                "debug/build/openwarrant-core/dddddddddddddddd/out/x",
+                "debug/incremental/core-x/s",
+                "debug/libcore.rlib",
+                "debug/war",
+                "debug/libserde.rlib",
+            ],
+        );
+    }
+
+    #[test]
+    fn the_new_layout_seeds_dependencies_and_leaves_members_out() {
+        let t = tempfile::tempdir().unwrap();
+        let root = Utf8Path::from_path(t.path()).unwrap();
+        let src = root.join("seed");
+        new_layout_src(&src);
+        let dest = root.join("build/wt-12345678");
+        let m = [
+            "core".to_owned(),
+            "openwarrant_core".to_owned(),
+            "war".to_owned(),
+        ];
+        let done = seed_into(&src, &dest, &m).unwrap();
+        let d = dest.join("debug");
+        assert!(
+            d.join("build/serde/aaaaaaaaaaaaaaaa/out/libserde-aaaaaaaaaaaaaaaa.rlib")
+                .is_file()
+        );
+        assert!(
+            d.join("build/serde/aaaaaaaaaaaaaaaa/fingerprint/lib-serde")
+                .is_file()
+        );
+        assert!(d.join("build/serde/bbbbbbbbbbbbbbbb/run/stdout").is_file());
+        assert!(
+            d.join("build/serde/bbbbbbbbbbbbbbbb/out/sub/gen.rs")
+                .is_file()
+        );
+        assert!(!d.join("build/core").exists(), "a member is refused");
+        assert!(
+            !d.join("build/openwarrant-core").exists(),
+            "so is a hyphenated one"
+        );
+        assert!(!d.join("incremental").exists());
+        assert!(!d.join("libcore.rlib").exists() && !d.join("war").exists());
+        assert!(d.join("libserde.rlib").is_file());
+        let rlib = d.join("build/serde/aaaaaaaaaaaaaaaa/out/libserde-aaaaaaaaaaaaaaaa.rlib");
+        let (a, b) = (
+            std::fs::metadata(&rlib).unwrap(),
+            std::fs::metadata(
+                src.join("debug/build/serde/aaaaaaaaaaaaaaaa/out/libserde-aaaaaaaaaaaaaaaa.rlib"),
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            std::os::unix::fs::MetadataExt::ino(&a),
+            std::os::unix::fs::MetadataExt::ino(&b)
+        );
+        assert_eq!(done.linked, 1, "only a compiled unit's rlib is linked");
+    }
+
+    #[test]
+    fn an_unrecognised_layout_seeds_nothing() {
+        for (dirs, files) in [
+            // `deps` without `.fingerprint`
+            (&["debug/deps"][..], &["debug/deps/libx.rlib"][..]),
+            // a `build` that is neither layout
+            (
+                &["debug/build/serde-0123456789abcdef/out"][..],
+                &["debug/build/serde-0123456789abcdef/out/a.rs"][..],
+            ),
+            // new layout units with an entry this code does not know
+            (
+                &[
+                    "debug/build/serde/aaaaaaaaaaaaaaaa/fingerprint",
+                    "debug/build/serde/aaaaaaaaaaaaaaaa/mystery",
+                ][..],
+                &[][..],
+            ),
+            // a file where a unit dir belongs
+            (&["debug/build/serde"][..], &["debug/build/serde/loose"][..]),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let root = Utf8Path::from_path(t.path()).unwrap();
+            let src = root.join("seed");
+            touch_all(&src, dirs, files);
+            let dest = root.join("build/wt-12345678");
+            let e = seed_into(&src, &dest, &["core".to_owned()]).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::Unsupported, "{dirs:?}");
+            assert_eq!(e.to_string(), UNRECOGNISED);
+            assert!(!dest.exists(), "nothing is carried over: {dirs:?}");
+            assert_eq!(
+                std::fs::read_dir(root.join("build")).unwrap().count(),
+                0,
+                "no temp left"
+            );
+        }
     }
 }

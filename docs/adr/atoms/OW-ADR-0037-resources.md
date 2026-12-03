@@ -120,7 +120,10 @@ touched. A green test run can link another branch's code.
   third-party units only: outputs in `deps/` hard-linked (rustc replaces an
   output by rename, so a rebuild breaks the link and never writes through it;
   observed), metadata copied with its mtime; members and `incremental/` left
-  out. A seed without a member list seeds nothing and says so.
+  out. A seed without a member list seeds nothing and says so. Cargo's new
+  layout (`<profile>/build/<package>/<hash>/`, stable from 1.100) is read too;
+  a dir in neither layout, with certainty, seeds nothing and the `env:` line says
+  `dependencies not seeded: unrecognised cargo build-dir layout`.
 - **Warned, not refused.** `war admin doctor` (`resources.shared-build-dir`) and
   the `env:` line of `war start` name a cargo build or target dir that two live
   checkouts share.
