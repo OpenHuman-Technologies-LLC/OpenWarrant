@@ -696,7 +696,10 @@ fn start_takes_a_warrant_named_by_words_of_its_title() {
         String::from_utf8_lossy(&out.stderr)
     );
     let brief = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(brief.lines().last().unwrap().starts_with("work in "), "{brief}");
+    assert!(
+        brief.lines().last().unwrap().starts_with("work in "),
+        "{brief}"
+    );
     assert!(
         brief.starts_with(&format!("# {t8} — T8: Monthly budget report")),
         "{brief}"

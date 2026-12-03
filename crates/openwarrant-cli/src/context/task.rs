@@ -460,7 +460,10 @@ pub fn lean_start(result: &mut serde_json::Value) {
     {
         context.remove("supplemental_sources");
     }
-    if let Some(p) = context.get_mut("projection").and_then(|p| p.as_object_mut()) {
+    if let Some(p) = context
+        .get_mut("projection")
+        .and_then(|p| p.as_object_mut())
+    {
         p.remove("records");
         p.remove("applicability");
         if p.get("diagnostics")

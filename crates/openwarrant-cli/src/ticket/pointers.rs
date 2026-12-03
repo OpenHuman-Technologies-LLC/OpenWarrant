@@ -61,7 +61,10 @@ fn title_of(body: &str, id: &str) -> String {
         .trim();
     match first.split_once(" — ") {
         Some((_, what)) => format!("{id}: {}", cut(what)),
-        None => format!("{id}: {}", cut(first.strip_prefix(id).unwrap_or(first).trim())),
+        None => format!(
+            "{id}: {}",
+            cut(first.strip_prefix(id).unwrap_or(first).trim())
+        ),
     }
 }
 

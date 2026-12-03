@@ -93,9 +93,8 @@ impl Seen {
         }
         let session = crate::session_usage::Harness::from_env()?.digest();
         let layout = crate::ticket::claim::git_layout(root)?;
-        let name = openwarrant_compiler::sha256_hex(
-            format!("{session}\n{}", layout.toplevel).as_bytes(),
-        );
+        let name =
+            openwarrant_compiler::sha256_hex(format!("{session}\n{}", layout.toplevel).as_bytes());
         let path = layout
             .common_dir
             .join("openwarrant")
@@ -137,8 +136,13 @@ impl Seen {
             _ => {}
         }
         let kept = (text.len() <= KEPT).then(|| text.to_owned());
-        if self.digests.get(key).is_none_or(|was| was.d != digest || was.t != kept) {
-            self.digests.insert(key.to_owned(), Entry { d: digest, t: kept });
+        if self
+            .digests
+            .get(key)
+            .is_none_or(|was| was.d != digest || was.t != kept)
+        {
+            self.digests
+                .insert(key.to_owned(), Entry { d: digest, t: kept });
             self.dirty = true;
         }
         shown
@@ -203,7 +207,11 @@ pub fn start(root: &Utf8Path, outcome: &mut crate::ticket::Outcome) {
         let mut human = String::new();
         for (i, now) in shown.iter().enumerate() {
             if i > 0 {
-                human.push_str(if elided(i) && elided(i - 1) { "\n" } else { "\n\n" });
+                human.push_str(if elided(i) && elided(i - 1) {
+                    "\n"
+                } else {
+                    "\n\n"
+                });
             }
             human.push_str(now);
         }

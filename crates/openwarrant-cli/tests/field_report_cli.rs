@@ -322,7 +322,10 @@ fn a_long_record_is_one_pointer_line_never_its_body() {
     let (out, code) = human(r, &["start", &t[0]]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("CON-ws-1: no datastore"), "{out}");
-    assert!(!out.contains("CON-MARK") && !out.contains("Long prose"), "{out}");
+    assert!(
+        !out.contains("CON-MARK") && !out.contains("Long prose"),
+        "{out}"
+    );
     assert!(out.len() < 1500, "{} bytes", out.len());
 }
 

@@ -807,13 +807,13 @@ pub fn start(store: &Store, query: &str) -> Result<Outcome, RepoError> {
         if let Some(rest) = out.human.strip_prefix(&old).map(str::to_owned) {
             match parts.iter_mut().find(|(n, _)| *n == "rules") {
                 Some((_, text)) => {
-                    let kept: Vec<&str> = text.lines().filter(|l| !l.starts_with("paths: ")).collect();
+                    let kept: Vec<&str> =
+                        text.lines().filter(|l| !l.starts_with("paths: ")).collect();
                     *text = format!("{}\n{}", kept.join("\n"), say.join("\n"));
                 }
                 None => {
                     let at = parts.len().saturating_sub(1);
-                    parts
-                        .insert(at, ("rules", format!("## Pointers\n{}", say.join("\n"))));
+                    parts.insert(at, ("rules", format!("## Pointers\n{}", say.join("\n"))));
                 }
             }
             out.human = format!("{}{rest}", super::parts_text(&parts));
