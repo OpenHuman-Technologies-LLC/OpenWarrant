@@ -5018,9 +5018,7 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                         init::run_with(&ns, name.as_deref(), ctx.root.clone(), chosen, true)?;
                     }
                     let hint = match &derived {
-                        Some(d) => format!(
-                            "name {picked}, from {from}; namespace {d}"
-                        ),
+                        Some(d) => format!("name {picked}, from {from}; namespace {d}"),
                         None => format!("name {picked}, from {from}"),
                     };
                     if ctx.json {

@@ -25,8 +25,10 @@ pub fn cap(items: &[String], root: &Utf8Path, run: &str) -> String {
     for item in items {
         groups.entry(group_of(item)).or_insert((0, item.as_str())).0 += 1;
     }
-    let mut entries: Vec<(String, usize, &str)> =
-        groups.into_iter().map(|(g, (n, one))| (g, n, one)).collect();
+    let mut entries: Vec<(String, usize, &str)> = groups
+        .into_iter()
+        .map(|(g, (n, one))| (g, n, one))
+        .collect();
     entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let shown: Vec<String> = entries
         .iter()
