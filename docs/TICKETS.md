@@ -877,9 +877,10 @@ war start --lane db               # the next item; `lane db is done` at the end
 - Item `paths` outside a lane keep their meaning: coordination, no refusal.
 - `war lane new … --reuse <path>…` records `war.reuse`; the runner's brief says
   `Reuse: …`.
-- With `[lanes] cleanup = true` (the default), every lane plan ends in one
-  `cleanup` lane after every work lane: a docs pass, an architecture pass and
-  a resource pass. Run it with a different runner. `cleanup = false`: none.
+- `[lanes] cleanup = true` (default false) ends every lane plan with one
+  `cleanup` ticket after every lane, not a lane: a 3-line checklist (docs match,
+  new types checked against existing ones, `war admin cleanup --apply`).
+  Run it with a different runner.
 
 ## Resources
 

@@ -66,7 +66,8 @@ GA_d4=$(ga_add "$GA_D" d4 --after "$GA_d2" --after "$GA_d3" --after "$GA_B/$GA_b
 # The program's stages say what runs them, and the stage performer is the echo fixture.
 sed -i 's/^    executor_kind: "agent"$/    executor_kind: "agent"\n    executor_ref: "agent:\/\/fixture"/' \
     "$GA_ROOT/docs/warrants/GA-WAR-0001/atoms/45-milestones.yaml"
-sed -i "s|^performer_argv = \[\]|performer_argv = [\"bash\", \"$GA_ECHO\"]|" "$GA_ROOT/openwarrant.toml"
+# `war init` writes only non-default keys, so the performer is added, not edited.
+sed -i "s|^allow_unmetered = true\$|&\nperformer_argv = [\"bash\", \"$GA_ECHO\"]|" "$GA_ROOT/openwarrant.toml"
 gaw admin compile >/dev/null 2>&1
 ga_commit "twenty items and a stage"
 GA_EDGES=$(gaw --json plan frontier --all 2>/dev/null)
@@ -87,10 +88,10 @@ fi
 ga_go "harness_argv = [\"python3\", \"$GA_FIX\"]" 'max_parallel = 3' 'isolation = "shared"'
 GA_OUT=$(gaw --json evidence go --prototype 2>/dev/null); GA_RC=$?
 GA_RULES=$(ga_field "$GA_OUT" '",".join(d["rule"] for d in v["diagnostics"] if d["severity"] == "error")')
-sed -i 's/^max_concurrent = 0$/max_concurrent = 2/' "$GA_ROOT/openwarrant.toml"
+sed -i 's/^allow_unmetered = true$/&\nmax_concurrent = 2/' "$GA_ROOT/openwarrant.toml"
 GA_PERF=$(gaw --json evidence perform GA-WAR-0001 STAGE-001 --prototype 2>/dev/null); GA_PRC=$?
 GA_PRULES=$(ga_field "$GA_PERF" '",".join(d["rule"] for d in v["diagnostics"] if d["severity"] == "error")')
-sed -i 's/^max_concurrent = 2$/max_concurrent = 0/' "$GA_ROOT/openwarrant.toml"
+sed -i '/^max_concurrent = 2$/d' "$GA_ROOT/openwarrant.toml"
 GA_DISPATCHED=$(tk_journals "$GA_ROOT" | grep -c '"type":"go.dispatched"')
 if [[ $GA_RC -eq 2 && "$GA_RULES" == "go.no-containment" && $GA_PRC -eq 2 \
     && "$GA_PRULES" == "perform.no-containment" && "$GA_DISPATCHED" == "0" && ! -e "$GA_TMP/go.log" ]]; then

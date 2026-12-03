@@ -128,6 +128,144 @@ pub fn derive_namespace(name: &str, letters_only: bool) -> String {
     }
 }
 
+/// The project name `war init` uses when `--name` is not given, and where it
+/// came from: the git remote's repository name, then a package manifest
+/// (Cargo `[workspace.package]` or `[package]`, `package.json`,
+/// `pyproject.toml`), then the directory.
+#[must_use]
+pub fn detect_name(root: &Utf8Path) -> (String, &'static str) {
+    if let Some(n) = remote_name(root) {
+        return (n, "the git remote");
+    }
+    if let Some((n, file)) = manifest_name(root) {
+        return (n, file);
+    }
+    (
+        root.file_name().unwrap_or("openwarrant").to_owned(),
+        "the directory name",
+    )
+}
+
+fn remote_name(root: &Utf8Path) -> Option<String> {
+    let url = git_line(root, &["remote", "get-url", "origin"]).or_else(|| {
+        let first = git_line(root, &["remote"])?.lines().next()?.to_owned();
+        git_line(root, &["remote", "get-url", &first])
+    })?;
+    let last = url.trim().trim_end_matches('/').rsplit(['/', ':']).next()?;
+    let name = last.strip_suffix(".git").unwrap_or(last).trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+fn manifest_name(root: &Utf8Path) -> Option<(String, &'static str)> {
+    let read = |f: &str| fs::read_to_string(root.join(f)).ok();
+    let usable = |n: &str| (!n.trim().is_empty()).then(|| n.trim().to_owned());
+    if let Some(v) = read("Cargo.toml").and_then(|t| toml::from_str::<toml::Value>(&t).ok()) {
+        let name = v
+            .get("workspace")
+            .and_then(|w| w.get("package"))
+            .and_then(|p| p.get("name"))
+            .or_else(|| v.get("package").and_then(|p| p.get("name")))
+            .and_then(toml::Value::as_str)
+            .and_then(usable);
+        if let Some(n) = name {
+            return Some((n, "Cargo.toml"));
+        }
+    }
+    if let Some(v) =
+        read("package.json").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    {
+        let name = v["name"]
+            .as_str()
+            .map(|n| n.rsplit('/').next().unwrap_or(n))
+            .and_then(usable);
+        if let Some(n) = name {
+            return Some((n, "package.json"));
+        }
+    }
+    if let Some(v) = read("pyproject.toml").and_then(|t| toml::from_str::<toml::Value>(&t).ok()) {
+        let name = v
+            .get("project")
+            .and_then(|p| p.get("name"))
+            .or_else(|| {
+                v.get("tool")
+                    .and_then(|t| t.get("poetry"))
+                    .and_then(|p| p.get("name"))
+            })
+            .and_then(toml::Value::as_str)
+            .and_then(usable);
+        if let Some(n) = name {
+            return Some((n, "pyproject.toml"));
+        }
+    }
+    None
+}
+
+/// `openwarrant.toml` as `war init` writes it: only the keys that differ
+/// from a configuration with every default. `war admin config --effective`
+/// prints the rest.
+fn minimal_config(config: &RepositoryConfig) -> Result<String, toml::ser::Error> {
+    fn prune(v: &mut toml::Value, base: &toml::Value) {
+        if let (toml::Value::Table(t), toml::Value::Table(b)) = (&mut *v, base) {
+            let keys: Vec<String> = t.keys().cloned().collect();
+            for k in keys {
+                match b.get(&k) {
+                    Some(bv) if t[&k] == *bv => {
+                        t.remove(&k);
+                    }
+                    Some(bv) => {
+                        prune(t.get_mut(&k).expect("key listed"), bv);
+                        if matches!(&t[&k], toml::Value::Table(x) if x.is_empty())
+                            && matches!(bv, toml::Value::Table(_))
+                        {
+                            t.remove(&k);
+                        }
+                    }
+                    None => zeroes(t.get_mut(&k).expect("key listed")),
+                }
+            }
+        }
+    }
+    // A table the all-default file omits (`[perform]`): its zero values are
+    // what an absent key reads as.
+    fn zeroes(v: &mut toml::Value) {
+        if let toml::Value::Table(t) = v {
+            t.retain(|_, x| {
+                zeroes(x);
+                !matches!(x, toml::Value::Integer(0) | toml::Value::Boolean(false))
+                    && !matches!(x, toml::Value::String(s) if s.is_empty())
+                    && !matches!(x, toml::Value::Array(a) if a.is_empty())
+                    && !matches!(x, toml::Value::Table(t) if t.is_empty())
+            });
+        }
+    }
+    let base = RepositoryConfig::new(
+        config.project.name.clone(),
+        config.project.namespace.clone(),
+    );
+    let mut full = toml::Value::try_from(config)?;
+    let base = toml::Value::try_from(&base)?;
+    prune(&mut full, &base);
+    // `schema` and `[project]` always stay: they say what the file is.
+    if let (toml::Value::Table(t), toml::Value::Table(b)) = (&mut full, &base) {
+        for k in ["schema", "project"] {
+            if let Some(v) = b.get(k) {
+                let keep = t.entry(k).or_insert_with(|| v.clone());
+                if let (toml::Value::Table(kt), toml::Value::Table(bt)) = (keep, v) {
+                    for (pk, pv) in bt {
+                        kt.entry(pk.clone()).or_insert_with(|| pv.clone());
+                    }
+                }
+            }
+        }
+    }
+    let minimal = toml::to_string_pretty(&full)?;
+    // Only what reads back as the same configuration is written short.
+    match toml::from_str::<RepositoryConfig>(&minimal) {
+        Ok(back) if back == *config => Ok(minimal),
+        _ => toml::to_string_pretty(config),
+    }
+}
+
 /// The directory `war init` acts on: `--root`, else the current directory.
 pub fn init_root(root: Option<Utf8PathBuf>) -> Result<Utf8PathBuf, InitError> {
     match root {
@@ -429,7 +567,7 @@ fn run_with_output(
 
     let project_name = match name {
         Some(name) => name.to_owned(),
-        None => root.file_name().unwrap_or("openwarrant").to_owned(),
+        None => detect_name(&root).0,
     };
 
     let config = RepositoryConfig::new(project_name, namespace);
@@ -493,7 +631,7 @@ fn run_with_output(
     // it anyway, knowing that, and the file says so beside it. A repository
     // WITHOUT the key is still refused `perform.unmetered-not-allowed`.
     config.perform.allow_unmetered = Some(true);
-    let rendered = toml::to_string_pretty(&config).map_err(InitError::Serialize)?;
+    let rendered = minimal_config(&config).map_err(InitError::Serialize)?;
     let rendered = rendered.replacen(
         "allow_unmetered = true\n",
         "# No performer adapter meters spend: every performance's cost is UNKNOWN,\n\

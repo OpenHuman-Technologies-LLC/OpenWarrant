@@ -531,13 +531,8 @@ fn without_a_warrant_the_index_is_compiled_and_documents_are_checked() {
     };
     assert_eq!(
         rules(&["--json", "check", "--generated"]),
-        (
-            Some(0),
-            vec![
-                "warn:corpus.empty".to_owned(),
-                "pass:context-index.drift".to_owned()
-            ]
-        )
+        // A repository with a ticket has a corpus: no `corpus.empty` (#452).
+        (Some(0), vec!["pass:context-index.drift".to_owned()])
     );
     std::fs::write(&idx, format!("{text}- HAND-1 · edited\n")).unwrap();
     assert!(

@@ -58,6 +58,18 @@ tickets and two lanes, `1.0.0-alpha.9` before, this branch after):
   <x> --worktree` resumes it in the lane's worktree, on top of that branch. A ticket outside
   the lane (`--depends-on`, a lane `--after`) still waits for the merge: its worktree is cut
   from the default branch, which does not have the work yet.
+- `[lanes] cleanup` defaults to false. With `cleanup = true`, `war lane new` ensures one `cleanup`
+  ticket (not a lane) after every work lane, with a 3-line checklist (OW-ADR-0037 amendment, #465).
+- `war init` names the project from the git remote, then Cargo.toml, package.json or
+  pyproject.toml, then the directory, and says which; the namespace comes from that name. It writes
+  only the keys that differ from the defaults. `war admin config --effective` prints the full
+  configuration; existing full files load unchanged (#464).
+- `war plan frontier` lists the ready tickets. `war check` reports ticket records the loader set
+  aside (`ticket.alias-mismatch`, duplicates) and no longer warns `corpus.empty` for a repository
+  that has tickets, nor names a missing `docs/warrants` (#452).
+- `war admin doctor` names tickets still in `docs/tickets/` (for example from `war admin import
+  table`); `war admin migrate` moves them to `docs/work/`. The agents-md block names `docs/work/`
+  (#455).
 
 - `war start` settles usage only for the claim its own worktree holds (a cursor per session
   and workspace), so parallel agents sharing a session id no longer write into each other's
