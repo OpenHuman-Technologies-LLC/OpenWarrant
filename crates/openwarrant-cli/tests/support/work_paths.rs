@@ -43,3 +43,25 @@ pub fn at(path: PathBuf) -> PathBuf {
             .unwrap_or(path),
     }
 }
+
+/// OW-ADR-0038: ticket `id`'s local events (claims, releases, usage) in the
+/// git checkout at `root`, the text of the file; empty when there are none.
+pub fn local_events(root: &Path, id: &str) -> String {
+    let dotgit = root.join(".git");
+    let common = if dotgit.is_dir() {
+        dotgit
+    } else {
+        let text = std::fs::read_to_string(&dotgit).unwrap_or_default();
+        let gitdir = root.join(text.trim().trim_start_matches("gitdir:").trim());
+        std::fs::read_to_string(gitdir.join("commondir"))
+            .map(|c| gitdir.join(c.trim()))
+            .unwrap_or(gitdir)
+    };
+    std::fs::read_to_string(
+        common
+            .join("openwarrant/events")
+            .join(id)
+            .join("journal.jsonl"),
+    )
+    .unwrap_or_default()
+}

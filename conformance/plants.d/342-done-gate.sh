@@ -1,0 +1,147 @@
+# shellcheck shell=bash
+# OW-ADR-0038: the done gate per ticket, and claims kept local. Each claim
+# beside its refusal or negative case:
+#   an item tick with no test of its own runs nothing and ticks as claimed;
+#   the close runs [tickets] done_test, and a failing one refuses the close;
+#   an item's own test runs on a plain `war done` and decides it;
+#   the close says how many items done_test alone stands for, and says
+#   nothing when every item has a test;
+#   a pass is kept by (command, tree): an unchanged tree does not run it
+#   again, a changed one does;
+#   `war start` and a release leave no tracked diff and no absolute path,
+#   the claim is in the clone's local events, and a second claimer is still
+#   refused by the holder's name;
+#   a ticket closed on a branch is not claimable elsewhere while the branch
+#   exists, and is once the branch is gone.
+
+echo "== the done gate per ticket, claims local (OW-ADR-0038) =="
+for v in OPENWARRANT_SESSION_ID KATANA_SESSION_ID OPENCODE_SESSION_ID OPENCODE CODEX_THREAD_ID CODEX_SESSION_ID \
+         CLAUDE_CODE_SESSION_ID OPENWARRANT_ACTOR; do unset "$v"; done
+DG_T=$(mktemp -d)
+dg_ok() { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
+dg_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
+DG_WAR="$REPO_ROOT/${WAR#./}"
+DG_R="$DG_T/repo"
+dgw() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u OPENWARRANT_VERBOSE OPENWARRANT_NO_PROJECTS=1 \
+    OPENWARRANT_ACTOR="${DG_AS:-plant-agent}" "$DG_WAR" --root "${DG_AT:-$DG_R}" "$@" </dev/null; }
+dg_id() { python3 -c 'import json,sys; v=json.load(sys.stdin)["result"]; print(v["id"], *[i["id"] for i in v.get("items", [])])'; }
+dg_runs() { if [[ -f "$DG_T/count" ]]; then wc -l < "$DG_T/count" | tr -d ' '; else echo 0; fi; }
+dg_git() { git -C "$DG_R" -c user.name=plant -c user.email=plant@invalid -c commit.gpgsign=false "$@"; }
+
+mkdir -p "$DG_R"; git -C "$DG_R" init -q -b main .
+printf 'echo run >> "%s"\ntest -f ok\n' "$DG_T/count" > "$DG_R/check.sh"
+: > "$DG_R/ok"; printf 'one\n' > "$DG_R/src.txt"
+dgw init --namespace DG >/dev/null 2>&1
+dgw init --done-test "sh check.sh" >/dev/null 2>&1
+dg_git add -A; dg_git commit -qm init
+
+# ---- an item tick runs nothing; the close runs it, and a fail refuses it ---------
+read -r DG_ID DG_A DG_B <<<"$(dgw --json create "Two steps" -i a -i b | dg_id)"
+dgw start "$DG_ID" >/dev/null 2>&1
+DG_N=$(dg_runs)
+DG_OUT=$(dgw done "$DG_ID/$DG_A" 2>&1); DG_S=$?
+if [[ $DG_S -eq 0 && $(dg_runs) == "$DG_N" ]] && grep -qF 'ticked as claimed: nothing was checked' <<<"$DG_OUT"; then
+    dg_ok "an item tick runs nothing" "claimed, done_test not run"
+else
+    dg_fail "an item tick runs nothing" "exit $DG_S, runs $DG_N -> $(dg_runs): $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-200)"
+fi
+command rm -f "$DG_R/ok"
+DG_OUT=$(dgw done "$DG_ID/$DG_B" 2>&1); DG_S=$?
+DG_DOC=$(cat "$(tk "$DG_R/docs/tickets/$DG_ID.md")")
+if [[ $DG_S -eq 2 && $(dg_runs) == $((DG_N + 1)) ]] && grep -qF 'ticket.check-failed' <<<"$DG_OUT" \
+    && grep -q "^- \[ \] b" <<<"$DG_DOC"; then
+    dg_ok "a failing close is refused" "the last item: done_test ran, failed, nothing ticked"
+else
+    dg_fail "a failing close is refused" "exit $DG_S, runs $(dg_runs): $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-200)"
+fi
+: > "$DG_R/ok"
+DG_OUT=$(dgw done "$DG_ID/$DG_B" 2>&1); DG_S=$?
+if [[ $DG_S -eq 0 ]] && grep -qF 'ticked at observed: default passed' <<<"$DG_OUT" \
+    && grep -qxF '2 of 2 items have no test of their own; done_test is the only evidence' <<<"$DG_OUT"; then
+    dg_ok "the close runs it, and says so" "observed; 2 of 2 items have no test of their own"
+else
+    dg_fail "the close runs it, and says so" "exit $DG_S: $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-300)"
+fi
+
+# ---- an item's own test runs on a plain done; every item tested: no line ----------
+read -r DG_ID DG_A DG_B <<<"$(dgw --json create "Tested steps" -i a -i b | dg_id)"
+dgw plan add "$DG_ID/$DG_A" --test "test -f a.flag" >/dev/null 2>&1
+dgw plan add "$DG_ID/$DG_B" --test "test -f b.flag" >/dev/null 2>&1
+dgw start "$DG_ID" >/dev/null 2>&1
+DG_N=$(dg_runs)
+DG_OUT=$(dgw done "$DG_ID/$DG_A" 2>&1); DG_S=$?
+: > "$DG_R/a.flag"
+DG_OUT2=$(dgw done "$DG_ID/$DG_A" 2>&1); DG_S2=$?
+if [[ $DG_S -eq 2 && $DG_S2 -eq 0 && $(dg_runs) == "$DG_N" ]] && grep -qF 'check.failed' <<<"$DG_OUT" \
+    && grep -qF 'ticked at observed:' <<<"$DG_OUT2" && ! grep -q 'default' <<<"$DG_OUT2"; then
+    dg_ok "an item's own test decides it" "failing: refused; passing: observed; done_test not run"
+else
+    dg_fail "an item's own test decides it" "exit $DG_S/$DG_S2, runs $DG_N -> $(dg_runs): $(tr '\n' '|' <<<"$DG_OUT$DG_OUT2" | cut -c1-300)"
+fi
+: > "$DG_R/b.flag"
+DG_OUT=$(dgw done "$DG_ID/$DG_B" 2>&1); DG_S=$?
+if [[ $DG_S -eq 0 ]] && grep -qF 'default passed' <<<"$DG_OUT" && ! grep -q 'no test of their own' <<<"$DG_OUT"; then
+    dg_ok "every item tested: no warning" "the close ran done_test beside b's test, and named no untested item"
+else
+    dg_fail "every item tested: no warning" "exit $DG_S: $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-300)"
+fi
+
+# ---- a pass is kept by (command, tree) ----------------------------------------------
+read -r DG_X _ <<<"$(dgw --json create "First close" | dg_id)"
+read -r DG_Y _ <<<"$(dgw --json create "Second close" | dg_id)"
+read -r DG_Z _ <<<"$(dgw --json create "Third close" | dg_id)"
+for t in "$DG_X" "$DG_Y" "$DG_Z"; do dgw start "$t" >/dev/null 2>&1; done
+dgw done "$DG_X" >/dev/null 2>&1
+DG_N=$(dg_runs)
+DG_OUT=$(dgw done "$DG_Y" 2>&1); DG_S=$?
+printf 'two\n' >> "$DG_R/src.txt"
+DG_OUT2=$(dgw done "$DG_Z" 2>&1); DG_S2=$?
+DG_CACHE=$(ls "$DG_R/.git/openwarrant/done-test/" 2>/dev/null | wc -l)
+if [[ $DG_S -eq 0 && $DG_S2 -eq 0 && $DG_CACHE -ge 1 ]] && grep -qE 'default passed at [0-9a-f-]+, tree unchanged' <<<"$DG_OUT" \
+    && [[ $(dg_runs) == $((DG_N + 1)) ]] && ! grep -q 'tree unchanged' <<<"$DG_OUT2"; then
+    dg_ok "a pass is kept by tree" "unchanged: not run, said in one line; one changed file: run again"
+else
+    dg_fail "a pass is kept by tree" "exit $DG_S/$DG_S2, runs $DG_N -> $(dg_runs), cache $DG_CACHE: $(tr '\n' '|' <<<"$DG_OUT" | cut -c1-200)"
+fi
+
+# ---- war start leaves no tracked diff; the claim race still names its holder ---------
+dg_git add -A; dg_git commit -qm work
+read -r DG_ID _ <<<"$(dgw --json create "Claimed" | dg_id)"
+dg_git add -A; dg_git commit -qm ticket
+DG_AS=alice dgw start "$DG_ID" >/dev/null 2>&1; DG_S=$?
+DG_DIFF=$(dg_git status --porcelain)
+DG_ERR=$(DG_AS=bob dgw start "$DG_ID" 2>&1); DG_S2=$?
+DG_AS=alice dgw admin release "$DG_ID" >/dev/null 2>&1; DG_S3=$?
+DG_DIFF2=$(dg_git status --porcelain)
+# check.sh names the plant's own counter; every other tracked file is the tool's.
+DG_LEAK=$(dg_git ls-files -z -- ':!check.sh' | (cd "$DG_R" && xargs -0 grep -l -F "$DG_T" 2>/dev/null) | head -3)
+if [[ $DG_S -eq 0 && -z "$DG_DIFF" && $DG_S3 -eq 0 && -z "$DG_DIFF2" && -z "$DG_LEAK" ]] \
+    && grep -q '"work.claimed"' "$(ev "$DG_R" "$DG_ID")" && grep -q '"work.released"' "$(ev "$DG_R" "$DG_ID")" \
+    && [[ $DG_S2 -eq 2 ]] && grep -qF 'work.claimed-by-other' <<<"$DG_ERR" && grep -qF 'alice' <<<"$DG_ERR"; then
+    dg_ok "war start leaves no tracked diff" "claim and release local; bob refused naming alice; no absolute path tracked"
+else
+    dg_fail "war start leaves no tracked diff" "start $DG_S, bob $DG_S2, release $DG_S3; diff '$DG_DIFF' '$DG_DIFF2'; leak '$DG_LEAK': $DG_ERR"
+fi
+
+# ---- done on a branch: held until it merges ------------------------------------------
+read -r DG_ID _ <<<"$(dgw --json create "On a branch" | dg_id)"
+dg_git add -A; dg_git commit -qm branch-ticket
+dg_git worktree add -q "$DG_T/wt" -b feat >/dev/null 2>&1
+DG_AT="$DG_T/wt" dgw start "$DG_ID" >/dev/null 2>&1
+DG_AT="$DG_T/wt" dgw done "$DG_ID" >/dev/null 2>&1; DG_S=$?
+DG_ERR=$(DG_AS=bob dgw start "$DG_ID" 2>&1); DG_S2=$?
+DG_READY=$(dgw --json view ready 2>/dev/null)
+dg_git worktree remove --force "$DG_T/wt" >/dev/null 2>&1
+dg_git branch -q -D feat >/dev/null 2>&1
+DG_OUT=$(DG_AS=bob dgw start "$DG_ID" 2>&1); DG_S3=$?
+if [[ $DG_S -eq 0 && $DG_S2 -eq 2 && $DG_S3 -eq 0 ]] \
+    && grep -qF "$DG_ID is done on branch feat, waiting for its merge" <<<"$DG_ERR" && ! grep -qF "\"$DG_ID\"" <<<"$DG_READY"; then
+    dg_ok "done on a branch holds the work" "not ready and refused naming feat; feat deleted unmerged: claimable again"
+else
+    dg_fail "done on a branch holds the work" "done $DG_S, bob $DG_S2 then $DG_S3: $(tr '\n' '|' <<<"$DG_ERR$DG_OUT" | cut -c1-300)"
+fi
+
+command rm -rf "$DG_T"
+unset DG_T DG_WAR DG_R DG_AS DG_AT DG_ID DG_A DG_B DG_X DG_Y DG_Z DG_N DG_S DG_S2 DG_S3 DG_OUT DG_OUT2 DG_ERR \
+    DG_DOC DG_CACHE DG_DIFF DG_DIFF2 DG_LEAK DG_READY
+unset -f dg_ok dg_fail dgw dg_id dg_runs dg_git

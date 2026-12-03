@@ -180,6 +180,14 @@ fn events(root: &Path, alias: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// OW-ADR-0038: the document's local events (claims, releases).
+fn local(root: &Path, alias: &str) -> Vec<serde_json::Value> {
+    crate::work_paths::local_events(root, alias)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
 /// A v2 line as a tracker writes it (§11.2), its key over its content.
 fn line(uuid: &str, id: &str, actor: &str, at: &str, ty: &str, payload: &str) -> String {
     use sha2::Digest as _;
@@ -252,7 +260,8 @@ fn states_are_reported_by_family_and_unknown_when_the_journal_is_newer() {
     assert!(found(&v, "work.").is_empty(), "{v}");
 
     // A v3 line: UNKNOWN, and t-0d61d's states are not reported at all.
-    let mut text = std::fs::read_to_string(journal_path(&root, "t-0d61d")).unwrap();
+    // Only a claim was made: the tracked journal may not exist yet.
+    let mut text = std::fs::read_to_string(journal_path(&root, "t-0d61d")).unwrap_or_default();
     text.push_str(
         &line(
             U1,
@@ -427,7 +436,10 @@ fn episode_counts_the_same_fact_happening_again() {
         let v = json(&root, alice, &args);
         assert_eq!(v["exit_code"], 0, "{args:?}: {v}");
     }
-    let got: Vec<(String, u64)> = events(&root, "t-0d61d")
+    // OW-ADR-0038: claims are counted in the local events, the rest in the
+    // tracked journal.
+    let both = [local(&root, "t-0d61d"), events(&root, "t-0d61d")].concat();
+    let got: Vec<(String, u64)> = both
         .iter()
         .map(|e| {
             (
@@ -440,9 +452,9 @@ fn episode_counts_the_same_fact_happening_again() {
         .collect();
     let want: Vec<(String, u64)> = [
         ("work.claimed", 0),
+        ("work.claimed", 1),
         ("work.item_done", 0),
         ("work.item_reopened", 0),
-        ("work.claimed", 1),
         ("work.item_done", 1),
     ]
     .iter()
@@ -532,7 +544,7 @@ fn a_document_claim_is_refused_while_another_holds_an_item() {
     assert_eq!(bob["exit_code"], 0, "{bob}");
     // The claim is dated when it acted (`--at`).
     assert_eq!(
-        events(&root, "t-0d61d")[0]["payload"]["since"],
+        local(&root, "t-0d61d")[0]["payload"]["since"],
         "2026-10-14T09:50:00Z"
     );
     let alice = json(&root, Some("alice"), &["claim", "t-0d61d", "--at", AT]);

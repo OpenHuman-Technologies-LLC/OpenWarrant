@@ -1045,10 +1045,9 @@ fn window_payload(
 
 /// The latest `since` this journal's claims of `target` (or its ticket) give.
 fn claimed_since(t: &crate::ticket::Ticket, target: &str) -> Option<String> {
-    let journal = crate::journal_cmd::load(&t.dir).ok()?;
+    let journal = crate::ticket::claim::events_of(t).ok()?;
     let ticket = target.split('/').next().unwrap_or(target);
     journal
-        .events
         .iter()
         .filter(|e| {
             crate::journal_cmd::work_type(&e.event_type) == crate::ticket::event::CLAIMED

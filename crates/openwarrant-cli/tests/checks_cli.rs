@@ -639,38 +639,42 @@ fn done_runs_the_repository_default_where_the_ticket_declares_no_check() {
             .status
             .success()
     );
-    // The default fails: nothing ticked, the run journalled.
-    let v = json(&root, Some("bob"), &["done", "t-0c01/i-0c02"]);
-    assert!(rules(&v).contains(&"ticket.check-failed".to_owned()), "{v}");
-    assert!(
-        doc(&root).contains("- [ ] second (i-0c02)"),
-        "{}",
-        doc(&root)
-    );
-    assert_eq!(of_type(&events(&root), "work.check_run").len(), 1);
-    // It passes: ticked at observed, and said so.
-    std::fs::write(root.join("ok"), "").unwrap();
+    // OW-ADR-0038: an item with no test of its own that does not close the
+    // ticket ticks as claimed, and nothing runs.
     let o = war(&root, Some("bob"), &["done", "t-0c01/i-0c02"]);
     assert!(o.status.success(), "{}", said(&o));
     assert!(
-        said(&o).contains("ticked at observed: default passed"),
+        said(&o).contains("ticked as claimed: nothing was checked"),
+        "{}",
+        said(&o)
+    );
+    assert!(of_type(&events(&root), "work.check_run").is_empty());
+    // The close runs the item's own check first: it fails, nothing ticked.
+    let v = json(&root, Some("bob"), &["done", "t-0c01/i-0c01"]);
+    assert!(rules(&v).contains(&"check.failed".to_owned()), "{v}");
+    assert!(doc(&root).contains("- [ ] first (i-0c01)"));
+    // Its own check passes and the default fails: the close is refused.
+    std::fs::write(root.join("flag"), "").unwrap();
+    let v = json(&root, Some("bob"), &["done", "t-0c01/i-0c01"]);
+    assert!(rules(&v).contains(&"ticket.check-failed".to_owned()), "{v}");
+    assert!(doc(&root).contains("- [ ] first (i-0c01)"));
+    // Both pass: ticked at observed, both said, and the one untested item named.
+    std::fs::write(root.join("ok"), "").unwrap();
+    let o = war(&root, Some("bob"), &["done", "t-0c01/i-0c01"]);
+    assert!(o.status.success(), "{}", said(&o));
+    assert!(
+        said(&o).contains("ticked at observed: t-0c01/CHK-a passed; default passed")
+            && said(&o)
+                .contains("1 of 2 items have no test of their own; done_test is the only evidence"),
         "{}",
         said(&o)
     );
     assert!(
-        doc(&root).contains("- [x] second (i-0c02) — done by bob, ")
+        doc(&root).contains("- [x] first (i-0c01) — done by bob, ")
             && doc(&root).contains("[observed]"),
         "{}",
         doc(&root)
     );
-    // The ticket's own check decides its item: the default (which passes)
-    // does not stand in for it, and is not run for it.
-    let v = json(&root, Some("bob"), &["done", "t-0c01/i-0c01"]);
-    assert!(rules(&v).contains(&"check.failed".to_owned()), "{v}");
-    assert!(doc(&root).contains("- [ ] first (i-0c01)"));
-    std::fs::write(root.join("flag"), "").unwrap();
-    let v = json(&root, Some("bob"), &["done", "t-0c01/i-0c01"]);
-    assert_eq!(v["exit_code"], 0, "{v}");
     let ev = events(&root);
     let dones = of_type(&ev, "work.item_done");
     let default_of = |item: &str| {
@@ -680,8 +684,8 @@ fn done_runs_the_repository_default_where_the_ticket_declares_no_check() {
             .map(|e| e["payload"]["default"].clone())
             .unwrap()
     };
-    assert_eq!(default_of("i-0c02")["cmd"], "test -f ok");
-    assert!(default_of("i-0c01").is_null(), "{}", default_of("i-0c01"));
+    assert_eq!(default_of("i-0c01")["cmd"], "test -f ok");
+    assert!(default_of("i-0c02").is_null(), "{}", default_of("i-0c02"));
     std::fs::remove_dir_all(&root).ok();
 
     // No key: the tick is claimed, in the words it always had.
@@ -703,10 +707,11 @@ fn done_runs_the_repository_default_where_the_ticket_declares_no_check() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// The default runs once per `war done`, and a pass is reused only while
-/// nothing changed: an edit between two items runs it again.
+/// The default runs once per `war done`, and only at the close
+/// (OW-ADR-0038); the pass cache is exercised by conformance/plants.d/
+/// 340-done-gate.sh.
 #[test]
-fn the_default_runs_once_per_done_and_again_after_any_change() {
+fn the_default_runs_once_per_done_and_only_at_the_close() {
     let runs = |count: &Path| {
         std::fs::read_to_string(count)
             .unwrap_or_default()
@@ -745,36 +750,24 @@ fn the_default_runs_once_per_done_and_again_after_any_change() {
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_file(&count).ok();
 
-    // Item by item with nothing changed between: the pass is reused, and said.
-    let (root, count) = setup("default-reuse");
+    // OW-ADR-0038: item by item, the first ticks as claimed and runs
+    // nothing; the close runs it once.
+    let (root, count) = setup("default-close");
+    let o = war(&root, Some("bob"), &["done", "t-0c01/i-0c01"]);
     assert!(
-        war(&root, Some("bob"), &["done", "t-0c01/i-0c01"])
-            .status
-            .success()
-    );
-    let o = war(&root, Some("bob"), &["done", "t-0c01/i-0c02"]);
-    assert!(o.status.success(), "{}", said(&o));
-    assert!(said(&o).contains("not rerun"), "{}", said(&o));
-    assert_eq!(runs(&count), 1);
-    assert_eq!(doc(&root).matches("[observed]").count(), 2);
-    std::fs::remove_dir_all(&root).ok();
-    std::fs::remove_file(&count).ok();
-
-    // An edit between: it runs again.
-    let (root, count) = setup("default-rerun");
-    assert!(
-        war(&root, Some("bob"), &["done", "t-0c01/i-0c01"])
-            .status
-            .success()
-    );
-    std::fs::write(root.join("new.txt"), "changed").unwrap();
-    let o = war(&root, Some("bob"), &["done", "t-0c01/i-0c02"]);
-    assert!(
-        o.status.success() && !said(&o).contains("not rerun"),
+        o.status.success() && said(&o).contains("ticked as claimed"),
         "{}",
         said(&o)
     );
-    assert_eq!(runs(&count), 2);
+    assert_eq!(runs(&count), 0);
+    let o = war(&root, Some("bob"), &["done", "t-0c01/i-0c02"]);
+    assert!(
+        o.status.success() && said(&o).contains("ticked at observed: default passed"),
+        "{}",
+        said(&o)
+    );
+    assert_eq!(runs(&count), 1);
+    assert_eq!(doc(&root).matches("[observed]").count(), 1);
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_file(&count).ok();
 }

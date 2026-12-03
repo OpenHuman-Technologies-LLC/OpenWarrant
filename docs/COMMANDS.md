@@ -16,9 +16,10 @@ and keep their report envelope's command name.
 Bare `war` opens the human TUI. Agents use explicit commands with `--json`.
 
 `war init` records the repository's test as `[tickets] done_test` when it finds
-one (`war init --done-test ["<command>"]` sets it later), and `war done` then
-runs it on work with no check of its own: a pass ticks at observed, a failure
-ticks nothing. A `war done` that finishes a Warrant ends with `next: <id> <title>`
+one (`war init --done-test ["<command>"]` sets it later), and the `war done`
+that closes a ticket then runs it, once, unless the ticket has a check of its
+own: a pass ticks at observed, a failure ticks nothing, and a pass on an
+unchanged tree is not run again. An item tick runs only the item's own test. A `war done` that finishes a Warrant ends with `next: <id> <title>`
 when something is ready, `war status` names the first two ready Warrants, and
 `war view prime --ready` prints the ready rows alone (docs/TICKETS.md, "For
 agents").

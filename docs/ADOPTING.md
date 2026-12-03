@@ -43,8 +43,8 @@ below was run as written in a scratch repository on alpha.9.
 
    `--done-test` records `[tickets] done_test`; with no command it uses the
    test it finds (`cargo test` for a Cargo repository), or pass your own as
-   `--done-test "<command>"`. A plain `war done` runs it and finishes the work
-   only on a pass. `--claims-remote` records `[claims] remote`: claims and
+   `--done-test "<command>"`. The `war done` that closes a ticket runs it and
+   finishes the work only on a pass. `--claims-remote` records `[claims] remote`: claims and
    new tickets reach every clone through that git remote. Commit
    `openwarrant.toml` so every clone shares both.
 3. **Move existing tickets, if any are in `docs/tickets/`.** Look first, then move:

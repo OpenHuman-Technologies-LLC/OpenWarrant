@@ -117,10 +117,12 @@ ST_NLOST=$(cat "$ST_TMP"/log/*.lost | wc -l)
 ST_BAD=$(cat "$ST_TMP"/log/*.bad)
 # The journals of every checkout, and the remote's refs, by item.
 for at in "${ST_AT[@]}"; do
-    for ST_J in "$at"/docs/tickets/*/journal.jsonl "$at"/docs/work/*/journal.jsonl; do
+    # and the clone's local events (OW-ADR-0038), where claims are kept
+    ST_EV=$(dirname "$(dirname "$(ev "$at" x)")")
+    for ST_J in "$at"/docs/tickets/*/journal.jsonl "$at"/docs/work/*/journal.jsonl "$ST_EV"/*/journal.jsonl; do
         [[ ! -f "$ST_J" ]] || printf '%s\n' "$ST_J"
     done
-done >"$ST_TMP/journals"
+done | sort -u >"$ST_TMP/journals"
 ST_JCOUNT=$(python3 - "$ST_TMP/pool" "$ST_TMP/journals" <<'PY'
 import json, sys
 pool = set(open(sys.argv[1]).read().split())
@@ -183,7 +185,7 @@ sleep 6
 ST_OUT=$(st_war "$ST_TMP/c1" claim "$ST_V" --as heir 2>&1); ST_S3=$?
 ST_VREF=$(git -C "$ST_TMP/bare.git" log -1 --format=%B "refs/openwarrant/claims/${ST_V/\//--}" 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["actor"])' 2>/dev/null)
-ST_VJ=$(grep '"work.claim_reclaimed"' "$(tk "$ST_TMP/c1/docs/tickets/${ST_V%%/*}/journal.jsonl")")
+ST_VJ=$(grep '"work.claim_reclaimed"' "$(ev "$ST_TMP/c1" "${ST_V%%/*}")")
 if [[ $ST_S -eq 0 && $ST_S2 -eq 2 && $ST_S3 -eq 0 && "$ST_VREF" == heir ]] && grep -q 'claimed on the remote .origin. by victim' <<<"$ST_ERR" \
     && grep -q 'reclaimed from victim' <<<"$ST_OUT" && grep -q '"from":"victim"' <<<"$ST_VJ"; then
     st_ok "a killed holder's item is reclaimed" "6 s in, heartbeating: heir refused by name; killed, its 5 s lease ran out: heir reclaimed it across the remote, journalled from victim"

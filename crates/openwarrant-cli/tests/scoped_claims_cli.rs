@@ -54,13 +54,16 @@ fn shared_checkout_refuses_overlapping_scopes_before_the_second_claim() {
         root.path().canonicalize().unwrap().to_str().unwrap()
     );
     assert!(first["result"]["coordination"]["session"].is_string());
-    let journal = std::fs::read_to_string(crate::work_paths::at(
+    // OW-ADR-0038: the claim is journalled locally, never in the tracked file.
+    let tracked = std::fs::read_to_string(crate::work_paths::at(
         root.path()
             .join("docs/tickets")
             .join(&a)
             .join("journal.jsonl"),
     ))
-    .unwrap();
+    .unwrap_or_default();
+    assert!(!tracked.contains("work.claimed"), "{tracked}");
+    let journal = crate::work_paths::local_events(root.path(), &a);
     let recorded = journal
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
