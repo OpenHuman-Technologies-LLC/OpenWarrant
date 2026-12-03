@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwarrant.dev/schemas/format/records/plan.v1.json",
+  "title": "oh.war/plan/v1",
+  "description": "Hand-written and normative for `oh.war/plan/v1`, a plan as `war plan lane show <plan> --json` reads it (OW-ADR-0040): the lanes of `docs/plans/<name>.md` with their paths and items, each item with the checks that evaluate it, the checks with their tests, what each lane was applied as, and the problems the plan's rules found. Where this schema and the prose of OW-ADR-0040 (and FORMAT-1.0 sections 3 and 12, whose records the plan is written in) disagree, the prose wins and this schema is the defect. Not expressed here: that every item id is unique in the plan, that each `checks` entry names a check of the plan that evaluates the item, that `after` and `evaluates` name ids of the plan, and that lanes not in sequence have disjoint paths; those are the plan's rules (`plan.*`), reported in `problems`.",
+  "$comment": "Written from crates/openwarrant-cli/src/ticket/plan_doc.rs: `Plan`, `PlanLane`, `PlanItem`, `PlanCheck`, `Applied`, `Problem`.",
+  "x-oh-war-schema": "oh.war/plan/v1",
+  "type": "object",
+  "required": ["schema", "path", "lanes", "checks", "problems"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "oh.war/plan/v1" },
+    "path": {
+      "description": "The plan's repository-relative path.",
+      "type": "string",
+      "pattern": "^[^/].*\\.md$"
+    },
+    "title": { "type": "string" },
+    "summary": { "type": "string", "maxLength": 200 },
+    "lanes": { "type": "array", "items": { "$ref": "#/$defs/lane" } },
+    "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
+    "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } }
+  },
+  "$defs": {
+    "line": { "type": "integer", "minimum": 1 },
+    "lane": {
+      "type": "object",
+      "required": ["id", "name", "title", "line", "paths", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^L-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$" },
+        "name": { "type": "string" },
+        "title": { "type": "string" },
+        "line": { "$ref": "#/$defs/line" },
+        "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "after": {
+          "description": "The lanes it runs after (`depends_on`), by plan id.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "for": { "type": "string" },
+        "reuse": { "type": "array", "items": { "type": "string" } },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
+        "applied": {
+          "type": "object",
+          "required": ["lane"],
+          "additionalProperties": false,
+          "properties": {
+            "lane": { "type": "string" },
+            "ticket": { "type": "string" }
+          }
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["id", "text", "checks", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The item's id (FORMAT-1.0 section 5); null when the line has none, which `plan.item-id-missing` refuses.",
+          "oneOf": [
+            { "type": "string", "pattern": "^i-[0-9a-f]{3,16}$" },
+            { "type": "null" }
+          ]
+        },
+        "text": { "type": "string" },
+        "after": { "type": "array", "items": { "type": "string" } },
+        "checks": {
+          "description": "The checks that evaluate it; empty is refused (`plan.item-unchecked`).",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "line": { "$ref": "#/$defs/line" }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "title", "line", "evaluates"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(-[A-Za-z0-9]+)+$" },
+        "title": { "type": "string" },
+        "line": { "$ref": "#/$defs/line" },
+        "run": {
+          "description": "The test: absent is refused (`plan.check-untested`).",
+          "type": "string",
+          "minLength": 1
+        },
+        "on": { "type": "string" },
+        "timeout": { "type": "string", "pattern": "^[0-9]+$" },
+        "gating": { "enum": ["true", "false"] },
+        "evaluates": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "problem": {
+      "type": "object",
+      "required": ["rule", "severity", "line", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "rule": { "type": "string", "pattern": "^[a-z]+(\\.[a-z0-9-]+)+$" },
+        "severity": { "enum": ["error", "warning"] },
+        "line": { "$ref": "#/$defs/line" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}
