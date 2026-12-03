@@ -5,18 +5,21 @@ How much rigour a repository asks for is a **repo preset** plus **roles**
 admin can vibe, and an outsider writes a formal Warrant that `war check`
 passes. Ordinary coding still needs no Warrant at all.
 
-Plain `war init` writes the **vibe** preset: no signatures, no required PR
-gate, and `war done` claims an unclaimed item itself. `war init --team` or
-`--regulated` asks for more; `war init --program` (the sign-off scaffold)
-writes no preset unless one is named.
+Plain `war init` writes no preset: `openwarrant.toml` holds `schema`, `[project]`
+and only keys that differ from the defaults. A preset is written when you ask
+for one: `war init --vibe` (no signatures, no required PR gate, and `war done`
+claims an unclaimed item itself), `--team` or `--regulated` (more), or `war
+admin preset <name>` later. `war init --dry-run` shows the file first.
 
-A repository with no `[preset]` and no `[roles]` table behaves exactly as it
-did before presets existed. `war init --no-preset` writes neither.
+A repository with no `[preset]` and no `[roles]` table is held to the defaults,
+as it was before presets existed. One that already carries them loads and
+behaves as before. `war init --no-preset` is kept for scripts and does nothing
+extra.
 
 ## Choosing a preset
 
 ```bash
-war init                 # vibe; or --team, --regulated, --no-preset
+war init --vibe          # or --team, --regulated; plain `war init` writes none
 war admin preset         # what is in force, and what follows from it
 war admin preset team    # switch an existing repository (`none` removes it)
 ```

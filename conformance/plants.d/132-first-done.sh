@@ -16,7 +16,7 @@
 # - Refused, by name, with nothing ticked: the done before the claim
 #   (`ticket.not-claimed`) and a done of an id that names nothing
 #   (`ticket.unknown`).
-# - M14: under vibe (plain `war init`), the first done is three daily verbs, and the
+# - M14: under vibe (`war init --vibe`), the first done is three daily verbs, and the
 #   journal holds `work.claimed` then `work.item_done`. Refused even
 #   there, by name: a done of an item another agent holds
 #   (`work.claimed-by-other`) and of an item that waits on another
@@ -77,7 +77,7 @@ git -C "$FD_VROOT" init -q .
 fdv() { (cd "$FD_VROOT" && env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u OPENWARRANT_ACTOR \
     OPENWARRANT_NO_PROJECTS=1 "$FD_WAR" "$@" </dev/null); }
 FD_VSTEPS=()
-FD_VSTEPS+=(init); fdv init >/dev/null 2>&1; FD_VI=$?
+FD_VSTEPS+=(init); fdv init --vibe >/dev/null 2>&1; FD_VI=$?
 FD_VSTEPS+=(create); FD_VOUT=$(fdv create --json "Fix the login redirect" 2>/dev/null); FD_VC=$?
 FD_VID=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["result"]["id"])' "$FD_VOUT" 2>/dev/null)
 FD_VSTEPS+=(done); FD_VDONE=$(fdv done "$FD_VID" 2>&1); FD_VD=$?

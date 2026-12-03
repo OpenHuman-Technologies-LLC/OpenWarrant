@@ -110,7 +110,10 @@ fi
 # No commits: no [adoption] table, and the three lines it always printed.
 AD_C="$AD_TMP/fresh"
 mkdir -p "$AD_C" && git -C "$AD_C" init -q .
-AD_OUT=$(cd "$AD_C" && "$AD_WAR" init --program Acme --namespace ACME 2>&1)
+# The three lines hold only where opencode is nowhere: a clean HOME, no XDG_CONFIG_HOME,
+# a PATH of git alone, no OPENCODE* (#496: init also finds a user-level opencode).
+mkdir -p "$AD_TMP/clean/bin" "$AD_TMP/clean/home" && ln -sf "$(command -v git)" "$AD_TMP/clean/bin/git"
+AD_OUT=$(cd "$AD_C" && env -u XDG_CONFIG_HOME -u OPENCODE -u OPENCODE_SESSION_ID HOME="$AD_TMP/clean/home" PATH="$AD_TMP/clean/bin" "$AD_WAR" init --program Acme --namespace ACME 2>&1)
 AD_STATUS=$?
 if [[ $AD_STATUS -eq 0 ]] && ! grep -q 'adoption' "$AD_C/openwarrant.toml" \
     && [[ $(wc -l <<<"$AD_OUT") -eq 3 ]] && ! grep -q 'baseline' <<<"$AD_OUT"; then

@@ -62,6 +62,24 @@ impl fmt::Display for InitError {
     }
 }
 
+impl InitError {
+    /// The rule a refusal is named by: `war init --dry-run` says `would
+    /// refuse: <rule>`, and the report carries it.
+    #[must_use]
+    pub fn rule(&self) -> &'static str {
+        match self {
+            Self::Namespace(_) => "init.namespace",
+            Self::AlreadyInitialized { .. } => "init.already-initialized",
+            Self::RootMissing { .. } => "init.root-missing",
+            Self::NonUtf8Path => "init.non-utf8-path",
+            Self::Io { .. } => "init.io",
+            Self::Serialize(_) => "init.serialize",
+            Self::Baseline { .. } => "init.baseline",
+            Self::Ci(_) => "init.ci",
+        }
+    }
+}
+
 impl std::error::Error for InitError {}
 
 pub fn run(
@@ -532,14 +550,23 @@ pub(crate) fn run_with_messages(
     Ok(messages)
 }
 
-fn run_with_output(
+/// What `war init` settles before it writes anything: the root, the
+/// configuration it would write and the adoption baseline. Every refusal that
+/// does not depend on a write is raised here, so `--dry-run` raises the same.
+struct Prepared {
+    root: Utf8PathBuf,
+    config_path: Utf8PathBuf,
+    config: RepositoryConfig,
+    recorded: Option<String>,
+    found: History,
+}
+
+fn prepare(
     namespace: &str,
     name: Option<&str>,
     root: Option<Utf8PathBuf>,
     baseline: Baseline<'_>,
-    start_hint: bool,
-    emit: &mut impl FnMut(String),
-) -> Result<Option<String>, InitError> {
+) -> Result<Prepared, InitError> {
     let root = match root {
         Some(path) => path,
         None => {
@@ -550,35 +577,28 @@ fn run_with_output(
             Utf8PathBuf::from_path_buf(cwd).map_err(|_| InitError::NonUtf8Path)?
         }
     };
-
     if !root.is_dir() {
         return Err(InitError::RootMissing { path: root });
     }
-
     let config_path = root.join(CONFIG_FILE);
     // Refuse rather than clobber. A repository's namespace is baked into every
     // local alias already written; silently rewriting it would orphan them.
     if config_path.exists() {
         return Err(InitError::AlreadyInitialized { path: config_path });
     }
-
     let namespace = Namespace::parse(namespace).map_err(InitError::Namespace)?;
-
     let project_name = match name {
         Some(name) => name.to_owned(),
         None => detect_name(&root).0,
     };
-
-    let config = RepositoryConfig::new(project_name, namespace);
+    let mut config = RepositoryConfig::new(project_name, namespace);
     // Validate what we are about to write. `war init` producing a file that
     // `war check` would reject is the kind of inconsistency that teaches people
     // to distrust the tool.
     config.validate().map_err(InitError::Namespace)?;
-
-    // OW-WAR-0124: where governed work begins. Resolved — and a bad
-    // `--baseline` refused — before anything is written.
+    // OW-WAR-0124: where governed work begins. Resolved - and a bad
+    // `--baseline` refused - before anything is written.
     let found = history(&root);
-    let mut config = config;
     let recorded = match (baseline, &found) {
         (Baseline::Named(named), _) => Some(resolve_baseline(&root, named)?),
         (
@@ -592,6 +612,41 @@ fn run_with_output(
     config.adoption = recorded
         .clone()
         .map(|baseline| openwarrant_core::config::AdoptionPolicy { baseline });
+    Ok(Prepared {
+        root,
+        config_path,
+        config,
+        recorded,
+        found,
+    })
+}
+
+/// The text `war init` writes to `openwarrant.toml`: `schema`, `[project]` and
+/// only the keys that differ from the defaults. No preset, roles or perform
+/// table: those are written when one is chosen (`--vibe`, `--team`,
+/// `--regulated`, `war admin preset`) or set (`war admin config`).
+fn render_config(config: &RepositoryConfig) -> Result<String, InitError> {
+    Ok(format!(
+        "# Only keys that differ from the defaults; `war admin config --effective` shows all.\n{}",
+        minimal_config(config).map_err(InitError::Serialize)?
+    ))
+}
+
+fn run_with_output(
+    namespace: &str,
+    name: Option<&str>,
+    root: Option<Utf8PathBuf>,
+    baseline: Baseline<'_>,
+    start_hint: bool,
+    emit: &mut impl FnMut(String),
+) -> Result<Option<String>, InitError> {
+    let Prepared {
+        root,
+        config_path,
+        config,
+        recorded,
+        found,
+    } = prepare(namespace, name, root, baseline)?;
     let adrs = adr_dirs(&root);
 
     // AM-001 (the owner's decision of 2026-09-24): a program is a git
@@ -625,20 +680,7 @@ fn run_with_output(
         History::Inside { .. } => {}
     }
 
-    // OW-WAR-0132 AM-002: a new program can perform. No performer adapter
-    // meters spend, so every performance's cost is UNKNOWN; the key says run
-    // it anyway, knowing that (docs/HOTLINE.md). A repository WITHOUT the key
-    // is still refused `perform.unmetered-not-allowed`.
-    config.perform.allow_unmetered = Some(true);
-    let rendered = format!(
-        "# Only keys that differ from the defaults; `war admin config --effective` shows all.\n{}",
-        minimal_config(&config).map_err(InitError::Serialize)?
-    )
-    .replacen(
-        "allow_unmetered = true\n",
-        "# Spend is UNKNOWN (no adapter meters it), never 0; true runs it anyway.\nallow_unmetered = true\n",
-        1,
-    );
+    let rendered = render_config(&config)?;
     fs::write(&config_path, rendered).map_err(|source| InitError::Io {
         context: format!("could not write {config_path}"),
         source,
@@ -789,6 +831,35 @@ pub enum DoneTest<'a> {
 /// bytes. Returns the lines to print (none when nothing was found to record).
 pub fn set_done_test(root: &Utf8Path, asked: DoneTest<'_>) -> Result<Vec<String>, InitError> {
     let config_path = root.join(CONFIG_FILE);
+    let text = fs::read_to_string(&config_path).map_err(|e| InitError::Io {
+        context: format!("could not set [tickets] done_test in {config_path}"),
+        source: e,
+    })?;
+    let Some((out, cmd)) = done_test_rewrite(root, asked, &text)? else {
+        return Ok(Vec::new());
+    };
+    if out != text {
+        fs::write(&config_path, &out).map_err(|e| InitError::Io {
+            context: format!("could not set [tickets] done_test in {config_path}"),
+            source: e,
+        })?;
+    }
+    Ok(vec![format!(
+        "[tickets] done_test = {}: `war done` runs it and ticks at observed when it passes, \
+         nothing when it fails; delete the line to turn it off",
+        toml::Value::String(cmd)
+    )])
+}
+
+/// `text` with `[tickets] done_test` set as `asked`, and the command; `None`
+/// when nothing was found to record. Pure over `text`, so `--dry-run` shows
+/// the file `set_done_test` would write.
+fn done_test_rewrite(
+    root: &Utf8Path,
+    asked: DoneTest<'_>,
+    text: &str,
+) -> Result<Option<(String, String)>, InitError> {
+    let config_path = root.join(CONFIG_FILE);
     let fail = |why: String| InitError::Io {
         context: format!("could not set [tickets] done_test in {config_path}"),
         source: std::io::Error::other(why),
@@ -797,7 +868,7 @@ pub fn set_done_test(root: &Utf8Path, asked: DoneTest<'_>) -> Result<Vec<String>
         DoneTest::Named(cmd) => cmd.trim().to_owned(),
         DoneTest::Detected | DoneTest::IfDetected => match ci::detected_done_test(root) {
             Some(cmd) => cmd,
-            None if matches!(asked, DoneTest::IfDetected) => return Ok(Vec::new()),
+            None if matches!(asked, DoneTest::IfDetected) => return Ok(None),
             None => {
                 return Err(fail(
                     "no test command was found in this repository; name one: `war init \
@@ -812,7 +883,6 @@ pub fn set_done_test(root: &Utf8Path, asked: DoneTest<'_>) -> Result<Vec<String>
             "{cmd:?}: a test is one command line; put a longer one in a script"
         )));
     }
-    let text = fs::read_to_string(&config_path).map_err(|e| fail(e.to_string()))?;
     let key = format!("done_test = {}", toml::Value::String(cmd.clone()));
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     match lines.iter().position(|l| l.trim() == "[tickets]") {
@@ -856,22 +926,171 @@ pub fn set_done_test(root: &Utf8Path, asked: DoneTest<'_>) -> Result<Vec<String>
                 .to_owned(),
         ));
     }
-    if out != text {
-        fs::write(&config_path, &out).map_err(|e| fail(e.to_string()))?;
+    Ok(Some((out, cmd)))
+}
+
+/// One file `war init` would create or modify.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PlannedFile {
+    pub path: String,
+    /// `create` or `modify`.
+    pub action: &'static str,
+    pub note: String,
+}
+
+/// What `war init --dry-run` found: every file a real run would create or
+/// modify, the `openwarrant.toml` text, and the lines it would print.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Plan {
+    pub files: Vec<PlannedFile>,
+    pub config: String,
+    pub notes: Vec<String>,
+}
+
+impl Plan {
+    /// The human text: one `create|modify  path` line each, then the config.
+    #[must_use]
+    pub fn render(&self) -> String {
+        let mut out = String::from("dry run: nothing was written. war init would:\n");
+        for f in &self.files {
+            out.push_str(&format!("  {:<6} {}  ({})\n", f.action, f.path, f.note));
+        }
+        for n in &self.notes {
+            out.push_str(&format!("  {n}\n"));
+        }
+        out.push_str("\nopenwarrant.toml would read:\n");
+        for l in self.config.lines() {
+            out.push_str(&format!("  | {l}\n"));
+        }
+        out
     }
-    Ok(vec![format!(
-        "[tickets] done_test = {}: `war done` runs it and ticks at observed when it passes, \
-         nothing when it fails; delete the line to turn it off",
-        toml::Value::String(cmd)
-    )])
+}
+
+/// `war init --dry-run` for plain `war init` (and its preset, baseline and
+/// done-test flags): the plan [`run_with`] and [`apply_preset`] would carry
+/// out, with nothing written. It raises the refusals a real run raises, in
+/// the same order, from the same code. `env` answers the environment, as for
+/// opencode detection.
+pub fn plan_init(
+    namespace: &str,
+    name: Option<&str>,
+    root: Option<Utf8PathBuf>,
+    baseline: Baseline<'_>,
+    preset: Option<crate::preset::Preset>,
+    done_test: Option<DoneTest<'_>>,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<Plan, InitError> {
+    let Prepared {
+        root,
+        config,
+        found,
+        ..
+    } = prepare(namespace, name, root, baseline)?;
+    let mut files = Vec::new();
+    let mut notes = Vec::new();
+    let file = |files: &mut Vec<PlannedFile>, path: &str, action, note: &str| {
+        files.push(PlannedFile {
+            path: path.to_owned(),
+            action,
+            note: note.to_owned(),
+        });
+    };
+    // Git first, as a real run does.
+    let git_config = match &found {
+        History::Outside => {
+            file(&mut files, ".git/", "create", "git init: not a git repository yet");
+            Some(".git/config".to_owned())
+        }
+        History::NoGit(why) => {
+            notes.push(format!("git is not available ({why}); continuing without it"));
+            None
+        }
+        History::Inside { .. } => git_line(&root, &["rev-parse", "--git-path", "config"]),
+    };
+    let mut text = render_config(&config)?;
+    file(&mut files, CONFIG_FILE, "create", "the configuration, shown below");
+    if let Some(p) = preset {
+        text = crate::preset::switch(&text, Some(p), false)
+            .map_err(|why| InitError::Io {
+                context: format!("could not write the {p} preset into {CONFIG_FILE}"),
+                source: std::io::Error::other(why),
+            })?
+            .0;
+    }
+    if let Some(asked) = done_test
+        && let Some((out, _)) = done_test_rewrite(&root, asked, &text)?
+    {
+        text = out;
+    }
+    for dir in [
+        &config.paths.sas,
+        &config.paths.roadmap,
+        &config.paths.adrs,
+        &config.paths.warrants,
+    ] {
+        if !root.join(Utf8Path::new(dir)).is_dir() {
+            file(&mut files, &format!("{dir}/"), "create", "record directory");
+        }
+    }
+    if root.join("AGENTS.md").exists() {
+        notes.push("AGENTS.md exists: it is not replaced".to_owned());
+    } else {
+        file(&mut files, "AGENTS.md", "create", "agent instructions");
+    }
+    for f in crate::instructions::ROOT_FILES {
+        if root.join(f).is_file() {
+            file(
+                &mut files,
+                f,
+                "modify",
+                "the managed openwarrant block is added or updated; nothing else in it changes",
+            );
+        }
+    }
+    if let Some(why) = opencode_evidence(&root, env)
+        && !root.join(OPENCODE_PLUGIN_PATH).exists()
+    {
+        file(&mut files, OPENCODE_PLUGIN_PATH, "create", &format!("opencode detected: {why}"));
+        notes.push(OPENCODE_PLUGIN_LINE.to_owned());
+    }
+    if crate::ticket::merge::gitattributes_would_change(&root) {
+        let action = if root.join(".gitattributes").exists() {
+            "modify"
+        } else {
+            "create"
+        };
+        file(&mut files, ".gitattributes", action, "journal and ticket merge drivers");
+    }
+    if let Some(gc) = git_config {
+        file(&mut files, &gc, "modify", "git config merge.war-ticket (this clone's driver)");
+    }
+    if matches!(
+        preset,
+        Some(crate::preset::Preset::Team | crate::preset::Preset::Regulated)
+    ) {
+        let auth = root.join("docs/authority");
+        if !auth.is_dir() {
+            file(&mut files, "docs/authority/", "create", "signing examples");
+        }
+        for name in ["roles.toml.example", "allowed_signers.example"] {
+            if !auth.join(name).exists() {
+                file(&mut files, &format!("docs/authority/{name}"), "create", "signing example");
+            }
+        }
+    }
+    Ok(Plan {
+        files,
+        config: text,
+        notes,
+    })
 }
 
 /// `war init --vibe | --team | --regulated` (OW-WAR-0148 M14): after the
 /// plain init, `[preset]` and `[roles]` appended to `openwarrant.toml` with
 /// the preset's defaults; `--team` and `--regulated` also write the signing
 /// examples (`docs/authority/*.example`, never the real files, which are a
-/// human's). Returns the lines to print. Plain `war init` selects vibe;
-/// `--no-preset` skips this step. A program selects a preset only explicitly.
+/// human's). Returns the lines to print. Called only for a preset the person
+/// named: plain `war init` writes none.
 pub fn apply_preset(
     root: Option<Utf8PathBuf>,
     preset: crate::preset::Preset,
@@ -1222,20 +1441,72 @@ fn instructions_on_init(root: &Utf8Path, namespace: &str) -> Result<Vec<String>,
 /// glob result (#478). The same bytes as `.opencode/plugins/war-annotate/server.js`.
 pub const OPENCODE_PLUGIN: &str = include_str!("../../templates/opencode-annotate.js");
 
-/// At `war init`, in a repository that already configures opencode
-/// (`opencode.json`, `opencode.jsonc` or `.opencode/`): write the annotate
-/// plugin where opencode discovers it, unless a file is there. Best effort.
+/// Where the annotate plugin goes, relative to the repository root.
+pub const OPENCODE_PLUGIN_PATH: &str = ".opencode/plugins/war-annotate/server.js";
+
+/// Whether opencode is in use, and how we know. `env` answers an environment
+/// variable, so a test or a plant controls HOME, XDG_CONFIG_HOME and PATH
+/// instead of inheriting the developer's own opencode. In order: the
+/// repository configures it (`opencode.json`, `opencode.jsonc`,
+/// `.opencode/`); the user's opencode config directory exists
+/// (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`); an `opencode`
+/// executable is on PATH; or the process runs inside opencode (`OPENCODE`,
+/// `OPENCODE_SESSION_ID`).
+fn opencode_evidence(
+    root: &Utf8Path,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<String> {
+    let set = |k: &str| env(k).filter(|v| !v.is_empty());
+    for f in ["opencode.json", "opencode.jsonc", ".opencode"] {
+        if root.join(f).exists() {
+            return Some(format!("{f} in the repository"));
+        }
+    }
+    let config_home = set("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| set("HOME").map(|h| std::path::Path::new(&h).join(".config")));
+    if let Some(dir) = config_home.map(|c| c.join("opencode"))
+        && dir.is_dir()
+    {
+        return Some(format!("{} exists", dir.display()));
+    }
+    if let Some(path) = set("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let exe = dir.join("opencode");
+            if is_executable(&exe) {
+                return Some(format!("{} is on PATH", exe.display()));
+            }
+        }
+    }
+    for k in ["OPENCODE", "OPENCODE_SESSION_ID"] {
+        if set(k).is_some() {
+            return Some(format!("running inside opencode ({k} is set)"));
+        }
+    }
+    None
+}
+
+fn is_executable(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// The line `war init` prints when it writes the plugin.
+const OPENCODE_PLUGIN_LINE: &str = ".opencode/plugins/war-annotate/server.js: opencode reads and greps now show one line for governed files";
+
+/// At `war init`, when opencode is in use (see [`opencode_evidence`]): write
+/// the annotate plugin where opencode discovers it in any project, unless a
+/// file is there. Best effort.
 fn opencode_plugin_on_init(root: &Utf8Path) -> Option<String> {
-    let uses = ["opencode.json", "opencode.jsonc", ".opencode"]
-        .iter()
-        .any(|f| root.join(f).exists());
-    let path = root.join(".opencode/plugins/war-annotate/server.js");
-    if !uses || path.exists() {
+    let path = root.join(OPENCODE_PLUGIN_PATH);
+    if path.exists() || opencode_evidence(root, &|k| std::env::var_os(k)).is_none() {
         return None;
     }
     fs::create_dir_all(path.parent()?).ok()?;
     fs::write(&path, OPENCODE_PLUGIN).ok()?;
-    Some(".opencode/plugins/war-annotate/server.js: opencode reads and greps now show one line for governed files".to_owned())
+    Some(OPENCODE_PLUGIN_LINE.to_owned())
 }
 
 /// Write `AGENTS.md` at the root. Refuses to overwrite unless `force`: an
@@ -1281,6 +1552,79 @@ mod tests {
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("scratch dir");
         path
+    }
+
+    /// Detection reads the environment it is given, so the developer's own
+    /// opencode (HOME, XDG_CONFIG_HOME, PATH, OPENCODE*) never decides a test.
+    fn env_of(pairs: Vec<(&'static str, String)>) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+        move |k| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| std::ffi::OsString::from(v))
+        }
+    }
+
+    #[test]
+    fn opencode_is_found_where_it_is_configured_and_only_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch("oc-repo");
+        let home = scratch("oc-home");
+        let bin = scratch("oc-bin");
+        let clean = scratch("oc-clean");
+        let none = || env_of(vec![("HOME", home.to_string()), ("PATH", clean.to_string())]);
+        assert_eq!(opencode_evidence(&root, &none()), None, "nothing set");
+
+        fs::create_dir_all(home.join(".config/opencode")).unwrap();
+        assert!(opencode_evidence(&root, &none()).is_some(), "~/.config/opencode");
+        let other = scratch("oc-xdg-other");
+        let env = env_of(vec![
+            ("HOME", home.to_string()),
+            ("XDG_CONFIG_HOME", other.to_string()),
+        ]);
+        assert_eq!(opencode_evidence(&root, &env), None, "XDG_CONFIG_HOME names another place");
+        fs::create_dir_all(other.join("opencode")).unwrap();
+        assert!(opencode_evidence(&root, &env).is_some(), "$XDG_CONFIG_HOME/opencode");
+
+        let exe = bin.join("opencode");
+        fs::write(&exe, "#!/bin/sh\n").unwrap();
+        let path = env_of(vec![("PATH", bin.to_string())]);
+        assert_eq!(opencode_evidence(&root, &path), None, "not executable");
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(opencode_evidence(&root, &path).is_some(), "on PATH");
+
+        for k in ["OPENCODE", "OPENCODE_SESSION_ID"] {
+            assert!(opencode_evidence(&root, &env_of(vec![(k, "1".into())])).is_some());
+        }
+        assert_eq!(opencode_evidence(&root, &env_of(vec![("OPENCODE", String::new())])), None);
+        fs::write(root.join("opencode.json"), "{}").unwrap();
+        assert!(opencode_evidence(&root, &none()).is_some(), "opencode.json");
+    }
+
+    #[test]
+    fn the_dry_run_plans_a_fresh_repository_and_refuses_an_initialised_one() {
+        let root = scratch("plan");
+        let env = |_: &str| None;
+        let plan = plan_init("PL", Some("Plan"), Some(root.clone()), Baseline::Head, None, None, &env)
+            .expect("plan");
+        assert!(plan.files.iter().any(|f| f.path == CONFIG_FILE && f.action == "create"));
+        assert!(!plan.config.contains("[preset]") && !plan.config.contains("[perform]"));
+        assert!(!root.join(CONFIG_FILE).exists(), "nothing written");
+        let team = plan_init(
+            "PL",
+            Some("Plan"),
+            Some(root.clone()),
+            Baseline::Head,
+            Some(crate::preset::Preset::Team),
+            None,
+            &env,
+        )
+        .expect("team plan");
+        assert!(team.config.contains("[preset]") && team.config.contains("[roles]"));
+        run("PL", Some("Plan"), Some(root.clone())).expect("init");
+        let refused = plan_init("PL", Some("Plan"), Some(root), Baseline::Head, None, None, &env)
+            .expect_err("already initialised");
+        assert_eq!(refused.rule(), "init.already-initialized");
     }
 
     #[test]

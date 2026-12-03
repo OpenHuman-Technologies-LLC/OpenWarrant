@@ -385,8 +385,11 @@ line is `war admin annotate <path>...`, answered from a small index under
 - Claude Code: the plugin's `PostToolUse` hook on `Read|Grep|Glob`
   (`.claude/hooks/annotate.sh`).
 - opencode: `.opencode/plugins/war-annotate/server.js` (an `execute.after` tool hook).
-  `war init` writes it when the repository already has `opencode.json`,
-  `opencode.jsonc` or `.opencode/`, and never over a file that is there.
+  `war init` writes it when opencode is in use: the repository has `opencode.json`,
+  `opencode.jsonc` or `.opencode/`; `$XDG_CONFIG_HOME/opencode` (default
+  `~/.config/opencode`) exists; an `opencode` executable is on `PATH`; or `OPENCODE` /
+  `OPENCODE_SESSION_ID` is set. It never writes over a file that is there.
+  `war init --dry-run` lists it.
 
 ## Signing setup: `war admin doctor`
 
@@ -406,6 +409,13 @@ missing piece, carries a remedy, and ends "This blocks only the sign-off, not
 your work."
 
 ## A fast gate on pull requests
+
+`war init --dry-run` prints every file `war init` would create or modify, with the
+`openwarrant.toml` text, and writes nothing; if a real run would refuse it says
+`would refuse: <rule>`. It covers plain init with `--namespace`, `--name`,
+`--baseline`, a preset flag and `--done-test`. Plain init's config is `schema`,
+`[project]` and only keys that differ from the defaults: no `[preset]`, `[roles]`
+or `[perform]`.
 
 `war init --ci` writes one workflow, `.github/workflows/openwarrant.yml`, on a
 new repository or one already set up. It is opt-in: plain `war init` writes no

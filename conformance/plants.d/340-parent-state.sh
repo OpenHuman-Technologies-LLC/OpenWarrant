@@ -21,7 +21,7 @@ ps_war() {
 ps_id() { grep -o 'w-[0-9a-f]*\|t-[0-9a-f]*' | head -1; }
 mkdir -p "$PS_TMP/repo"
 git -C "$PS_TMP/repo" init -q .
-ps_war init >/dev/null 2>&1
+ps_war init --vibe >/dev/null 2>&1
 PS_P=$(ps_war create "Parent work" --item "own item" 2>&1 | grep -o 'docs/[a-z]*/[tw]-[0-9a-f]*' | head -1 | sed 's|.*/||')
 PS_C1=$(ps_war create "Child one" --part-of "$PS_P" --item one 2>&1 | grep -o 'docs/[a-z]*/[tw]-[0-9a-f]*' | head -1 | sed 's|.*/||')
 PS_C2=$(ps_war create "Child two" --part-of "$PS_P" --item two 2>&1 | grep -o 'docs/[a-z]*/[tw]-[0-9a-f]*' | head -1 | sed 's|.*/||')

@@ -6,6 +6,22 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- `war init` writes only what differs from the defaults (#496): `schema` and `[project]`. No `[preset]`, `[roles]`
+  or `[perform]` (and no UNKNOWN-spend comment) unless asked for: `--vibe`, `--team`, `--regulated` or
+  `war admin preset`. Plain init no longer selects the vibe preset, so `war done` on an unclaimed item is refused
+  until it is claimed (`war start`), or `war admin preset vibe`. A new repository needs
+  `[perform] allow_unmetered = true` before `war perform` runs. Existing configs load and behave as before.
+  `--no-preset` stays as a no-op.
+- `war init` finds opencode beyond the repository's files (#496): `$XDG_CONFIG_HOME/opencode` (default
+  `~/.config/opencode`), an `opencode` executable on `PATH`, or `OPENCODE` / `OPENCODE_SESSION_ID`.
+
+### Added
+
+- `war init --dry-run` (and `--json`) lists every file it would create or modify, with the `openwarrant.toml`
+  text, and writes nothing; a refusal a real run would raise is `would refuse: <rule>` (#496).
+
 ## [1.0.0-alpha.10] — 2026-12-03
 
 ### Added

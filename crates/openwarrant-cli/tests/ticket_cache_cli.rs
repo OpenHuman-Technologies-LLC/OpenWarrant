@@ -33,6 +33,7 @@ fn scratch(tag: &str) -> PathBuf {
         &root,
         &[
             "init",
+            "--vibe",
             "--namespace",
             "TC",
             "--root",

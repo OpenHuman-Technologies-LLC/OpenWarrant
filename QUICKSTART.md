@@ -4,7 +4,7 @@
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OpenHuman-Technologies-LLC/OpenWarrant/main/install.sh | bash   # or cargo install --path crates/openwarrant-cli
-war init                       # asks nothing; vibe preset, no signatures; the namespace comes from the directory name (--namespace APP picks one)
+war init                       # asks nothing; writes only non-default config; the namespace comes from the directory name (--namespace APP picks one); --dry-run shows the files first; --vibe adds the no-signature preset
 war create "Describe the outcome" --item "First step" --item "Second step"
 ```
 

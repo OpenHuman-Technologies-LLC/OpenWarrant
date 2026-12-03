@@ -88,13 +88,7 @@ touch "$HD_MARKS/\$stage"
 printf '%s' "\$d" | exec "$HD_FX/echo-submission.sh"
 SH
 chmod +x "$HD_TMP/marker-performer.sh"
-# `war init` writes a [perform] table (OW-WAR-0132: allow_unmetered, its
-# cost stated); this plant's own table replaces it, never a second one.
-python3 - "$HD_CFG" <<'STRIP'
-import re, sys
-p = sys.argv[1]; t = open(p).read()
-open(p, "w").write(re.sub(r"(?ms)^\[perform\]\n.*?(?=^\[|\Z)", "", t))
-STRIP
+# `war init` writes no [perform] table (#496), so this plant's own is the only one.
 printf '\n[perform]\nperformer_argv = ["%s"]\nperformer_timeout_secs = 60\nmax_concurrent = 1\nallow_unmetered = true\n' \
     "$HD_TMP/marker-performer.sh" >> "$HD_CFG"
 "$HD_WAR" --root "$HD_ROOT" compile > /dev/null 2>&1
@@ -459,17 +453,17 @@ else
 fi
 
 hd_reset
-# AM-002 (init/mod.rs): a program `war init` makes states allow_unmetered =
-# true, with the unknown cost said beside it, so its first `war perform` is
-# not refused; the refusal above still holds for a repository without it.
+# #496 (init/mod.rs): `war init` states no [perform] at all. A fresh program is
+# held to the default, so its first `war perform` is refused until the person
+# writes `allow_unmetered = true` (the refusal naming the key is the case
+# "allow_unmetered absent" above); init does not decide that for them.
 HD_INIT=$(mktemp -d)
 "$HD_WAR" init --namespace HI --root "$HD_INIT" > /dev/null 2>&1
-if grep -q '^allow_unmetered = true$' "$HD_INIT/openwarrant.toml" \
-    && line_has -B4 '^allow_unmetered = true$' -G 'UNKNOWN' <"$HD_INIT/openwarrant.toml" \
-    && [[ $(grep -c '^\[perform\]$' "$HD_INIT/openwarrant.toml") -eq 1 ]]; then
-    hd_ok "war init allows unmetered" "allow_unmetered = true under one [perform], its cost named UNKNOWN"
+if [[ -f "$HD_INIT/openwarrant.toml" ]] && ! grep -qE '^\[perform\]|allow_unmetered|UNKNOWN' "$HD_INIT/openwarrant.toml" \
+    && grep -q '^allow_unmetered = true$' "$HD_CFG" && [[ $(grep -c '^\[perform\]$' "$HD_CFG") -eq 1 ]]; then
+    hd_ok "war init leaves perform unset" "no [perform] or allow_unmetered in a fresh init; this plant's own table has one, set on purpose"
 else
-    hd_fail "war init allows unmetered" "$(grep -A12 '^\[perform\]' "$HD_INIT/openwarrant.toml" 2>&1 | tr '\n' '|')"
+    hd_fail "war init leaves perform unset" "$(grep -A12 '^\[perform\]' "$HD_INIT/openwarrant.toml" 2>&1 | tr '\n' '|')"
 fi
 command rm -rf "$HD_INIT"
 

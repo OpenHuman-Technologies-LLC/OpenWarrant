@@ -721,13 +721,12 @@ enum DailyCommand {
         #[arg(long, value_name = "COMMIT", conflicts_with = "guided")]
         baseline: Option<String>,
         /// The vibe preset (docs/PRESETS.md): no signatures, no PR gate, and
-        /// `war done` claims an unclaimed item itself. Plain `war init`
-        /// writes it; the flag says so explicitly.
+        /// `war done` claims an unclaimed item itself. Written only when
+        /// asked for: plain `war init` writes no preset.
         #[arg(long, conflicts_with_all = ["guided", "team", "regulated"])]
         vibe: bool,
-        /// Write no preset: the repository is held to the defaults
-        /// docs/PRESETS.md gives a repository without one. `--program`
-        /// writes no preset either way.
+        /// Write no preset. Plain `war init` already writes none; the flag is
+        /// kept so scripts that pass it keep working.
         #[arg(long, conflicts_with_all = ["guided", "vibe", "team", "regulated"])]
         no_preset: bool,
         /// The team preset: the PR gate on, signatures batched at release,
@@ -775,6 +774,16 @@ enum DailyCommand {
             conflicts_with = "guided"
         )]
         done_test: Option<Option<String>>,
+        /// Print every file `war init` would create or modify, with the
+        /// `openwarrant.toml` text, and write nothing. A refusal a real run
+        /// would raise is reported as `would refuse: <rule>`. Covers plain
+        /// init with `--namespace`, `--name`, `--baseline`, a preset flag and
+        /// `--done-test`.
+        #[arg(
+            long,
+            conflicts_with_all = ["guided", "program", "schemas", "ci", "claims_remote"]
+        )]
+        dry_run: bool,
     },
     /// Create a Warrant (a ticket) and print its id: a title is enough.
     ///
@@ -3625,6 +3634,77 @@ fn official_section(
 
 /// What `war init` was asked for beyond the repository itself, written now,
 /// and a line each to say so.
+/// `war init --dry-run`: the plan, printed (or as the report's result), and
+/// nothing written. A refusal a real run would raise is `would refuse: <rule>`.
+fn init_dry_run(
+    mode: output::Mode,
+    root: Option<camino::Utf8PathBuf>,
+    namespace: Option<&str>,
+    name: Option<&str>,
+    baseline: init::Baseline<'_>,
+    preset: Option<preset::Preset>,
+    done_test: Option<init::DoneTest<'_>>,
+) -> Result<u8, Box<dyn std::error::Error>> {
+    let dir = init::init_root(root.clone())?;
+    let (picked, from) = match name {
+        Some(n) => (n.to_owned(), "--name"),
+        None => init::detect_name(&dir),
+    };
+    let derived = namespace
+        .is_none()
+        .then(|| init::derive_namespace(&picked, false));
+    let ns = namespace
+        .map(str::to_owned)
+        .or_else(|| derived.clone())
+        .unwrap_or_default();
+    let planned = init::plan_init(
+        &ns,
+        Some(&picked),
+        root,
+        baseline,
+        preset,
+        done_test,
+        &|k| std::env::var_os(k),
+    );
+    let mut report = diagnostic::Report::default();
+    match planned {
+        Ok(plan) => {
+            let mut human = plan.render();
+            let hint = match &derived {
+                Some(d) => format!("name {picked}, from {from}; namespace {d}"),
+                None => format!("name {picked}, from {from}"),
+            };
+            human.push_str(&format!("\n{hint}\n"));
+            if mode == output::Mode::Json {
+                report.notes.push(hint);
+            }
+            report.push(diagnostic::Diagnostic::pass(
+                "init.dry-run",
+                "nothing was written",
+            ));
+            let result = serde_json::to_value(&plan).unwrap_or(serde_json::Value::Null);
+            Ok(go_answer(mode, "init", &report, result, &human))
+        }
+        Err(refusal) => {
+            let rule = refusal.rule();
+            let message = format!("would refuse: {rule}: {refusal}");
+            report.push(diagnostic::Diagnostic::error(
+                rule,
+                init::CONFIG_FILE,
+                format!("would refuse: {refusal}"),
+            ));
+            let human = format!("{message}\nnothing was written\n");
+            Ok(go_answer(
+                mode,
+                "init",
+                &report,
+                serde_json::Value::Null,
+                &human,
+            ))
+        }
+    }
+}
+
 fn init_extras(
     seed: Option<init::schema_seed::Seed>,
     ci: Option<(&camino::Utf8Path, &[String])>,
@@ -4886,6 +4966,7 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
             ci_tests,
             claims_remote,
             done_test,
+            dry_run,
         } => {
             // W1.4: checked before anything is written, so a copy that
             // differs refuses the whole command.
@@ -4927,23 +5008,30 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
                 println!("{}", lines.join("\n"));
                 return Ok(EXIT_OK);
             }
-            // OW-WAR-0148 M14: the preset is written after everything plain
-            // init writes. Plain `war init` is vibe (owner, 2026-10-11): the
-            // smallest setup is the default. `--program` scaffolds sign-off,
-            // so it gets no preset unless one is named; `--no-preset` keeps
-            // the bytes init wrote before presets.
-            let named = [
+            // OW-WAR-0148 M14: a preset is written after everything plain
+            // init writes, and only when one is named (#496): plain init
+            // writes `schema`, `[project]` and what differs from the defaults.
+            let preset = [
                 (vibe, preset::Preset::Vibe),
                 (team, preset::Preset::Team),
                 (regulated, preset::Preset::Regulated),
             ]
             .into_iter()
             .find_map(|(on, p)| on.then_some(p));
-            let preset =
-                named.or_else(|| (!no_preset && program.is_none()).then_some(preset::Preset::Vibe));
             let chosen = baseline
                 .as_deref()
                 .map_or(init::Baseline::Head, init::Baseline::Named);
+            if dry_run {
+                return init_dry_run(
+                    mode,
+                    ctx.root.clone(),
+                    namespace.as_deref(),
+                    name.as_deref(),
+                    chosen,
+                    preset,
+                    done_test,
+                );
+            }
             // The conversation is opt-in (M9): only `--guided` asks, and only
             // at a real terminal. A script, a pipe or `--json` is refused by
             // name and never meets a prompt it cannot answer.
