@@ -6,6 +6,21 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- `[lanes] cleanup` defaults to false. With `cleanup = true`, `war lane new` ensures one `cleanup`
+  ticket (not a lane) after every work lane, with a 3-line checklist (OW-ADR-0037 amendment, #465).
+- `war init` names the project from the git remote, then Cargo.toml, package.json or
+  pyproject.toml, then the directory, and says which; the namespace comes from that name. It writes
+  only the keys that differ from the defaults. `war admin config --effective` prints the full
+  configuration; existing full files load unchanged (#464).
+- `war plan frontier` lists the ready tickets. `war check` reports ticket records the loader set
+  aside (`ticket.alias-mismatch`, duplicates) and no longer warns `corpus.empty` for a repository
+  that has tickets, nor names a missing `docs/warrants` (#452).
+- `war admin doctor` names tickets still in `docs/tickets/` (for example from `war admin import
+  table`); `war admin migrate` moves them to `docs/work/`. The agents-md block names `docs/work/`
+  (#455).
+
 ## [1.0.0-alpha.9] — 2026-11-21
 
 ### Added

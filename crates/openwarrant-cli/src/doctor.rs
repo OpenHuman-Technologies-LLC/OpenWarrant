@@ -70,6 +70,21 @@ pub fn run(
         }
         Err(error) => unavailable(&mut report, "records", error),
     }
+    // Tickets in the layout before `docs/work/` (also what `war admin import
+    // table` wrote): one layout, kept aliases.
+    if let Ok(store) = crate::ticket::Store::open(&repo, None)
+        && let Ok(plan) = crate::migrate_work::plan(&repo, &store)
+        && !plan.migrate.is_empty()
+    {
+        report.push(Diagnostic::warn(
+            "doctor.ticket-layout",
+            "docs/tickets",
+            format!(
+                "{} ticket(s) are in the old layout (docs/tickets/); `war admin migrate` moves them to docs/work/ and keeps their ids (`--dry-run` first)",
+                plan.migrate.len()
+            ),
+        ));
+    }
     report.note("Legacy check diagnostics are preserved verbatim; some inherited file-read checks classify unavailable reads as errors. Doctor does not claim complete I/O classification coverage.");
     // Run independently: one malformed record must not suppress configuration
     // and authority observations. Do not invoke configured commands here.
