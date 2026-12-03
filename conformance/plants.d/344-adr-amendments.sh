@@ -137,8 +137,9 @@ else
     aa_fail "migrate: dry run writes nothing" "$(head -c 300 <<<"$AA_DRY")"
 fi
 aa_war admin migrate adr-amendments CT-ADR-0001 --apply >/dev/null 2>&1
+AA_CHK=$(aa_war check 2>&1)
 if grep -q '^## Current rule$' "$AA_ADR" && grep -q '^partly_supersedes am-7$' "$AA_ADR" \
-    && ! aa_war check 2>&1 | grep -q 'ERROR adr\.'; then
+    && ! grep -q 'ERROR adr\.' <<<"$AA_CHK"; then
     aa_ok "migrate --apply annotates" "record lines and a Current rule stub; check clean"
 else
     aa_fail "migrate --apply annotates" "$(grep -c '^status:' "$AA_ADR") record(s)"
