@@ -457,6 +457,9 @@ pub struct Store {
     layout: Option<claim::GitLayout>,
     /// Every worktree's own claims directory, from before M11: read lazily.
     legacy_dirs: std::sync::OnceLock<Vec<Utf8PathBuf>>,
+    /// `git worktree list --porcelain`, read once: `None` when git did not
+    /// answer (a claim's workspace is then judged by its directory alone).
+    live_worktrees: std::sync::OnceLock<Option<Vec<Utf8PathBuf>>>,
     /// What the reads that follow this invocation's act share
     /// ([`Self::after_act`]).
     after_act: std::sync::OnceLock<AfterAct>,
@@ -785,6 +788,7 @@ impl Store {
             tree_claims_dir,
             layout,
             legacy_dirs: std::sync::OnceLock::new(),
+            live_worktrees: std::sync::OnceLock::new(),
             after_act: std::sync::OnceLock::new(),
             before_create: std::sync::Mutex::new(None),
             // FORMAT-1.0 §11.3: `[claims]` holds both; `[tickets]`, where
@@ -1392,7 +1396,54 @@ impl Store {
                 out.entry(name).or_insert(c);
             }
         }
+        for c in out.values_mut().flatten() {
+            c.gone = self.workspace_gone(c);
+        }
         Ok(out)
+    }
+
+    /// Whether the workspace `claim` names is not a live worktree of this
+    /// repository: the directory is gone, or `git worktree list` does not
+    /// list it. A claim that names none, or is held on another machine, is
+    /// never judged gone (#458).
+    fn workspace_gone(&self, claim: &claim::Claim) -> bool {
+        if claim.elsewhere.is_some() || !crate::vfs::is_disk() {
+            return false;
+        }
+        let Some(workspace) = claim
+            .coordination
+            .as_deref()
+            .map(|c| c.workspace.as_str())
+            .filter(|w| !w.is_empty())
+        else {
+            return false;
+        };
+        let workspace = Utf8Path::new(workspace);
+        let Ok(canon) = workspace.canonicalize_utf8() else {
+            return !workspace.is_dir();
+        };
+        let live = self.live_worktrees.get_or_init(|| {
+            let top = self.layout.as_ref().map(|l| l.toplevel.clone())?;
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(top.as_str())
+                .args(["worktree", "list", "--porcelain"])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .ok()
+                .filter(|o| o.status.success())?;
+            let text = String::from_utf8(out.stdout).ok()?;
+            Some(
+                text.lines()
+                    .filter_map(|l| l.strip_prefix("worktree "))
+                    .map(|p| {
+                        let p = Utf8PathBuf::from(p);
+                        p.canonicalize_utf8().unwrap_or(p)
+                    })
+                    .collect(),
+            )
+        });
+        live.as_ref().is_some_and(|l| !l.contains(&canon))
     }
 
     /// What a view shows as held: [`Self::claims`], and with `[claims]
@@ -3778,6 +3829,7 @@ fn new_claim(store: &Store, ticket: &str, item: Option<&str>, now: u64) -> claim
         lease_until_unix: Some(now + store.lease_secs),
         coordination: None,
         elsewhere: None,
+        gone: false,
     }
 }
 
@@ -3917,7 +3969,13 @@ pub(crate) fn claim_scoped_at(
         let same_target =
             old.ticket == t.id() && (old.item.is_none() || item.is_none() || old.item == item);
         let ours = owns_claim(store, old);
-        if same_target && !ours && (old.lease_expired(now) || steal) && old.declared_writer() {
+        // A workspace that is gone has no writer left to fence.
+        if same_target
+            && !ours
+            && !old.gone
+            && (old.lease_expired(now) || steal)
+            && old.declared_writer()
+        {
             return Ok(Outcome::unknown(
                 "work.writer-unfenced",
                 store.rel(&t.intent_path),
@@ -4129,9 +4187,11 @@ pub(crate) fn claim_scoped_at(
                 serde_json::json!({"schema": "oh.war/ticket-claim/v1", "target": what, "coordination":c.coordination,"claim": c, "already_held": true}),
             ));
         }
-        claim::Taken::Held(Some(c)) if c.lease_expired(now) => {
+        claim::Taken::Held(Some(mut c)) if c.lease_expired(now) || store.workspace_gone(&c) => {
+            c.gone = store.workspace_gone(&c);
+            let gone = c.gone;
             match claim::steal_into(&held_at, Some(&c), &path, &mine, store.lease_secs, &|m| {
-                m.lease_expired(now)
+                m.lease_expired(now) || (gone && m.claim == c.claim)
             })
             .map_err(io(format!("could not reclaim {held_at}")))?
             {
@@ -4171,9 +4231,12 @@ pub(crate) fn claim_scoped_at(
                 } else {
                     c.as_ref().map_or_else(String::new, |c| {
                         format!(
-                            ". Its lease runs out in {} unless {} renews it; then `war admin claim \
+                            ". Its lease runs out in {}{} unless {} renews it; then `war admin claim \
                              {what}` takes it",
                             render::ago(c.lease_left(now)),
+                            c.coordination
+                                .as_ref()
+                                .map_or(String::new(), |co| format!(" (workspace {})", co.workspace)),
                             c.actor
                         )
                     })
@@ -4301,11 +4364,15 @@ pub(crate) fn claim_scoped_at(
         ));
     }
     if let Some(from) = &reclaimed_from {
-        human.push_str(&format!(
-            " (reclaimed from {}, whose lease ran out at {})",
-            from.actor,
-            from.lease_until.as_deref().unwrap_or("?")
-        ));
+        if from.gone {
+            human.push_str(&format!(" (reclaimed from {}: workspace gone)", from.actor));
+        } else {
+            human.push_str(&format!(
+                " (reclaimed from {}, whose lease ran out at {})",
+                from.actor,
+                from.lease_until.as_deref().unwrap_or("?")
+            ));
+        }
     }
     // A whole ticket is closed in one call, every open item at once.
     human.push_str(&format!(
@@ -4576,7 +4643,12 @@ pub fn start_cmd(store: &Store, query: Option<&str>) -> Result<Outcome, RepoErro
         if claimed.is_refused() {
             return Ok(claimed);
         }
-        q.split('/').next().unwrap_or(q).to_owned()
+        let id = q.split('/').next().unwrap_or(q).to_owned();
+        // Never print the brief of work somebody else holds (#458).
+        if let Some(refusal) = not_held_by_us(store, &id, q.split_once('/').map(|(_, i)| i))? {
+            return Ok(refusal);
+        }
+        id
     } else {
         let held = held_by_me(store)?;
         if let Some(first) = held.first() {
@@ -4702,6 +4774,38 @@ pub fn start_cmd(store: &Store, query: Option<&str>) -> Result<Outcome, RepoErro
         .human
         .push_str(&crate::hotline::start_line(store, id));
     Ok(answer)
+}
+
+/// The refusal naming the holder when, after a claim said yes, a live claim
+/// on `ticket` that is not ours stands: the start did not take the work.
+fn not_held_by_us(
+    store: &Store,
+    ticket: &str,
+    item: Option<&str>,
+) -> Result<Option<Outcome>, RepoError> {
+    let now = now_secs();
+    let claims = store.claims()?;
+    let Some(theirs) = claims.values().flatten().find(|c| {
+        c.ticket == ticket
+            && (c.item.is_none() || item.is_none() || c.item.as_deref() == item)
+            && !owns_claim(store, c)
+            && c.reserves(now)
+            && c.elsewhere.is_none()
+    }) else {
+        return Ok(None);
+    };
+    let workspace = theirs
+        .coordination
+        .as_ref()
+        .map_or(String::new(), |c| format!(", workspace {}", c.workspace));
+    Ok(Some(claimed_by_other(
+        store.rel(&store.lock_of(ticket, theirs.item.as_deref())),
+        format!(
+            "{ticket} is held by {}, lease until {}{workspace}; nothing was claimed",
+            theirs.actor,
+            theirs.lease_until.as_deref().unwrap_or("?")
+        ),
+    )))
 }
 
 /// `war admin release <item|ticket>`: give a claim back without finishing.

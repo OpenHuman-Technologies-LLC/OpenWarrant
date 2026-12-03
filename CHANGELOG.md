@@ -25,6 +25,14 @@ Notable changes to OpenWarrant. Format loosely follows
   keeps it out of `ready` elsewhere, and refuses a claim naming the branch, until the branch
   is gone (#453).
 
+- `war start` settles usage only for the claim its own worktree holds (a cursor per session
+  and workspace), so parallel agents sharing a session id no longer write into each other's
+  tickets (#457).
+- `war start` on work it did not claim is refused, naming the holder, the lease and the
+  workspace. An expired claim, or one whose workspace is no longer a worktree of the clone,
+  is taken by `war start` (journalled `claim_reclaimed`), and `war view tickets` shows it as
+  `(expired 26m ago)` or `(workspace gone)` (#458).
+
 ## [1.0.0-alpha.9] — 2026-11-21
 
 ### Added

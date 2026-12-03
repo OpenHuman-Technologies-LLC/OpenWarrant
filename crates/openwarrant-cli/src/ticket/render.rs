@@ -176,12 +176,12 @@ fn annotation(
     if let Some((_, c)) = held {
         notes.push(match c {
             Some(c) => {
-                let stale = if c.lease_expired(now) {
-                    ", lease ran out"
+                let stale = if let Some(lapse) = c.lapse(now) {
+                    format!(", {lapse}")
                 } else if c.age(now) > store.ttl_secs {
-                    ", stale"
+                    ", stale".to_owned()
                 } else {
-                    ""
+                    String::new()
                 };
                 format!(
                     "claimed by {} ({} ago{stale}{})",
@@ -712,7 +712,15 @@ pub fn list(
         if !filter.is_empty() && !admits(t, &r) {
             continue;
         }
-        let holders: Vec<String> = r.claims.iter().map(|c| c.actor.clone()).collect();
+        let now = now_secs();
+        let holders: Vec<String> = r
+            .claims
+            .iter()
+            .map(|c| match c.lapse(now) {
+                Some(lapse) => format!("{} ({lapse})", c.actor),
+                None => c.actor.clone(),
+            })
+            .collect();
         let held: Vec<String> = r
             .declared_states
             .iter()
@@ -1479,12 +1487,12 @@ fn overview_line(
         .flatten()
         .filter(|c| c.ticket == t.id())
         .map(|c| {
-            let lapsed = if c.lease_expired(now) {
-                ", lease ran out"
+            let lapsed = if let Some(lapse) = c.lapse(now) {
+                format!(", {lapse}")
             } else if c.age(now) > store.ttl_secs {
-                ", stale"
+                ", stale".to_owned()
             } else {
-                ""
+                String::new()
             };
             format!(
                 "{} ({} ago{lapsed}{})",
