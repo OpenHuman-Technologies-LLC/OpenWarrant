@@ -47,6 +47,7 @@
 //! TTL, as before. A claim from before leases has the configured lease from
 //! when it was taken.
 
+use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 
 use camino::{Utf8Path, Utf8PathBuf};
@@ -474,6 +475,121 @@ pub fn all(
 /// Under git's common directory, where every worktree of a clone keeps its
 /// claims.
 pub const SHARED_SUBDIR: &str = "openwarrant/claims";
+
+/// OW-ADR-0038: under git's common directory, each ticket's claim, release
+/// and usage events (`<id>/journal.jsonl`): coordination, never tracked.
+pub const EVENTS_SUBDIR: &str = "openwarrant/events";
+
+/// The event types kept in [`local_events`], not the tracked journal.
+pub const LOCAL_EVENTS: [&str; 5] = [
+    super::event::CLAIMED,
+    super::event::CLAIM_RECLAIMED,
+    super::event::CLAIM_STOLEN,
+    super::event::RELEASED,
+    crate::session_usage::EVENT,
+];
+
+/// Where the clone keeps ticket `id`'s local events, for a ticket whose
+/// directory is `dir`. `None` outside git: they stay in the tracked journal.
+#[must_use]
+pub fn local_events(dir: &Utf8Path, id: &str) -> Option<Utf8PathBuf> {
+    git_layout(dir).map(|l| l.common_dir.join(EVENTS_SUBDIR).join(id))
+}
+
+/// OW-ADR-0038: under git's common directory, a ticket closed on a branch
+/// that has not merged yet (`<id>.json`, `{branch, commit}`).
+pub const DONE_SUBDIR: &str = "openwarrant/done";
+
+/// `war done` closed ticket `id` in the checkout at `root`: when that checkout
+/// is on a branch other than the default one, say so to every worktree of
+/// the clone until the branch merges. Best effort.
+pub fn mark_done_on_branch(root: &Utf8Path, id: &str) {
+    let Some(layout) = git_layout(root) else {
+        return;
+    };
+    let Some(branch) = super::live::checked_out(&layout.toplevel) else {
+        return;
+    };
+    if super::live::default_branch(&layout.common_dir, root).is_none_or(|(d, _)| d == branch) {
+        return;
+    }
+    let dir = layout.common_dir.join(DONE_SUBDIR);
+    let body = serde_json::json!({
+        "schema": "oh.war/done-on-branch/v1",
+        "ticket": id,
+        "branch": branch,
+        "commit": crate::go::git::rev(root, "HEAD"),
+    });
+    let tmp = dir.join(format!(".{}.tmp", openwarrant_core::WarUuid::mint()));
+    if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&tmp, body.to_string()).is_ok()
+        && std::fs::rename(&tmp, dir.join(format!("{id}.json"))).is_err()
+    {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// The tickets closed on a branch that still exists, by id, with the branch:
+/// open here, done there, true on the default branch once it merges. A
+/// marker whose branch is gone, or is the one checked out at `root`, says
+/// nothing (and one whose branch is gone is removed).
+#[must_use]
+pub fn done_on_branches(root: &Utf8Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Some(layout) = git_layout(root) else {
+        return out;
+    };
+    let dir = layout.common_dir.join(DONE_SUBDIR);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return out;
+    };
+    let here = super::live::checked_out(&layout.toplevel);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(id) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".json"))
+            .filter(|n| !n.starts_with('.'))
+        else {
+            continue;
+        };
+        let Some(branch) = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v.get("branch")?.as_str().map(str::to_owned))
+        else {
+            continue;
+        };
+        if here.as_deref() == Some(branch.as_str()) {
+            continue;
+        }
+        if crate::go::git::branch_tip(root, &branch).is_none() {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        out.insert(id.to_owned(), branch);
+    }
+    out
+}
+
+/// Every event of `t`: its tracked journal and its local events, in time
+/// order (a local event first on a tie: a claim precedes what it ends).
+/// Unreadable local events are left out; the tracked journal's error is the
+/// caller's.
+pub fn events_of(
+    t: &super::Ticket,
+) -> Result<Vec<openwarrant_core::journal::JournalEvent>, crate::repo::RepoError> {
+    let mut events = crate::journal_cmd::load(&t.dir)?.events;
+    if let Some(local) = local_events(&t.dir, t.id())
+        && let Ok(j) = crate::journal_cmd::load(&local)
+    {
+        let tracked = std::mem::take(&mut events);
+        events = j.events;
+        events.extend(tracked);
+        events.sort_by(|a, b| a.occurred_at.cmp(&b.occurred_at));
+    }
+    Ok(events)
+}
 
 /// How the checkout around a repository root is laid out, as git lays it out.
 #[derive(Debug, Clone, PartialEq, Eq)]

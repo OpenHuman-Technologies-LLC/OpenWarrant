@@ -1548,11 +1548,21 @@ impl Store {
             && payload.get("episode").is_none()
             && let Some(target) = payload.get("target").and_then(|v| v.as_str())
         {
-            let n = episode_of(&t.dir, event_type, target)?;
+            let mut n = episode_of(&t.dir, event_type, target)?;
+            if let Some(local) = claim::local_events(&t.dir, t.id()) {
+                n += episode_of(&local, event_type, target)?;
+            }
             payload["episode"] = serde_json::json!(n);
         }
-        crate::journal_cmd::record(
-            &t.dir,
+        // OW-ADR-0038: claims, releases and usage are coordination: kept
+        // under git's common directory, never in the tracked journal.
+        let local = claim::LOCAL_EVENTS
+            .contains(&event_type)
+            .then(|| claim::local_events(&t.dir, t.id()))
+            .flatten();
+        crate::journal_cmd::record_in(
+            crate::journal_cmd::shape_of(&t.dir),
+            local.as_deref().unwrap_or(&t.dir),
             &t.manifest.uuid,
             event_type,
             &self.actor,
@@ -3422,10 +3432,12 @@ pub fn ready_rows_at(
         .collect();
     // Each ticket's rows depend on it, the claims and the blockers alone:
     // on the disk they are made across threads, kept in ticket order.
+    // OW-ADR-0038: done on a branch that has not merged: not ready here.
+    let merging = claim::done_on_branches(&store.root);
     let rows_of = |t: &Ticket| -> Vec<ReadyRow> {
         let mut rows = Vec::new();
         // A lane is worked through its items (OW-ADR-0036), never whole.
-        if t.is_done() || held.contains_key(t.id()) || lanes::is_lane(t) {
+        if t.is_done() || merging.contains_key(t.id()) || held.contains_key(t.id()) || lanes::is_lane(t) {
             return rows;
         }
         if reference {
@@ -3829,6 +3841,20 @@ pub(crate) fn claim_scoped_at(
     let index = match &target {
         Target::Ticket(n) | Target::Item(n, _) => *n,
     };
+    // OW-ADR-0038: closed on a branch that has not merged.
+    if !steal
+        && !tickets[index].is_done()
+        && let Some(branch) = claim::done_on_branches(&store.root).remove(tickets[index].id())
+    {
+        return Ok(Outcome::refused(
+            crate::work_rules::CLAIMED_BY_OTHER,
+            store.rel(&tickets[index].checklist_path),
+            format!(
+                "{} is done on branch {branch}, waiting for its merge; nothing was claimed",
+                tickets[index].id()
+            ),
+        ));
+    }
     // Name any line a human added without an id, so every item can be
     // claimed by name from here on. Only those lines change.
     let t = &tickets[index];
@@ -5889,6 +5915,7 @@ fn finish(
             remote_warnings.extend(store.retire_published(&whole));
         }
         let _ = claim::release(&whole, &store.actor);
+        claim::mark_done_on_branch(&store.root, t.id());
     }
     let claims = store.claims()?;
     let state = state_of(&t, &claims);
@@ -6411,6 +6438,9 @@ fn finish_ticket(
     }
     let _ = claim::release(&whole, &store.actor);
     let mut t = reload(&t)?;
+    if t.is_done() {
+        claim::mark_done_on_branch(&store.root, t.id());
+    }
     // An item ticked earlier at claimed is raised by the pass this call just
     // recorded, when that run names it (FORMAT-1.0 §12); one no check
     // evaluates stays claimed, and that is said.
