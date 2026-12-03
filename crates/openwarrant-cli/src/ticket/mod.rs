@@ -1997,20 +1997,14 @@ pub(crate) fn claim_on<'a>(
 /// target someone else holds, naming the holder.
 pub(crate) fn claimed_by_other(file: impl Into<String>, message: impl Into<String>) -> Outcome {
     let rule = crate::work_rules::CLAIMED_BY_OTHER;
-    Outcome::refused(
-        rule,
-        file,
-        message.into(),
-    )
+    Outcome::refused(rule, file, message.into())
 }
 
 /// Who holds `name` (for a message), or `somebody` for a lock that names nobody.
 fn holder(c: Option<&claim::Claim>, _now: u64) -> String {
     c.map_or_else(
         || "somebody (the lock file does not parse)".to_owned(),
-        |c| {
-            c.actor.clone()
-        },
+        |c| c.actor.clone(),
     )
 }
 
@@ -4254,7 +4248,9 @@ pub(crate) fn claim_scoped_at(
                             "{}, lease runs out in {}; then `war admin claim {what}`",
                             c.coordination.as_ref().map_or(String::new(), |co| format!(
                                 " (workspace {})",
-                                Utf8Path::new(&co.workspace).file_name().unwrap_or(&co.workspace)
+                                Utf8Path::new(&co.workspace)
+                                    .file_name()
+                                    .unwrap_or(&co.workspace)
                             )),
                             render::ago(c.lease_left(now)),
                         )

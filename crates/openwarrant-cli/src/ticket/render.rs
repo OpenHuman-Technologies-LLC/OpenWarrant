@@ -989,7 +989,10 @@ pub fn show(store: &Store, query: &str) -> Result<Outcome, RepoError> {
         if gate.is_empty() {
             gate.push_str("\n## Checks\n\n");
         }
-        gate.push_str(&format!("- at close: `{}` (done_test)\n", test.split_whitespace().collect::<Vec<_>>().join(" ")));
+        gate.push_str(&format!(
+            "- at close: `{}` (done_test)\n",
+            test.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
     }
     md.push_str(&gate);
     if let Some(c) = &r.ticks {
