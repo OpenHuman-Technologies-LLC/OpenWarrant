@@ -1211,7 +1211,15 @@ pub fn cleanup(repo: &Repository, apply: bool, integration: &str) -> Result<Outc
     if apply {
         build_dirs = dropped;
     }
-    let would = gone.len() + build_dirs.len() + branches.iter().filter(|b| b.deletable).count();
+    let stale = crate::seen::prune(&repo.root, apply);
+    if stale > 0 {
+        let verb = if apply { "removed" } else { "remove " };
+        lines.push(format!("{verb} {stale} stale seen record(s)"));
+    }
+    let would = gone.len()
+        + build_dirs.len()
+        + branches.iter().filter(|b| b.deletable).count()
+        + if apply { 0 } else { stale };
     if lines.is_empty() {
         lines.push("nothing to clean".into());
     } else if !apply && would > 0 {

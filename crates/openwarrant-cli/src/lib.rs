@@ -2437,6 +2437,15 @@ enum AdminCommand {
         #[arg(long)]
         effective: bool,
     },
+    /// Forget what this session was given, so its next start, context and
+    /// status are full (a harness compacted its context). Silent when there
+    /// is nothing to forget.
+    #[command(hide = true)]
+    Seen {
+        /// Drop this session's record.
+        #[arg(long, required = true)]
+        reset: bool,
+    },
     /// One line for each governed path, nothing for the rest (for post-tool hooks).
     #[command(hide = true)]
     Annotate {
@@ -8379,6 +8388,12 @@ fn run_admin(ctx: &Ctx, command: AdminCommand) -> Result<u8, Box<dyn std::error:
                 text.trim_end(),
                 serde_json::json!({"effective": effective, "toml": text}),
             );
+            Ok(EXIT_OK)
+        }
+        AdminCommand::Seen { reset: _ } => {
+            if let Ok(repo) = ctx.open_repo() {
+                seen::reset(&repo.root);
+            }
             Ok(EXIT_OK)
         }
         AdminCommand::Annotate { paths } => {

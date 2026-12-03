@@ -8,6 +8,10 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- `war admin seen --reset` drops this session's seen record (#484). Claude Code's `SessionStart` hook (matcher
+  `compact`) and opencode's war-annotate plugin (`session.compaction.ended`) run it, so the first call after a
+  compaction is full, not `unchanged`. `war admin cleanup` prunes records untouched for over 7 days.
+- MCP `war_context` takes `history`, as `war context --history` does.
 - `war done --dry-run` prints `would refuse: lane.outside-paths (N files; first: <dir>/…)` for a lane item with changes outside its paths, from the same read-only judgement and with no report file, and `enforce: not evaluated in a dry run` where the enforce gate could refuse.
 - `war admin annotate <path>...` and a post-tool hook for Claude Code (`PostToolUse` on
   `Read|Grep|Glob`) and opencode (`.opencode/plugins/war-annotate/server.js`, written by `war init` where

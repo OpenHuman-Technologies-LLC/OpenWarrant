@@ -90,7 +90,7 @@ tm_as carol "$TM_A" start "$TM_AL"; TM_RC=$?
 TM_HOLDER=$(git -C "$TM_T/bare.git" log -1 --format=%B "refs/openwarrant/claims/$TM_AL" 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["actor"])' 2>/dev/null)
 if [[ $TM_RC != 0 && "$TM_HOLDER" == alice ]] && grep -q 'work.claimed-by-other' "$TM_T/err" \
-    && grep -q 'claimed on the remote .origin. by alice' "$TM_T/err" && [[ ! -e "$TM_A/.git/openwarrant/claims/$TM_AL.lock" ]]; then
+    && grep -q 'claimed by alice on origin' "$TM_T/err" && [[ ! -e "$TM_A/.git/openwarrant/claims/$TM_AL.lock" ]]; then
     tm_ok "A cannot take B's claim" "refused by name, the remote still alice's, no lock kept on A"
 else
     tm_fail "A cannot take B's claim" "exit $TM_RC, remote holder '$TM_HOLDER': $(head -c 300 "$TM_T/err")"
