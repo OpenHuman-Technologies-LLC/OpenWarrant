@@ -174,11 +174,12 @@ so it stays there. Its top-level spelling is what retires.
 | Every Warrant, its type, state and progress: the light ones (tickets) first, then those with a directory, then those read in place. Filters narrow it to exactly the Warrants every one admits | `war view warrants` | `war warrants`, `war view tickets`, `war tickets`, `war view ls`, `war ls` | often | group; `war warrants` retiring; aliases retiring |
 | What can start now: open, unclaimed, unblocked items across Warrants, most urgent and oldest first. A directory Warrant's ready stages are in `war view next` | `war status --ready` | `war view ready`, `war ready` | daily | flag added; `war ready` retiring |
 | What is open: one line per open Warrant (progress, who holds it, what it waits on) and done work by id; one Warrant in full with an id; `--ready`, the ready rows alone | `war view prime` | `war prime` | daily | group; `war prime` retiring |
-| The records a task needs, cited by id, inside a byte budget | `war view context` | `war context` | daily | kept: FORMAT-1.0 §10.3 |
+| The records a task needs, cited by id, inside a byte budget. For an ADR with amendments, the rule in force: current rule, in-force amendments newest first, dead ones as stubs; `--history` all, `<ADR>#am-N` one (OW-ADR-0039) | `war view context` | `war context` | daily | kept: FORMAT-1.0 §10.3 |
 | The corpus timeline (`oh.war/corpus-timeline/v1`): every journal event by day. The same as `war status --timeline`, and its envelope's command is `status`, as that one's is | `war status --timeline` | `war view timeline` | often | duplicate; retiring |
 | Inventory workspaces and conservatively reclaim only finished tool-owned ones | `war admin worktrees` | `war worktrees` | rare | group; `war worktrees` retiring |
 | Remove finished managed worktrees and merged, unclaimed `war-go/*` branches; a dry run unless `--apply` (OW-ADR-0037) | `war admin cleanup` | `war cleanup` | often | new; `war cleanup` kept, the everyday spelling |
 | Build the shared cache once: `[resources] seed` in the main checkout, with `[resources.env]`; records the seeded revision and the workspace members, so `war start --worktree` seeds a worktree's own build dir with dependencies only (OW-ADR-0037) | `war admin seed` | `war seed` | rare | new; `war seed` retiring |
+| Print the configuration: the file as written, or `--effective` with every default filled in (`war init` writes only non-default keys) | `war admin config` | `war config` | rare | new; `war config` retiring |
 | Take an item or a whole Warrant, so no other agent works it | `war start <id> --claim` | `war admin claim`, `war claim` | daily | flag added; `war claim` retiring |
 | Compile the configured projections (§71.8) | `war admin compile` | `war compile` | daily | group; `war compile` retiring |
 | Read-only repository diagnostics; never signs, repairs, or starts work | `war admin doctor` | `war doctor` | daily | group; `war doctor` retiring |
@@ -390,6 +391,7 @@ and reports bounded recorded-question counts. See [INTERVIEWS.md](INTERVIEWS.md)
 | `war admin worktrees` (alpha.6) | none: new, and only under the group | `worktrees` |
 | `war admin cleanup` (alpha.9, OW-ADR-0037) | `war cleanup` (kept) | `cleanup` |
 | `war admin seed` (alpha.9, OW-ADR-0037) | `war seed` (hidden, as every group member) | (no envelope: the seed command's output and exit code) |
+| `war admin config` (alpha.10) | `war config` (hidden, as every group member) | `config` |
 
 ### Top level, hidden, no group
 

@@ -833,6 +833,7 @@ mod tests {
             lease_until_unix: Some(2),
             coordination: None,
             elsewhere: None,
+            gone: false,
         }
     }
 

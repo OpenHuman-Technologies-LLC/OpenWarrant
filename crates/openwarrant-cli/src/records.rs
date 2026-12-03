@@ -524,6 +524,9 @@ pub fn unknown_targets<'a>(corpus: &Corpus, records: &'a Records) -> Vec<&'a Rel
 /// nothing was refused. Silent for a program with no record atom and no
 /// authored relation, so its check is what it was.
 pub fn check(corpus: &Corpus, report: &mut Report) {
+    // ADR amendments (OW-ADR-0039): ADRs are not records here, but this is
+    // the seam every `war check` passes, with or without Warrants.
+    crate::adr_amendments::check_repo(corpus.repo(), report);
     let records = corpus.records();
     // An instruction file's malformed block is the file owner's to fix and
     // blocks nothing: a warning, said even where nothing else is read.

@@ -6,6 +6,28 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- ADR amendments as records (OW-ADR-0039, #451), in the ADR's own file: record lines under an
+  `## Amendment N` heading (`status:`, `date:`, `supersedes am-2`, `partly_supersedes am-7`)
+  and a `## Current rule` with `built_from am-…`. Without record lines, the heading's words
+  are read ("accepted 2026-11-07", "supersedes amendment 2").
+  - `war context <ADR>` gives the current rule, then the accepted amendments in force newest
+    first, then proposed ones marked; superseded, rejected and withdrawn amendments (and base
+    text an amendment replaced) are `[S]` stubs named in the Cut. `--history` gives all in
+    date order; `<ADR>#am-N` gives one amendment and what it supersedes.
+  - `war check`: `adr.amendment-status-inconsistent` and `adr.current-rule-stale` (errors),
+    `adr.oversize` (warning, in-force text over 16 KB). Silent on ADRs without amendments.
+  - `war admin migrate adr-amendments [<ADR>] [--apply]` drafts the record lines and a
+    `## Current rule` stub from the headings; a dry run by default.
+  - The agents-md block says to read an ADR with `war context <alias>`.
+  - Measured on HPR-ADR-0015 (2,489 lines, 165,633 bytes, 18 amendments, unannotated): the
+    alias went from 427 bytes (one stub, nothing in full) to 15,594 (newest in-force
+    amendment that fits, am-16, in full; am-2 named as superseded by am-15); the path went from
+    15,320 bytes of base text (heading "Decision (proposed)") and am-1–7 stubs to 15,643 of the
+    same in-force view. Its newest amendments (17 and 43 KB) exceed the budget alone, so its
+    `## Current rule` is what makes the default view whole; `adr.oversize` says so.
+
 ### Fixed
 
 - One cargo build dir per checkout (#474). A `CARGO_BUILD_BUILD_DIR` shared by
@@ -71,6 +93,26 @@ tickets and two lanes, `1.0.0-alpha.9` before, this branch after):
   <x> --worktree` resumes it in the lane's worktree, on top of that branch. A ticket outside
   the lane (`--depends-on`, a lane `--after`) still waits for the merge: its worktree is cut
   from the default branch, which does not have the work yet.
+- `[lanes] cleanup` defaults to false. With `cleanup = true`, `war lane new` ensures one `cleanup`
+  ticket (not a lane) after every work lane, with a 3-line checklist (OW-ADR-0037 amendment, #465).
+- `war init` names the project from the git remote, then Cargo.toml, package.json or
+  pyproject.toml, then the directory, and says which; the namespace comes from that name. It writes
+  only the keys that differ from the defaults. `war admin config --effective` prints the full
+  configuration; existing full files load unchanged (#464).
+- `war plan frontier` lists the ready tickets. `war check` reports ticket records the loader set
+  aside (`ticket.alias-mismatch`, duplicates) and no longer warns `corpus.empty` for a repository
+  that has tickets, nor names a missing `docs/warrants` (#452).
+- `war admin doctor` names tickets still in `docs/tickets/` (for example from `war admin import
+  table`); `war admin migrate` moves them to `docs/work/`. The agents-md block names `docs/work/`
+  (#455).
+
+- `war start` settles usage only for the claim its own worktree holds (a cursor per session
+  and workspace), so parallel agents sharing a session id no longer write into each other's
+  tickets (#457).
+- `war start` on work it did not claim is refused, naming the holder, the lease and the
+  workspace. An expired claim, or one whose workspace is no longer a worktree of the clone,
+  is taken by `war start` (journalled `claim_reclaimed`), and `war view tickets` shows it as
+  `(expired 26m ago)` or `(workspace gone)` (#458).
 
 ## [1.0.0-alpha.9] — 2026-11-21
 

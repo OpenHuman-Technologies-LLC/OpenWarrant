@@ -37,6 +37,7 @@ mod vocab;
 
 pub mod adequacy;
 pub mod adr;
+pub mod adr_amendments;
 pub mod attestation;
 pub mod config;
 pub mod contract;

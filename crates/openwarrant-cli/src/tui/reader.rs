@@ -1142,6 +1142,7 @@ mod tests {
                 ..scopes::Coordination::default()
             })),
             elsewhere: None,
+            gone: false,
         }
     }
 

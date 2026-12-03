@@ -25,6 +25,7 @@
 //! environment, no claim locks, no directory order.
 
 pub mod adapter;
+pub mod adr;
 #[cfg(unix)]
 mod cache;
 pub mod task;
@@ -353,6 +354,8 @@ pub struct Options {
     /// `--depth` was given, so it holds under the preset chosen for an
     /// unasked target too.
     pub explicit_depth: bool,
+    /// `--history`: an ADR's every amendment, in date order ([`adr`]).
+    pub history: bool,
 }
 
 impl Default for Options {
@@ -373,6 +376,7 @@ impl Options {
             explicit_budget: false,
             unasked: false,
             explicit_depth: false,
+            history: false,
             preset,
         }
     }
@@ -1895,6 +1899,11 @@ pub fn answer_with(
     target: &str,
     opts: &Options,
 ) -> Answered {
+    match adr::answer(corpus, graph, target, opts) {
+        Some(Ok(p)) => return Answered::Units(p),
+        Some(Err(r)) => return Answered::Records(Err(r)),
+        None => {}
+    }
     match compile(graph, target, opts) {
         Err(refused) => match units::degrade(corpus, graph, target, opts, refused) {
             Ok(p) => Answered::Units(p),

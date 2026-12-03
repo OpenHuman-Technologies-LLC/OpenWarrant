@@ -316,6 +316,11 @@ scratch_corpus() {
         || { printf 'PLANT SETUP FAILED: git init in %s\n' "$d" >&2; exit 9; }
     "$WAR" init --program "Plant Corpus $ns" --namespace "$ns" --root "$d" >/dev/null 2>&1 \
         || { printf 'PLANT SETUP FAILED: war init --program in %s\n' "$d" >&2; exit 9; }
+    # `war init` writes only non-default config; plants edit these keys by name.
+    "$WAR" --root "$d" admin config --effective > "$d/.effective.toml" 2>/dev/null \
+        && python3 "$REPO_ROOT/conformance/fixtures/full-config.py" "$d/openwarrant.toml" "$d/.effective.toml" \
+        && /usr/bin/rm -f "$d/.effective.toml" \
+        || { printf 'PLANT SETUP FAILED: the full config in %s\n' "$d" >&2; exit 9; }
     "$WAR" --root "$d" compile >/dev/null 2>&1 \
         || { printf 'PLANT SETUP FAILED: war compile in %s\n' "$d" >&2; exit 9; }
     git -C "$d" add -A >/dev/null 2>&1

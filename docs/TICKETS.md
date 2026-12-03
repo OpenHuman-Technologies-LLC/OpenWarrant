@@ -395,6 +395,15 @@ is older than two hours (`claim_ttl_minutes`, counted from when it was
 taken, whatever its renewals) can still be taken with `war admin claim --steal`,
 journalled with whom it was taken from.
 
+`war start <id>` takes an expired claim the same way, and `war done` by its new holder
+then succeeds. A claim whose workspace is no longer a worktree of this clone
+(`git worktree list`) is dead and is taken the same way, whatever its lease. `war start`
+on a live claim is refused (`work.claimed-by-other`) naming the holder, the lease and the
+workspace, and prints no brief. `war view tickets` shows a lapsed claim as such:
+`[claimed: x (expired 26m ago)]`, `[claimed: x (workspace gone)]`. Usage is settled per
+session and workspace: a `war start` hands over only the work its own worktree claimed,
+never another worktree's of the same session.
+
 ### Claims across machines
 
 Off by default. With
@@ -868,9 +877,10 @@ war start --lane db               # the next item; `lane db is done` at the end
 - Item `paths` outside a lane keep their meaning: coordination, no refusal.
 - `war lane new … --reuse <path>…` records `war.reuse`; the runner's brief says
   `Reuse: …`.
-- With `[lanes] cleanup = true` (the default), every lane plan ends in one
-  `cleanup` lane after every work lane: a docs pass, an architecture pass and
-  a resource pass. Run it with a different runner. `cleanup = false`: none.
+- `[lanes] cleanup = true` (default false) ends every lane plan with one
+  `cleanup` ticket after every lane, not a lane: a 3-line checklist (docs match,
+  new types checked against existing ones, `war admin cleanup --apply`).
+  Run it with a different runner.
 
 ## Resources
 
