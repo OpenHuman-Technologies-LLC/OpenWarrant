@@ -6,6 +6,14 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- `war done --dry-run` evaluates the enforce gate read-only (#497) and prints `would refuse: <rule> (<file>)`
+  (or `(UNKNOWN)`), with `would_refuse` in JSON, in place of `enforce: not evaluated in a dry run`. The
+  comparison that finds an unseen change runs in memory: no notice, tip, manifest or stamp is written, and
+  the post-command look for changes is skipped for any `--dry-run`. A change another clone pushed through a
+  claims remote is not fetched by a dry run, so it is not judged. `war done` itself is unchanged.
+
 ## [1.0.0-alpha.10] — 2026-12-03
 
 ### Added

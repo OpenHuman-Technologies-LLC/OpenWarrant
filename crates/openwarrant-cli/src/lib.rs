@@ -3547,6 +3547,12 @@ pub fn entrypoint() -> ExitCode {
         .ok()
         .flatten()
         .is_some_and(|c| *c);
+    // A dry run writes nothing, so it posts no notices either.
+    let dry = deepest
+        .try_get_one::<bool>("dry_run")
+        .ok()
+        .flatten()
+        .is_some_and(|d| *d);
     let heard = leaf.filter(|_| matches.subcommand_name() != Some("sign"));
     ticket::live::asking(root.as_deref(), heard, actor);
     let code = match run(cli) {
@@ -3572,7 +3578,7 @@ pub fn entrypoint() -> ExitCode {
             ExitCode::from(status)
         }
     };
-    ticket::live::after(root.as_deref(), heard, actor, changed, json);
+    ticket::live::after(root.as_deref(), heard, actor, changed, json, dry);
     surface::announce(json);
     // OW-WAR-0143: after everything the command printed, at most one stderr
     // line when a newer release is published. It never waits on the network.

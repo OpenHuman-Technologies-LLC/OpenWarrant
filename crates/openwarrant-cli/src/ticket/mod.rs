@@ -5853,15 +5853,16 @@ pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
             }
         }
     }
-    // What `war done` would refuse before it ran anything. Read-only: the
-    // outside-paths verdict asks git and writes no report; the enforce gate
-    // scans for notices and writes, so it is not evaluated here.
+    // What `war done` would refuse before it ran anything. Read-only: both
+    // verdicts are the ones `war done` reaches, and neither posts a notice or
+    // writes a report.
     let mut would: Vec<String> = Vec::new();
+    // In the order `war done` judges them: the enforce gate, then the lane.
+    if let Err(refusal) = enforce::judge_read_only(store, t, &what) {
+        would.push(enforce::dry_line(&refusal));
+    }
     if let Some(line) = lanes::outside_dry_line(store, &tickets, t, &what)? {
         would.push(line);
-    }
-    if crate::work::ticket_level(store, t) != crate::work::Level::Ticket {
-        would.push("enforce: not evaluated in a dry run".to_owned());
     }
     let (test_lines, items) = test_lines(store, t, &ids);
     let mut lines = would.clone();
