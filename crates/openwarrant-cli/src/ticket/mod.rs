@@ -461,6 +461,9 @@ pub struct Store {
     layout: Option<claim::GitLayout>,
     /// Every worktree's own claims directory, from before M11: read lazily.
     legacy_dirs: std::sync::OnceLock<Vec<Utf8PathBuf>>,
+    /// The repository's `profiles/*.toml` over the built-ins, read once:
+    /// a ticket is read under the profile it names.
+    profiles: std::sync::OnceLock<openwarrant_core::format_profile::Profiles>,
     /// `git worktree list --porcelain`, read once: `None` when git did not
     /// answer (a claim's workspace is then judged by its directory alone).
     live_worktrees: std::sync::OnceLock<Option<Vec<Utf8PathBuf>>>,
@@ -792,6 +795,7 @@ impl Store {
             tree_claims_dir,
             layout,
             legacy_dirs: std::sync::OnceLock::new(),
+            profiles: std::sync::OnceLock::new(),
             live_worktrees: std::sync::OnceLock::new(),
             after_act: std::sync::OnceLock::new(),
             before_create: std::sync::Mutex::new(None),
@@ -861,6 +865,12 @@ impl Store {
     /// [`Self::shared`] says.
     pub(crate) fn load_all_shared(&self) -> Result<(Vec<Ticket>, Vec<Diagnostic>), RepoError> {
         self.load_through(cache::Cache::open(self).as_ref(), true)
+    }
+
+    #[must_use]
+    pub(crate) fn profiles(&self) -> &openwarrant_core::format_profile::Profiles {
+        self.profiles
+            .get_or_init(|| crate::format_doc::profiles_at(&self.root))
     }
 
     /// `path` relative to the root, for messages.

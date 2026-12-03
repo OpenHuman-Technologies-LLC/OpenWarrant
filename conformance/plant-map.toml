@@ -466,6 +466,24 @@ plants = [
     "83-classification.sh",
 ]
 
+# #471 and #472 changed these paths and broke plants no rule here named, so the
+# time cap left them out of the pull request's run (they sat in the wide tier).
+# What reads a ticket, `war check`'s ticket findings and the config `war init`
+# writes reaches these.
+[[rule]]
+name = "ticket records, check and init reach these"
+paths = [
+    "crates/openwarrant-cli/src/ticket/**", "crates/openwarrant-cli/src/check.rs",
+    "crates/openwarrant-cli/src/init/**", "crates/openwarrant-cli/src/format_doc.rs",
+    "tools/friction/**", "conformance/fixtures/full-config.py",
+]
+plants = [
+    "184-format-tracking-states.sh", "50-friction.sh", "332-lane-order.sh",
+    "350-resources-worktrees.sh", "196-order-signer.sh", "97-pins.sh",
+    "183-format-corpus.sh", "200-one-file-formal.sh", "98-ownership.sh",
+    "47-bundle-output.sh", "54-intake.sh", "160-go-graph.sh", "361-ticket-corpus.sh",
+]
+
 [[rule]]
 name = "init and adoption"
 paths = ["crates/openwarrant-cli/src/init/**", "docs/ADOPTING.md", "scripts/release-1.0-wizard.sh"]

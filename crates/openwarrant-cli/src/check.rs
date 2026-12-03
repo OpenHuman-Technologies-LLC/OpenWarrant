@@ -702,11 +702,13 @@ fn ticket_checks(shared_corpus: &crate::corpus::Corpus, report: &mut Report) {
         }
     };
     for d in faults {
-        if report
-            .diagnostics
-            .iter()
-            .any(|x| x.rule == d.rule && x.file == d.file && x.message == d.message)
-        {
+        if report.diagnostics.iter().any(|x| {
+            // The loader prefixes a refusal with "not worked: ".
+            x.rule == d.rule
+                && x.file == d.file
+                && (x.message == d.message
+                    || d.message.strip_prefix("not worked: ") == Some(x.message.as_str()))
+        }) {
             continue;
         }
         report.push(d);
