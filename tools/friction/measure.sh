@@ -276,7 +276,11 @@ t = open(p).read()
 argv = json.dumps(["python3", drafter])
 t, n = re.subn(r"(?m)^drafter_argv = .*$", "drafter_argv = " + argv, t, count=1)
 if n != 1:
-    raise SystemExit("no [plan] drafter_argv line to set")
+    # `war init` writes only non-default config: no [plan] table to edit.
+    if re.search(r"(?m)^\[plan\]", t):
+        t = re.sub(r"(?m)^\[plan\]\s*$", "[plan]\ndrafter_argv = " + argv, t, count=1)
+    else:
+        t = t.rstrip("\n") + "\n\n[plan]\ndrafter_argv = " + argv + "\n"
 t = t.rstrip("\n") + "\n\n[intake]\npolicy_approval = true\n"
 open(p, "w").write(t)
 PY
