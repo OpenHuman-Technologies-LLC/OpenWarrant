@@ -4,7 +4,7 @@ base_ref = "main"
 policy_path = "bonsai.toml"
 policy_digest = "sha256:cd98584ef76d326881ea17eaa65904657063733c7ecf907f07c18ecfa5dfcd28"
 bonsai_source = "github:Quitetall/bonsai"
-bonsai_revision = "5ad3e6ac2e8f3fa4c58522aa5375744f8232a189"
+bonsai_revision = "5b065a9180fddfd99cf79c6e265bb19935e17957"
 
 [[scope]]
 path_glob = "bonsai.toml"
