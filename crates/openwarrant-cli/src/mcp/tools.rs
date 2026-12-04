@@ -77,7 +77,7 @@ pub struct CreateParams {
     pub tools: Vec<String>,
     #[serde(default)]
     pub commands: Vec<String>,
-    /// Work or checklist IDs it waits on; `repo:t-abc` in another repository.
+    /// Work IDs it waits on; `repo:t-abc` for another repository.
     #[serde(default)]
     pub depends_on: Vec<String>,
     /// Shell commands; `war_done` finishes only when they pass.
@@ -147,7 +147,7 @@ pub struct StartParams {
     /// Id or title words; omit for the next ready one.
     #[serde(default, alias = "ticket", alias = "id")]
     pub target: Option<String>,
-    /// Claim `target` only, without the brief (`war start --claim`).
+    /// Claim `target` only, no brief (`war start --claim`).
     #[serde(default)]
     pub claim: bool,
     /// With `claim`: write scopes for collision admission.
@@ -156,7 +156,7 @@ pub struct StartParams {
     /// With `claim`: take a claim older than its TTL.
     #[serde(default)]
     pub steal: bool,
-    /// The next ready item of this lane, claimed with the lane's paths.
+    /// Next ready item of this lane, with the lane's paths.
     #[serde(default)]
     pub lane: Option<String>,
     #[serde(default)]
@@ -181,7 +181,7 @@ pub struct DoneParams {
     pub target: Option<String>,
     #[serde(default)]
     pub note: Option<String>,
-    /// Refused `work.stale-revision` unless still at this revision.
+    /// Refused (`work.stale-revision`) if the revision moved.
     #[serde(default)]
     pub if_rev: Option<String>,
     /// Run its tests and KPIs first.
@@ -209,7 +209,7 @@ pub struct AddParams {
     /// Items or Warrants it waits on.
     #[serde(default)]
     pub after: Vec<String>,
-    /// Refused `work.stale-revision` unless still at this revision.
+    /// Refused (`work.stale-revision`) if the revision moved.
     #[serde(default)]
     pub if_rev: Option<String>,
     #[serde(default)]
@@ -235,7 +235,7 @@ pub struct NoteParams {
     pub blocking: bool,
     #[serde(default)]
     pub needs_human: bool,
-    /// Refused `work.stale-revision` unless still at this revision.
+    /// Refused (`work.stale-revision`) if the revision moved.
     #[serde(default)]
     pub if_rev: Option<String>,
     #[serde(default)]
@@ -262,16 +262,16 @@ pub struct ContextParams {
     /// Bytes; default 16000.
     #[serde(default)]
     pub budget: Option<usize>,
-    /// Tokens (4 bytes each) when `budget` is absent.
+    /// Tokens (4 bytes each) if no `budget`.
     #[serde(default)]
     pub tokens: Option<usize>,
     /// Relation steps; default 2 for a work item (agent.min), else 3.
     #[serde(default)]
     pub depth: Option<usize>,
-    /// Refuse rather than list a record by summary only.
+    /// Refuse a record listed by summary only.
     #[serde(default)]
     pub strict: bool,
-    /// For an ADR with amendments: every amendment, in date order.
+    /// Every amendment of an ADR, in date order.
     #[serde(default)]
     pub history: bool,
 }
@@ -797,7 +797,7 @@ impl WarServer {
 
     #[tool(
         name = "war_status",
-        description = "Read work state and level with target; next shows pending acts, ready shows available work. Read-only.",
+        description = "Work state and level (`target`); `next` pending acts; `ready` startable work. Read-only.",
         annotations(read_only_hint = true)
     )]
     fn war_status(&self, Parameters(p): Parameters<StatusParams>) -> ToolResult {
@@ -1303,7 +1303,7 @@ impl WarServer {
 
     #[tool(
         name = "war_context",
-        description = "Explore cited context within a budget; strict refuses summaries. war_start delivers required context. Read-only.",
+        description = "Cited context within a budget. war_start already gives the required context. Read-only.",
         annotations(read_only_hint = true)
     )]
     fn war_context(&self, Parameters(p): Parameters<ContextParams>) -> ToolResult {
@@ -1443,7 +1443,7 @@ impl WarServer {
 
     #[tool(
         name = "war_create",
-        description = "Create a Ticket; tests make a Warrant, sign makes an Order. Returns its stable id.",
+        description = "Create work: tests make a Warrant, sign an Order. Returns its id.",
         annotations(read_only_hint = false)
     )]
     fn war_create(&self, Parameters(p): Parameters<CreateParams>) -> ToolResult {
@@ -1499,7 +1499,7 @@ impl WarServer {
 
     #[tool(
         name = "war_start",
-        description = "Claim ready work and deliver its complete required context automatically; claim only reserves.",
+        description = "Claim ready work and get its required context; `claim` only reserves.",
         annotations(read_only_hint = false)
     )]
     fn war_start(&self, Parameters(p): Parameters<StartParams>) -> ToolResult {
@@ -1538,7 +1538,7 @@ impl WarServer {
 
     #[tool(
         name = "war_done",
-        description = "Finish after required checks. Orders wait for a human signature. release gives back; reopen marks unfinished.",
+        description = "Finish after required checks. An Order awaits a human signature. `release` gives back; `reopen` un-finishes.",
         annotations(read_only_hint = false)
     )]
     fn war_done(&self, Parameters(p): Parameters<DoneParams>) -> ToolResult {

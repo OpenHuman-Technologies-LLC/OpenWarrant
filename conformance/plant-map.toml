@@ -141,7 +141,7 @@ paths = ["crates/openwarrant-cli/src/mcp/**", "conformance/fixtures/mcp/**", "to
 plants = [
     "72-mcp.sh", "66-json.sh", "73-plugin.sh", "73-capabilities.sh", "230-mcp-lean.sh",
     "45-tickets.sh", "54-intake.sh", "100-concurrency.sh", "101-agent-text.sh", "196-order-signer.sh",
-    "62-battery-env.sh",
+    "62-battery-env.sh", "370-context-budget.sh", "377-prefix-stable.sh",
 ]
 
 [[rule]]
@@ -151,7 +151,7 @@ paths = [
     "crates/openwarrant-cli/src/graph.rs", "crates/openwarrant-cli/src/frontier.rs",
     "conformance/fixtures/go/**",
 ]
-plants = ["16?-go-*.sh", "86-run.sh", "260-one-place.sh", "35?-resources-*.sh", "345-build-dir-isolation.sh"]
+plants = ["16?-go-*.sh", "86-run.sh", "260-one-place.sh", "35?-resources-*.sh", "345-build-dir-isolation.sh", "377-prefix-stable.sh"]
 
 [[rule]]
 name = "perform and run"
@@ -229,7 +229,7 @@ paths = [
 plants = [
     "68-agents-md.sh", "73-plugin.sh", "333-lane-guard.sh", "90-skills.sh", "97-pins.sh", "99-init.sh",
     "101-agent-text.sh", "101-ordinary-work.sh", "12?-instruction-*.sh", "144-notify.sh",
-    "165-go-start.sh", "98-ownership.sh", "110-tick-ladder.sh", "190-first-brief.sh",
+    "377-prefix-stable.sh", "165-go-start.sh", "98-ownership.sh", "110-tick-ladder.sh", "190-first-brief.sh",
 ]
 
 [[rule]]
@@ -600,7 +600,7 @@ paths = [
     "crates/openwarrant-cli/src/context/**", "crates/openwarrant-cli/src/init/**",
     "crates/openwarrant-cli/src/seen.rs", "crates/openwarrant-cli/src/output.rs",
 ]
-plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh", "373-delta-output.sh", "374-seen-reset.sh", "379-done-dry-enforce.sh", "378-done-ticket-check.sh", "260-one-place.sh"]
+plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh", "373-delta-output.sh", "374-seen-reset.sh", "379-done-dry-enforce.sh", "378-done-ticket-check.sh", "260-one-place.sh", "377-prefix-stable.sh"]
 
 [[rule]]
 name = "annotate"
