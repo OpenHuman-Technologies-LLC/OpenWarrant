@@ -1,0 +1,5 @@
+id = "467-journal-release-event-frees-nothing"
+kind = "refuse"
+section = "11.2"
+rule = "work.claimed-by-other"
+says = """Whether a claim holds now is read from the claim store (11.3), never from either journal."""

@@ -7,6 +7,8 @@ output. Another implementation of the format can run these cases to show
 that it reads documents the way the specification says.
 
 The corpus follows draft 3, revision 4 (`1.0.0-draft.3`).
+Cases 464 to 467 test revision 5, which is proposed (OW-ADR-0041) and not yet accepted:
+claim events are outside the record, and old journals that hold them are still read.
 
 Licence: the corpus, `reader.py`, `context.py`, `tracker.py` and `run.py`
 are Apache-2.0, the same as the schemas. The specification's text is

@@ -1,0 +1,4 @@
+id = "464-journal-without-claim-events"
+kind = "accept"
+section = "11.2"
+says = """a document whose journal holds no coordination event is complete and valid, and its states (11.1) are the same as with them."""
