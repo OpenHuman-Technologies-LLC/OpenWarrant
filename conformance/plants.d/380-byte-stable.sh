@@ -97,7 +97,7 @@ BS_PB=$(awk '$2=="pb"{print $5; exit}' <<<"$BS_APPLY")
 bs_w start "$BS_API" >/dev/null
 bs_w start "$BS_PA" >/dev/null
 (cd "$BS_R" && "${BS_ENV[@]}" OPENWARRANT_ACTOR=bob OPENWARRANT_SESSION_ID=bob-380 "$BS_WAR" start "$BS_OTHER" </dev/null >/dev/null 2>&1)
-if [[ "$BS_API" != w-* || "$BS_PA" != w-* || "$BS_PB" != w-* ]]; then
+if [[ "$BS_API" != [tw]-* || "$BS_PA" != [tw]-* || "$BS_PB" != [tw]-* ]]; then
     printf 'PLANT SETUP FAILED: ids api=%s pa=%s pb=%s; apply said: %s\n' "$BS_API" "$BS_PA" "$BS_PB" "$(head -c 200 <<<"$BS_APPLY")" >&2; exit 9
 fi
 /usr/bin/cp -a "$BS_R" "$BS_SNAP"
@@ -240,9 +240,9 @@ fi
 
 # Claim: create's one volatile part is the id it mints; the rest of the line is fixed.
 /usr/bin/rm -rf "$BS_R"; /usr/bin/cp -a "$BS_SNAP" "$BS_R"
-BS_C1=$(bs_w create "zz new" --test true | sed -E 's/^w-[0-9a-f]+/w-ID/')
+BS_C1=$(bs_w create "zz new" --test true | sed -E 's/^[tw]-[0-9a-f]+/w-ID/')
 /usr/bin/rm -rf "$BS_R"; /usr/bin/cp -a "$BS_SNAP" "$BS_R"
-BS_C2=$(cd "$BS_R" && "${BS_ENV[@]}" LD_PRELOAD="$BS_T/shim.so" PLANT_CLOCK_OFFSET=540 TMPDIR="$BS_T/tmpB" "$BS_WAR" create "zz new" --test true </dev/null 2>&1 | sed -E 's/^w-[0-9a-f]+/w-ID/')
+BS_C2=$(cd "$BS_R" && "${BS_ENV[@]}" LD_PRELOAD="$BS_T/shim.so" PLANT_CLOCK_OFFSET=540 TMPDIR="$BS_T/tmpB" "$BS_WAR" create "zz new" --test true </dev/null 2>&1 | sed -E 's/^[tw]-[0-9a-f]+/w-ID/')
 if [[ "$BS_C1" == "$BS_C2" && "$BS_C1" == "w-ID  zz new  (no items)" ]]; then
     bs_ok "create prints a fixed line around its id" "$BS_C1"
 else

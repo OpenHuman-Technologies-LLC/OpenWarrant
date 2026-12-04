@@ -99,11 +99,13 @@ impl Claim {
     }
 
     /// The claim as a listing prints it (#493): without the lease's current
-    /// end, which every command of its holder moves (a heartbeat), so the
-    /// same work prints the same bytes. `--verbose` keeps it.
+    /// end while it runs, which every command of its holder moves (a
+    /// heartbeat), so the same work prints the same bytes. A lapsed lease no
+    /// one renews is fixed and stays: views say why the claim lapsed from it.
+    /// `--verbose` keeps it.
     #[must_use]
     pub fn stable(mut self) -> Self {
-        if !crate::output::verbose() {
+        if !crate::output::verbose() && !self.lease_expired(super::now_secs()) {
             self.lease_until = None;
             self.lease_until_unix = None;
         }
