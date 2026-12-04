@@ -502,12 +502,18 @@ pub fn run(
                 settings["env"][k] = serde_json::json!(v);
             }
             let body = serde_json::to_string_pretty(&settings).unwrap_or_default() + "\n";
-            let _ = std::fs::create_dir_all(wt_root.join(".claude"));
-            std::fs::write(&settings_path, &body).map_err(|source| RepoError::Io {
-                context: format!("could not write {settings_path}"),
-                source,
-            })?;
-            wrote.push(settings_path.to_string());
+            // #494: a resumed worktree whose settings are already these bytes
+            // is left alone, so the harness's hook config never moves under it.
+            if std::fs::read(&settings_path).is_ok_and(|have| have == body.as_bytes()) {
+                wrote.push(settings_path.to_string());
+            } else {
+                let _ = std::fs::create_dir_all(wt_root.join(".claude"));
+                std::fs::write(&settings_path, &body).map_err(|source| RepoError::Io {
+                    context: format!("could not write {settings_path}"),
+                    source,
+                })?;
+                wrote.push(settings_path.to_string());
+            }
             Some(sha(body.as_bytes()))
         } else {
             report.push(Diagnostic::warn(
