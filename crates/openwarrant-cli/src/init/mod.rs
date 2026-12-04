@@ -998,17 +998,29 @@ pub fn plan_init(
     // Git first, as a real run does.
     let git_config = match &found {
         History::Outside => {
-            file(&mut files, ".git/", "create", "git init: not a git repository yet");
+            file(
+                &mut files,
+                ".git/",
+                "create",
+                "git init: not a git repository yet",
+            );
             Some(".git/config".to_owned())
         }
         History::NoGit(why) => {
-            notes.push(format!("git is not available ({why}); continuing without it"));
+            notes.push(format!(
+                "git is not available ({why}); continuing without it"
+            ));
             None
         }
         History::Inside { .. } => git_line(&root, &["rev-parse", "--git-path", "config"]),
     };
     let mut text = render_config(&config)?;
-    file(&mut files, CONFIG_FILE, "create", "the configuration, shown below");
+    file(
+        &mut files,
+        CONFIG_FILE,
+        "create",
+        "the configuration, shown below",
+    );
     if let Some(p) = preset {
         text = crate::preset::switch(&text, Some(p), false)
             .map_err(|why| InitError::Io {
@@ -1050,7 +1062,12 @@ pub fn plan_init(
     if let Some(why) = opencode_evidence(&root, env)
         && !root.join(OPENCODE_PLUGIN_PATH).exists()
     {
-        file(&mut files, OPENCODE_PLUGIN_PATH, "create", &format!("opencode detected: {why}"));
+        file(
+            &mut files,
+            OPENCODE_PLUGIN_PATH,
+            "create",
+            &format!("opencode detected: {why}"),
+        );
         notes.push(OPENCODE_PLUGIN_LINE.to_owned());
     }
     if crate::ticket::merge::gitattributes_would_change(&root) {
@@ -1059,10 +1076,20 @@ pub fn plan_init(
         } else {
             "create"
         };
-        file(&mut files, ".gitattributes", action, "journal and ticket merge drivers");
+        file(
+            &mut files,
+            ".gitattributes",
+            action,
+            "journal and ticket merge drivers",
+        );
     }
     if let Some(gc) = git_config {
-        file(&mut files, &gc, "modify", "git config merge.war-ticket (this clone's driver)");
+        file(
+            &mut files,
+            &gc,
+            "modify",
+            "git config merge.war-ticket (this clone's driver)",
+        );
     }
     if matches!(
         preset,
@@ -1074,7 +1101,12 @@ pub fn plan_init(
         }
         for name in ["roles.toml.example", "allowed_signers.example"] {
             if !auth.join(name).exists() {
-                file(&mut files, &format!("docs/authority/{name}"), "create", "signing example");
+                file(
+                    &mut files,
+                    &format!("docs/authority/{name}"),
+                    "create",
+                    "signing example",
+                );
             }
         }
     }
@@ -1572,19 +1604,34 @@ mod tests {
         let home = scratch("oc-home");
         let bin = scratch("oc-bin");
         let clean = scratch("oc-clean");
-        let none = || env_of(vec![("HOME", home.to_string()), ("PATH", clean.to_string())]);
+        let none = || {
+            env_of(vec![
+                ("HOME", home.to_string()),
+                ("PATH", clean.to_string()),
+            ])
+        };
         assert_eq!(opencode_evidence(&root, &none()), None, "nothing set");
 
         fs::create_dir_all(home.join(".config/opencode")).unwrap();
-        assert!(opencode_evidence(&root, &none()).is_some(), "~/.config/opencode");
+        assert!(
+            opencode_evidence(&root, &none()).is_some(),
+            "~/.config/opencode"
+        );
         let other = scratch("oc-xdg-other");
         let env = env_of(vec![
             ("HOME", home.to_string()),
             ("XDG_CONFIG_HOME", other.to_string()),
         ]);
-        assert_eq!(opencode_evidence(&root, &env), None, "XDG_CONFIG_HOME names another place");
+        assert_eq!(
+            opencode_evidence(&root, &env),
+            None,
+            "XDG_CONFIG_HOME names another place"
+        );
         fs::create_dir_all(other.join("opencode")).unwrap();
-        assert!(opencode_evidence(&root, &env).is_some(), "$XDG_CONFIG_HOME/opencode");
+        assert!(
+            opencode_evidence(&root, &env).is_some(),
+            "$XDG_CONFIG_HOME/opencode"
+        );
 
         let exe = bin.join("opencode");
         fs::write(&exe, "#!/bin/sh\n").unwrap();
@@ -1596,7 +1643,10 @@ mod tests {
         for k in ["OPENCODE", "OPENCODE_SESSION_ID"] {
             assert!(opencode_evidence(&root, &env_of(vec![(k, "1".into())])).is_some());
         }
-        assert_eq!(opencode_evidence(&root, &env_of(vec![("OPENCODE", String::new())])), None);
+        assert_eq!(
+            opencode_evidence(&root, &env_of(vec![("OPENCODE", String::new())])),
+            None
+        );
         fs::write(root.join("opencode.json"), "{}").unwrap();
         assert!(opencode_evidence(&root, &none()).is_some(), "opencode.json");
     }
@@ -1605,9 +1655,21 @@ mod tests {
     fn the_dry_run_plans_a_fresh_repository_and_refuses_an_initialised_one() {
         let root = scratch("plan");
         let env = |_: &str| None;
-        let plan = plan_init("PL", Some("Plan"), Some(root.clone()), Baseline::Head, None, None, &env)
-            .expect("plan");
-        assert!(plan.files.iter().any(|f| f.path == CONFIG_FILE && f.action == "create"));
+        let plan = plan_init(
+            "PL",
+            Some("Plan"),
+            Some(root.clone()),
+            Baseline::Head,
+            None,
+            None,
+            &env,
+        )
+        .expect("plan");
+        assert!(
+            plan.files
+                .iter()
+                .any(|f| f.path == CONFIG_FILE && f.action == "create")
+        );
         assert!(!plan.config.contains("[preset]") && !plan.config.contains("[perform]"));
         assert!(!root.join(CONFIG_FILE).exists(), "nothing written");
         let team = plan_init(
@@ -1622,8 +1684,16 @@ mod tests {
         .expect("team plan");
         assert!(team.config.contains("[preset]") && team.config.contains("[roles]"));
         run("PL", Some("Plan"), Some(root.clone())).expect("init");
-        let refused = plan_init("PL", Some("Plan"), Some(root), Baseline::Head, None, None, &env)
-            .expect_err("already initialised");
+        let refused = plan_init(
+            "PL",
+            Some("Plan"),
+            Some(root),
+            Baseline::Head,
+            None,
+            None,
+            &env,
+        )
+        .expect_err("already initialised");
         assert_eq!(refused.rule(), "init.already-initialized");
     }
 

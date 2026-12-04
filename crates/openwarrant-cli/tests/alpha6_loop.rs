@@ -1266,7 +1266,11 @@ fn a_ticket_declares_what_its_work_may_run_without_changing_how_it_ends() {
             .output()
             .unwrap()
     };
-    assert!(war(&["init", "--vibe", "--namespace", "TS"]).status.success());
+    assert!(
+        war(&["init", "--vibe", "--namespace", "TS"])
+            .status
+            .success()
+    );
     let made = war(&[
         "create",
         "Scoped",
