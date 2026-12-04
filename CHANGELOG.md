@@ -8,6 +8,11 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- FORMAT-1.0 revision 5, accepted 2026-12-04 (OW-ADR-0041, #498): claims are coordination outside the record. §11.2 moves
+  `work.claimed`, `work.claim_reclaimed`, `work.claim_stolen` and `work.released` to the local event store beside
+  the claim store (§11.3, never committed); only the close (`work.item_done`) and the rest of the record are
+  journalled. A reader still reads claim events in existing journals, forever. Conformance cases 464 to 469; the reference tracker writes claim events to the local event store.
+  Awaiting the editor's acceptance after the Argos rematch; `war` already behaves this way since alpha.10.
 - A plan format for agents (OW-ADR-0040, #495): one Format 1.0 document per release, `docs/plans/<name>.md`
   (`profile: plan`), with `## L-<name> · lane` records (paths, `depends_on`, items) and `## CHK-<n> · check`
   records (`run:` the test, `evaluates` the items). `war plan lane apply <plan>` makes every lane, one ticket per lane

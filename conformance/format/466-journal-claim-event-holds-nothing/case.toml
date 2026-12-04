@@ -1,0 +1,4 @@
+id = "466-journal-claim-event-holds-nothing"
+kind = "accept"
+section = "11.2"
+says = """Whether a claim holds now is read from the claim store (11.3), never from either journal."""

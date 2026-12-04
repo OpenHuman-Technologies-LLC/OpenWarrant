@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft** (`1.0.0-draft.3`, revision 4). Directed by the owner 2026-10-11 and 2026-10-12; revision 4 accepted by the editor 2026-11-18. Revision 4 (OW-ADR-0035, accepted) adds masters in `docs/work/`, hash ids, the ladder of 4.6 and `agent.min` as the context default for work (10.4). |
+| Status | **Draft** (`1.0.0-draft.3`, revision 4). Directed by the owner 2026-10-11 and 2026-10-12; revision 4 accepted by the editor 2026-11-18, revision 5 on 2026-12-04. Revision 4 (OW-ADR-0035, accepted) adds masters in `docs/work/`, hash ids, the ladder of 4.6 and `agent.min` as the context default for work (10.4). Revision 5 (OW-ADR-0041, accepted) keeps claims out of the record: 11.2, 11.3, 11.5. |
 | Decision record | OW-ADR-0032 |
 | Licence | Text: CC-BY-4.0 (`docs/format/LICENSE`). Grammar, schemas and examples: Apache-2.0 |
 | Governance | `docs/format/GOVERNANCE.md` |
@@ -999,7 +999,9 @@ written back. Every applied change goes through the compare-and-set of
 Work is tracked so that any number of people and agents on one repository
 always know what is next and never overwrite each other. Documents say
 what the work is; the journal and the claim store say what has happened
-to it. Neither is authored by hand.
+to it. Neither is authored by hand. The journal is the record of the work;
+the claim store is coordination, who holds what now, and is not part of
+the record (11.2, 11.3).
 
 ### 11.1 States
 
@@ -1090,12 +1092,46 @@ that document's journal has one shape.
   fact that really happens again (done, reopened, done again) is a new
   event, `work.claimed`, `work.item_done`, `work.item_reopened` and
   `work.released` carry `episode`: the number of events of the same type
-  for the same `target` already in the journal when it is written.
+  for the same `target` already in the journal when it is written. For a
+  coordination event the count is over the local event store and the
+  document's journal together, and exactly-once is judged within the file
+  written.
 - **No clock in meaning.** No state depends on the order of lines. Where
   two events about the same target conflict (`work.item_done` and
   `work.item_reopened`, two `state.entered`), the one with the later
   `occurred_at` wins, and of two with the same time the one with the
   greater `id`.
+
+- **The record and coordination.** The journal records what happened to the
+  work: it was created, an item added, done, reopened, noted, edited,
+  checked. Who holds the work, and until when, is coordination: it is true
+  for a time, matters to the actors working now, and is not something a
+  reviewer of the work needs in a pull request. Claim events are therefore
+  not part of the record. The **coordination events** are `work.claimed`,
+  `work.claim_reclaimed`, `work.claim_stolen` and `work.released`. A
+  tracker working in a git clone MUST write them to the **local event
+  store**, `<git common dir>/openwarrant/events/<alias>/journal.jsonl`
+  (beside the claim store, 11.3), in this section's line format, and MUST
+  NOT append them to the document's journal. The local event store is never
+  committed, so the append-only rule above does not reach it, and a tracker
+  holds no claim in the record. A tracker with no git common dir (a
+  working copy that is no clone) has no such store: it MAY append them to
+  the document's journal. A tool MAY also keep other local events in the
+  store; `war` keeps `work.usage` there, an extension type (7.1) that the
+  core does not define.
+- **The close is the record.** `work.item_done` stands alone: a document
+  whose journal holds no coordination event is complete and valid, and its
+  states (11.1) are the same as with them. Doing work needs no recorded
+  claim, and `work.item_done` names the actor and time of the close
+  (`actor_ref`, `occurred_at`).
+- **Old journals are read forever.** A reader MUST read coordination events
+  in a document's journal, as `v: 1` or `v: 2` lines, whenever they are
+  there (journals written before revision 5, and by a tracker with no
+  clone), with the meaning they always had. They are history and estimate
+  input (11.5); no state and no rule depends on one. Whether a claim holds
+  now is read from the claim store (11.3), never from either journal. A
+  reader MUST NOT rewrite one. A document that carries them stays valid,
+  and one that carries none is read the same way.
 
 Core event types and their payloads (other types are extension types,
 dotted, and carried). In payloads, `target` is the global id of what the
@@ -1106,9 +1142,6 @@ event is about (`t-0d61d/i-4d11`, or an alias for a whole document) and
 |---|---|
 | `work.created` | `{document, title, items[]}` |
 | `work.item_added` | `{item, text, after?}` |
-| `work.claimed` | `{claim, target, since, lease_until?, episode}` |
-| `work.claim_reclaimed`, `work.claim_stolen` | as `work.claimed`, with `from`, `from_since` |
-| `work.released` | `{claim, target, episode}` |
 | `work.item_done` | `{item?, target, on, level?, runs[]?, note?, episode}`; `item` is absent when `target` is a whole document |
 | `work.item_reopened` | `{item?, target, reason, episode}` |
 | `work.note_added` | `{target, note}` |
@@ -1117,6 +1150,15 @@ event is about (`t-0d61d/i-4d11`, or an alias for a whole document) and
 | `check.run` | `{check, run, verdict, revision, subjects, commit?, output_sha256?, value?}` (12): `verdict` is `PASS`, `FAIL` or `UNKNOWN`; `revision` the check's; `subjects` the `[id, revision]` of each record or item it evaluates, at the run |
 | `trigger.fired` | `{check, revision, trigger, subject}` (12): `revision` the check's; `subject` the commit or time that fired it |
 | `state.entered` | `{record, state, refines, note?}` |
+
+Coordination events and their payloads. They are core types, written to
+the local event store, and read from a journal where one holds them:
+
+| type | payload |
+|---|---|
+| `work.claimed` | `{claim, target, since, lease_until?, episode}` |
+| `work.claim_reclaimed`, `work.claim_stolen` | as `work.claimed`, with `from`, `from_since` |
+| `work.released` | `{claim, target, episode}` |
 
 Journals written before this format use `ticket.*` names for the same
 events (`ticket.claimed`, `ticket.item_done`…); a reader MUST read them as
@@ -1133,6 +1175,19 @@ JSON `{schema, claim, ticket, item?, actor, since, since_unix,
 lease_until?, lease_until_unix?, coordination?}` and is created atomically (create a
 temporary file, then hard-link it to the name; the link fails if the name
 exists). The store is never committed.
+
+The store also holds the claim's history. Each time a claim is taken,
+reclaimed, stolen or released, the tracker appends the matching coordination
+event (11.2) to the local event store,
+`<git common dir>/openwarrant/events/<alias>/journal.jsonl`, and not to the
+document's journal. The lock file is the claim; the event is its history. A
+reader answers "is this claimed now" from the lock files alone. Losing the
+local event store loses estimate samples (11.5) and nothing else; losing a
+lock file ends the claim. Beside the claim store a clone keeps other local
+coordination (`openwarrant/done/`, `openwarrant/seen/`, usage cursors). None
+of it is part of the record, and a reader MUST NOT need it to read a
+document. Where there is no git common dir, the events stay in the
+document's journal (11.2).
 
 - **Exclusive.** A second claim on a claimed target is refused
   (`work.claimed-by-other`), naming the holder. A claim on a work document
@@ -1158,7 +1213,8 @@ exists). The store is never committed.
   decides which of two machines won; the loser's local claim is removed and
   it is refused (`work.claimed-by-other`). A remote that cannot be reached
   is `UNKNOWN` (`work.claim-remote-unreachable`), never a granted claim.
-- `done` and `release` end the claim.
+- `done` and `release` end the claim. `done` journals `work.item_done`, the
+  close, in the document; the claim's events stay in the local event store.
 
 **Compare-and-set.** Every write to a work document names the revision it
 was based on: the item's line revision for a box, the unit's revision for
@@ -1209,7 +1265,10 @@ counts as an item of it. An item has its document's `due`, `priority`,
    position in its document.
 
 An **estimate** is the median, over done items, of the time from an item's
-last `work.claimed` to its `work.item_done`, taken over items of the same
+last claim event (`work.claimed`, `work.claim_reclaimed` or
+`work.claim_stolen`, read from the local event store and from the
+document's journal) to its `work.item_done`; an item done with no claim
+event in either place is no sample. It is taken over items of the same
 `type` sharing a label, else sharing a label, else of the same `type`,
 else all, in whole seconds (with an even count, the lower of the two
 middle values); with no samples it is `prior_secs` (default 1800, in

@@ -1,0 +1,4 @@
+id = "468-claim-writes-no-journal-event"
+kind = "accept"
+section = "11.2"
+says = """A tracker working in a git clone MUST write them to the **local event store**"""

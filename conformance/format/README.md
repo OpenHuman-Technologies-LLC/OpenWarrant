@@ -7,6 +7,8 @@ output. Another implementation of the format can run these cases to show
 that it reads documents the way the specification says.
 
 The corpus follows draft 3, revision 4 (`1.0.0-draft.3`).
+Cases 464 to 469 test revision 5, which is proposed (OW-ADR-0041) and not yet accepted:
+claim events are outside the record, and old journals that hold them are still read.
 
 Licence: the corpus, `reader.py`, `context.py`, `tracker.py` and `run.py`
 are Apache-2.0, the same as the schemas. The specification's text is
@@ -30,6 +32,8 @@ conformance/format/<NNN>-<slug>/
   expected/context.md   # accept, context: the exact output, or
   expected/states.json  # accept, tracking: the states, or
   expected/next.json    # accept, tracking: the candidates of `next`, or
+  expected/events.json  # tracking, with any of the above: {journal: [types], local: [types]}, the event
+                        #   types in the documents' journals and in the local event store (11.2) afterwards
   expected/after/**     # accept, tracking and apply: files after the operation, or
   expected/refusal      # refuse: one line, `<rule id> <path>:<line>` (`<rule id>` for context), or
   expected/unknown      # unknown: one line, `<rule id>`
