@@ -9,6 +9,7 @@
 echo "== web ui tickets (t-67ed) =="
 PLANT_ROOT=$(scratch_corpus WT)
 [[ -d "${PLANT_ROOT:-}/.git" ]] || { printf 'PLANT SETUP FAILED: no scratch corpus (run through conformance/plant.sh)\n' >&2; exit 9; }
+"$WAR" --root "$PLANT_ROOT" admin preset team >/dev/null 2>&1   # its subject is the refusal: strict claim before done
 "$WAR" --root "$PLANT_ROOT" create "Web ticket" --item "Web item" >/dev/null 2>&1
 WT_TT=$("$WAR" --root "$PLANT_ROOT" --json ready 2>/dev/null | python3 -c '
 import sys, json
