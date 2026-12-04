@@ -9,9 +9,9 @@ Notable changes to OpenWarrant. Format loosely follows
 ### Added
 
 - A long `[tickets] done_test` goes on in the background (#492). `war done` waits for it at most
-  `done_test_background` seconds (default 120; `0` turns it off), then answers `running (<id>), war done <target>
+  `done_test_background` seconds (default 90, under Claude Code's 120 s Bash timeout; `0` turns it off), then answers `running (<id>), war done <target>
   again for the result` (`ticket.check-running`, nothing ticked); when the command's last run took longer, at once.
-  The run is detached (`war __done-test-run`), holds the `build` slot, outlives the call and writes its result
+  The run is detached (`war __done-test-run`), holds the `build` slot, renews the leases of the claims its caller held on the ticket while it runs, outlives the call and writes its result
   whole. The next `war done` (or MCP `war_done`) reports it: a pass ticks, a fail refuses with its last lines, still
   running is the same line. A run whose process is gone without a result is UNKNOWN (`ticket.check-lost`). Two
   calls at once start one run; a result counts only for the tree it started on; a cached pass stays instant.

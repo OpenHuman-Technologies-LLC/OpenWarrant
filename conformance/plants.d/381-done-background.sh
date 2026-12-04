@@ -13,6 +13,8 @@
 #   a killed run is UNKNOWN (ticket.check-lost), never a pass, and the next
 #   war done runs it again;
 #   two war done at once start one run, and both name it;
+#   it renews the lease of the claim its war done held, never another
+#   actor's, and stops when it ends;
 #   below the threshold, and with `done_test_background = 0`, the answer is
 #   the foreground one, byte for byte;
 #   MCP `war_done` answers the same.
@@ -157,6 +159,36 @@ else
 fi
 DB_OUT=$(dbw done "$DB_ID4" 2>&1); DB_S=$?
 [[ $DB_S -eq 0 ]] || db_fail "two at once: the result" "exit $DB_S: $(tr '\n' '|' <<<"$DB_OUT" | cut -c1-200)"
+
+# ---- it keeps its claim's lease alive, and only its own ----------------------------------------
+# A 3 s lease and a 6 s test: the run renews the lock of the claim its war done
+# held, as heartbeat does; another actor's claim on another ticket is not touched,
+# and the renewing stops with the run.
+printf 'sleep 6\n' > "$DB_T/long.sh"
+sed -i "s|^done_test = .*|done_test = \"sh $DB_T/long.sh\"\nclaim_lease_minutes = 0.05|" "$DB_R/openwarrant.toml"
+echo l > "$DB_R/changed.txt"
+DB_IDL=$(dbw --json create "Lease" | db_id)
+DB_IDO=$(dbw --json create "Someone else's" | db_id)
+dbw start "$DB_IDL" >/dev/null 2>&1
+env -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_NO_PROJECTS=1 OPENWARRANT_ACTOR=other-agent "$DB_WAR" --root "$DB_R" start "$DB_IDO" </dev/null >/dev/null 2>&1
+db_lock() { find "$DB_R/.git" "$DB_R/.openwarrant" -name "$1.lock" 2>/dev/null | head -n 1; }
+db_mtime() { stat -c %Y "$(db_lock "$1")" 2>/dev/null; }
+DB_O0=$(db_mtime "$DB_IDO")
+DB_OUT=$(dbw done "$DB_IDL" 2>&1)
+DB_L0=$(db_mtime "$DB_IDL")
+sleep 4.5
+DB_L1=$(db_mtime "$DB_IDL"); DB_O1=$(db_mtime "$DB_IDO")
+db_settle
+DB_L2=$(db_mtime "$DB_IDL"); sleep 2.5; DB_L3=$(db_mtime "$DB_IDL")
+if grep -qF 'ticket.check-running' <<<"$DB_OUT" && [[ -n "$DB_L0" && -n "$DB_O0" && $DB_L1 -ge $((DB_L0 + 3)) \
+    && "$DB_O1" == "$DB_O0" && "$DB_L3" == "$DB_L2" ]]; then
+    db_ok "it keeps its own lease alive" "lock renewed ${DB_L0}->${DB_L1}; the other actor's untouched; stopped with the run"
+else
+    db_fail "it keeps its own lease alive" "own $DB_L0/$DB_L1/$DB_L2/$DB_L3, other $DB_O0/$DB_O1: $(tr '\n' '|' <<<"$DB_OUT" | cut -c1-160)"
+fi
+DB_OUT=$(dbw done "$DB_IDL" 2>&1); DB_S=$?
+[[ $DB_S -eq 0 ]] || db_fail "the lease run's result" "exit $DB_S: $(tr '\n' '|' <<<"$DB_OUT" | cut -c1-200)"
+sed -i -e '/^claim_lease_minutes/d' -e "s|^done_test = .*|done_test = \"sh $DB_T/slow.sh\"|" "$DB_R/openwarrant.toml"
 
 # ---- MCP war_done answers the same -----------------------------------------------------------
 echo c > "$DB_R/changed.txt"

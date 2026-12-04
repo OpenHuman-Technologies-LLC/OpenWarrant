@@ -209,7 +209,8 @@ pub struct Policy {
     /// How many seconds `war done` waits for `done_test` before it answers
     /// `running`, the run going on in the background for a later `war done`
     /// to report (#492). A run whose last one took longer answers at once.
-    /// Default 120; `0` runs it in the foreground, as before.
+    /// Default 90 (under a 120 s harness timeout); `0` runs it in the
+    /// foreground, as before.
     #[serde(default)]
     pub done_test_background: Option<u64>,
 }
@@ -1583,6 +1584,30 @@ impl Store {
     /// Read the claim on the target where it lies.
     fn read_claim(&self, path: &Utf8Path) -> std::io::Result<Option<Option<claim::Claim>>> {
         claim::read(path, self.lease_secs)
+    }
+
+    /// #492: the locks this actor holds on `ticket` (whole or an item), with
+    /// each claim's id: what a background run keeps alive while it runs.
+    pub(crate) fn held_locks(&self, ticket: &str) -> Vec<(Utf8PathBuf, String)> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        let dirs = std::iter::once(&self.claims_dir).chain(self.legacy_claims_dirs());
+        for dir in dirs {
+            for path in claim::lock_files(dir) {
+                let name = path.file_name().unwrap_or_default().to_owned();
+                if seen.contains(&name) {
+                    continue;
+                }
+                if let Ok(Some(Some(c))) = self.read_claim(&path)
+                    && c.ticket == ticket
+                    && owns_claim(self, &c)
+                {
+                    seen.insert(name);
+                    out.push((path, c.claim));
+                }
+            }
+        }
+        out
     }
 
     /// M11: renew the lease of every claim this actor holds, or of the one

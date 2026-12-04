@@ -7,7 +7,8 @@
 //! kill the call outright. So the repository's test runs in a detached
 //! process (`war __done-test-run`), in the shared `build` slot, and the
 //! `war done` that started it waits for it at most `[tickets]
-//! done_test_background` seconds (default 120; `0` turns this off). A run
+//! done_test_background` seconds (default 90, under a 120 s harness
+//! timeout; `0` turns this off). A run
 //! whose last recorded duration is past that returns at once.
 //!
 //! - Finished within the wait: the answer is the one a foreground run gives.
@@ -39,7 +40,7 @@ use super::{Outcome, Store, Ticket};
 use crate::repo::Repository;
 
 /// `[tickets] done_test_background` when unset, in seconds.
-pub const DEFAULT_THRESHOLD_SECS: u64 = 120;
+pub const DEFAULT_THRESHOLD_SECS: u64 = 90;
 /// The refusal while a run is still going.
 pub const RUNNING: &str = "ticket.check-running";
 /// A run whose process ended without a result: UNKNOWN.
@@ -69,6 +70,12 @@ struct Record {
     /// The slot the run takes; `None` when an ancestor of the starter held it.
     slot: Option<String>,
     actor: String,
+    /// The claim locks the starter held on the ticket, with each claim's
+    /// id: the run renews these leases while it runs, and nothing else.
+    #[serde(default)]
+    leases: Vec<(String, String)>,
+    #[serde(default)]
+    lease_secs: u64,
     since: u64,
     /// The runner, once spawned; the starter until then.
     pid: u32,
@@ -309,6 +316,12 @@ fn start(
         timeout_secs: store.done_test_timeout,
         slot: (!held).then(|| crate::resources::BUILD.to_owned()),
         actor: store.actor.clone(),
+        leases: store
+            .held_locks(t.id())
+            .into_iter()
+            .map(|(p, c)| (p.to_string(), c))
+            .collect(),
+        lease_secs: store.lease_secs,
         since: super::now_secs(),
         pid: me,
         start: crate::resources::process_start(me),
@@ -621,6 +634,7 @@ pub fn runner(record: &Utf8Path) -> u8 {
             done.tail = e.to_string();
         }
         (Ok(_place), Ok(repo)) => {
+            let _leases = Leases::keep(&rec);
             done.commit = ladder::head_commit(&repo.root);
             let (run, _, output, ms, digest) = ladder::run_one(
                 &repo,
@@ -656,13 +670,66 @@ pub fn runner(record: &Utf8Path) -> u8 {
     }
 }
 
+/// While it lives, a thread renews the leases of the claims the run's
+/// starter held, as `war admin heartbeat` does: a touch of each lock, only
+/// while it still holds the same claim (its id and actor). Dropped when the
+/// run ends, and the renewing stops.
+struct Leases {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Leases {
+    fn keep(rec: &Record) -> Self {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if rec.leases.is_empty() || rec.lease_secs == 0 {
+            return Self { stop, thread: None };
+        }
+        let (locks, actor, lease) = (rec.leases.clone(), rec.actor.clone(), rec.lease_secs);
+        // A third of the lease, at least a second and at most a minute.
+        let every = Duration::from_secs((lease / 3).clamp(1, 60));
+        let flag = stop.clone();
+        let thread = std::thread::spawn(move || {
+            let mut next = Instant::now() + every;
+            while !flag.load(std::sync::atomic::Ordering::SeqCst) {
+                if Instant::now() >= next {
+                    next = Instant::now() + every;
+                    for (path, id) in &locks {
+                        let path = Utf8Path::new(path);
+                        if let Ok(Some(Some(c))) = super::claim::read(path, lease)
+                            && c.claim == *id
+                            && c.actor == actor
+                        {
+                            let _ = super::claim::renew(path, &actor, lease);
+                        }
+                    }
+                }
+                std::thread::sleep(POLL);
+            }
+        });
+        Self {
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for Leases {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn threshold_reads_zero_as_off() {
-        assert_eq!(threshold(None), Some(Duration::from_secs(120)));
+        assert_eq!(threshold(None), Some(Duration::from_secs(90)));
         assert_eq!(threshold(Some(0)), None);
         assert_eq!(threshold(Some(5)), Some(Duration::from_secs(5)));
     }
