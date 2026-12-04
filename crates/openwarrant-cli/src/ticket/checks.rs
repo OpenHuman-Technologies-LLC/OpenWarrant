@@ -1191,6 +1191,17 @@ pub fn fire(store: &Store, sel: &Select<'_>) -> Result<(Firing, Report), RepoErr
     Ok((firing, report))
 }
 
+/// The checks that evaluate the ticket itself and run when it closes: gating
+/// ones, and any with `on: done`.
+#[must_use]
+pub fn for_close(t: &Ticket) -> Vec<CheckRecord> {
+    of_ticket(t)
+        .into_iter()
+        .filter(|c| c.evaluates.iter().any(|e| e == t.id()))
+        .filter(|c| c.gating || c.on.iter().any(|o| o == "done"))
+        .collect()
+}
+
 /// Completion runs all required checks covering the item or title-only
 /// Warrant, plus optional checks triggered by `done` (`all` runs every optional
 /// check too). A failed or unknown required result refuses completion. Optional
@@ -1219,8 +1230,50 @@ pub fn on_done(
     ))?;
     let subject = moment();
     let mut results = Vec::new();
+    // #500, OW-ADR-0038: a check of the ticket itself that passed over exactly
+    // this work tree is not run again; a pass is kept for the next close.
+    let tree = if item.is_none() {
+        super::source_basis::work_tree(&repo.root).ok()
+    } else {
+        None
+    };
     for c in &selected {
-        results.push((c, run_check(store, &repo, t, c, "done", &subject)?));
+        let cmd = c
+            .run
+            .as_deref()
+            .filter(|r| c.kind != "kpi" && !r.starts_with("gate://"));
+        if let (Some(tree), Some(cmd)) = (&tree, cmd)
+            && let Some(run) = ladder::cached_command_pass(&repo.root, cmd, tree)
+        {
+            results.push((
+                c,
+                RunResult {
+                    check: c.global.clone(),
+                    trigger: "done".to_owned(),
+                    subject: subject.clone(),
+                    run,
+                    verdict: "PASS".to_owned(),
+                    gating: c.gating,
+                    reason: None,
+                    value: None,
+                    output: None,
+                    recorded: false,
+                },
+            ));
+            continue;
+        }
+        let r = run_check(store, &repo, t, c, "done", &subject)?;
+        // Kept under the tree as the run left it: the evidence it wrote is
+        // part of what the next close will see.
+        if tree.is_some()
+            && let Some(cmd) = cmd
+            && r.recorded
+            && r.verdict == "PASS"
+            && let Ok(after) = super::source_basis::work_tree(&repo.root)
+        {
+            ladder::keep_command_pass(&repo.root, cmd, &after, &r.run);
+        }
+        results.push((c, r));
     }
     let file = store.rel(&t.checklist_path);
     let gating: Vec<&(&CheckRecord, RunResult)> =

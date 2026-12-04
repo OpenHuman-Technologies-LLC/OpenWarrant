@@ -5868,6 +5868,16 @@ pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
     let (test_lines, items) = test_lines(store, t, &ids);
     let mut lines = would.clone();
     lines.extend(test_lines);
+    // #500: a check of the ticket itself that is not gating but fires on done.
+    for c in checks::for_close(t).iter().filter(|c| !c.gating) {
+        if let Some(cmd) = &c.run {
+            lines.push(format!(
+                "ticket {} (not gating, on done): {}",
+                t.id(),
+                ticket::one_line(cmd)
+            ));
+        }
+    }
     let closes = item_id.as_deref().is_none_or(|id| {
         t.checklist.items.iter().all(|i| {
             i.done
@@ -6038,6 +6048,25 @@ fn finish(
             None => {}
             Some(Ok(round)) => how = How::Ran(round),
             Some(Err(refusal)) => return Ok(*refusal),
+        }
+    }
+    // #500: the tick that closes the ticket also runs every check that
+    // evaluates the ticket itself, before anything is written.
+    if t.format
+        && item_id.is_some()
+        && matches!(how, How::Claimed | How::Check)
+        && let Some(id) = item_id.as_deref()
+    {
+        let all = ladder::checks_of(t);
+        let closing = t.checklist.items.iter().all(|i| {
+            i.done
+                || i.id.as_deref() == Some(id)
+                || ladder::minimum(store, t, &all, i.id.as_deref()).0 >= Level::Signed
+        });
+        if closing
+            && let Some(Err(refusal)) = checks::on_done(store, t, None, matches!(how, How::Check))?
+        {
+            return Ok(*refusal);
         }
     }
     // OW-WAR-0148 M13: the level this tick reaches, and the least it must.
@@ -6660,6 +6689,15 @@ fn finish_ticket(
             Ok(round) => whole_round = round,
             Err(refusal) => return Ok(*refusal),
         }
+    }
+    // #500: the checks that evaluate the ticket itself run once before
+    // anything is ticked; a failing or unknown one refuses the whole call.
+    if t.format
+        && judged_here
+        && !open.is_empty()
+        && let Some(Err(refusal)) = checks::on_done(store, &t, None, checking)?
+    {
+        return Ok(*refusal);
     }
     let mut ticks_of: Vec<(String, Option<ladder::CheckRound>)> = Vec::new();
     // The items the default round ticks.
