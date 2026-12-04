@@ -133,6 +133,32 @@ else
     ps_fail "team ticks the same done" "${PS_TEAM:0:300}"
 fi
 
+# ---- 3b. no [preset] is the built-in vibe -----------------------------------------------
+# A repository with no [preset] table (plain init, or one older than presets) is
+# held to vibe: `war done` claims an unclaimed item itself. `admin preset team`
+# makes the same done refuse (ticket.not-claimed); `admin preset none` removes the
+# table and the built-in vibe is back.
+ps_done_unclaimed() { # dir -> "exit|output"
+    local id out rc
+    id=$(psw "$1" --json create "Rename the flag" | ps_py 'v["result"]["id"]')
+    out=$(psw "$1" done "$id" 2>&1); rc=$?
+    printf '%s|%s' "$rc" "$out"
+}
+ps_repo builtin; psw "$PS_T/builtin" init >/dev/null 2>&1
+PS_B0=$(ps_done_unclaimed "$PS_T/builtin")
+psw "$PS_T/builtin" admin preset team >/dev/null 2>&1
+PS_B1=$(ps_done_unclaimed "$PS_T/builtin")
+psw "$PS_T/builtin" admin preset none >/dev/null 2>&1
+PS_B2=$(ps_done_unclaimed "$PS_T/builtin")
+PS_BREAD=$(psw "$PS_T/builtin" --json admin preset | ps_py '"%s" % v["result"]["preset"]')
+if [[ "${PS_B0%%|*}" == "0" && "${PS_B1%%|*}" == "2" ]] && grep -qF 'ticket.not-claimed' <<<"$PS_B1" \
+    && [[ "${PS_B2%%|*}" == "0" && "$PS_BREAD" == "None" ]] \
+    && ! grep -qE '^\[preset\]' "$PS_T/builtin/openwarrant.toml"; then
+    ps_ok "no [preset] is the built-in vibe" "done claims it first; under team refused (ticket.not-claimed); admin preset none returns to vibe"
+else
+    ps_fail "no [preset] is the built-in vibe" "plain ${PS_B0:0:120} | team ${PS_B1:0:120} | none ${PS_B2:0:120} | read $PS_BREAD"
+fi
+
 # ---- 4. a wrong value is refused by war check ----------------------------------------
 PS_CLEAN=$(psw "$PS_T/vibe" check 2>&1); PS_CLEAN_RC=$?
 sed -i 's/^signing = "never"$/signing = "sometimes"/' "$PS_T/vibe/openwarrant.toml"

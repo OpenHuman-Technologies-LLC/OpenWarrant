@@ -47,7 +47,7 @@ fn repo() -> tempfile::TempDir {
 fn it_lists_each_test_and_the_close_and_writes_nothing() {
     let root = repo();
     assert!(
-        run(root.path(), "a", &["init", "--vibe", "--done-test", "true"])
+        run(root.path(), "a", &["init", "--done-test", "true"])
             .status
             .success()
     );

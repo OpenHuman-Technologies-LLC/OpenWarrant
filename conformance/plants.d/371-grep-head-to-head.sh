@@ -82,7 +82,7 @@ hp_question() {
 # ---- the fixture --------------------------------------------------------------
 mkdir -p "$HP_R/src/api" "$HP_R/src/db" "$HP_R/src/web" && echo a >"$HP_R/src/api/a.rs" && echo d >"$HP_R/src/db/d.rs"
 (cd "$HP_R" && "${HP_ENV[@]}" git init -q -b main) || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
-hp_war init --vibe --done-test true >/dev/null
+hp_war init --done-test true >/dev/null
 hp_war plan lane new api --paths 'src/api/**' >/dev/null
 HP_A1=$(hp_id "$(hp_war create "Add the api route" --lane api --item "route" --item "handler" --test "cargo test api")")
 HP_A2=$(hp_id "$(hp_war create "Validate api input" --lane api --item "schema")")

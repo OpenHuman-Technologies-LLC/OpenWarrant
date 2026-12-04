@@ -138,7 +138,7 @@ fn newly_created_work_is_one_expandable_markdown_source() {
 fn start_delivers_complete_context_and_exact_dependency_text() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--vibe", "--namespace", "CX"])["exit_code"],
+        war(root.path(), &["init", "--namespace", "CX"])["exit_code"],
         0
     );
     let dep = war(
@@ -1266,11 +1266,7 @@ fn a_ticket_declares_what_its_work_may_run_without_changing_how_it_ends() {
             .output()
             .unwrap()
     };
-    assert!(
-        war(&["init", "--vibe", "--namespace", "TS"])
-            .status
-            .success()
-    );
+    assert!(war(&["init", "--namespace", "TS"]).status.success());
     let made = war(&[
         "create",
         "Scoped",

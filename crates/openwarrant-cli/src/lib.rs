@@ -725,8 +725,8 @@ enum DailyCommand {
         /// asked for: plain `war init` writes no preset.
         #[arg(long, conflicts_with_all = ["guided", "team", "regulated"])]
         vibe: bool,
-        /// Write no preset. Plain `war init` already writes none; the flag is
-        /// kept so scripts that pass it keep working.
+        /// Write no preset. Plain `war init` already writes none (the built-in
+        /// vibe applies); the flag is kept so scripts that pass it keep working.
         #[arg(long, conflicts_with_all = ["guided", "vibe", "team", "regulated"])]
         no_preset: bool,
         /// The team preset: the PR gate on, signatures batched at release,

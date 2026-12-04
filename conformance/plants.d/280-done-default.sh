@@ -44,7 +44,7 @@ else
 fi
 DT_FOUND=$DT_R
 dt_new none
-DT_OUT=$(dtw init --vibe --namespace DN 2>&1); DT_S=$?
+DT_OUT=$(dtw init --namespace DN 2>&1); DT_S=$?
 if [[ $DT_S -eq 0 ]] && ! grep -q 'done_test\|^\[tickets\]' "$DT_R/openwarrant.toml" && ! grep -q 'done_test' <<<"$DT_OUT"; then
     dt_ok "nothing found, nothing recorded" "no key and no line"
 else

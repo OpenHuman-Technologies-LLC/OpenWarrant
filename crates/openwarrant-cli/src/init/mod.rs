@@ -1122,7 +1122,8 @@ pub fn plan_init(
 /// the preset's defaults; `--team` and `--regulated` also write the signing
 /// examples (`docs/authority/*.example`, never the real files, which are a
 /// human's). Returns the lines to print. Called only for a preset the person
-/// named: plain `war init` writes none.
+/// named: plain `war init` writes none, and a repository with none is held
+/// to the built-in vibe preset.
 pub fn apply_preset(
     root: Option<Utf8PathBuf>,
     preset: crate::preset::Preset,

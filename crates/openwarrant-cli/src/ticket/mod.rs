@@ -496,8 +496,9 @@ pub struct Store {
     /// says so ([`Self::actor_note`]).
     pub actor_defaulted: bool,
     pub project: String,
-    /// OW-WAR-0148 M14: `[preset] name`, when set. Under `vibe`, `war done`
-    /// claims an unclaimed item itself.
+    /// OW-WAR-0148 M14: the preset in force: `[preset] name`, else the
+    /// built-in `vibe`. Under `vibe`, `war done` claims an unclaimed item
+    /// itself.
     pub preset: Option<crate::preset::Preset>,
     /// OW-WAR-0148 M14: `[preset] ticks`, the least every tick shows
     /// (`claimed` without a preset).
@@ -821,12 +822,9 @@ impl Store {
             actor,
             actor_defaulted,
             project: repo.config.project.name.clone(),
-            preset: preset.preset,
-            tick_floor: if preset.preset.is_some() {
-                preset.ticks
-            } else {
-                Level::Claimed
-            },
+            // No `[preset]` table is the built-in vibe preset (#496).
+            preset: Some(preset.effective()),
+            tick_floor: preset.ticks,
             check_root: None,
             shared: false,
             layout_work: std::env::var(LAYOUT_ENV)
