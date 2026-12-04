@@ -34,6 +34,7 @@
 pub mod acts;
 pub(crate) mod authoring;
 pub use authoring::Scope;
+pub mod background;
 pub mod cache;
 pub mod change;
 pub mod checks;
@@ -205,6 +206,12 @@ pub struct Policy {
     /// (default: the gate runner's, 600).
     #[serde(default)]
     pub done_test_timeout: Option<u64>,
+    /// How many seconds `war done` waits for `done_test` before it answers
+    /// `running`, the run going on in the background for a later `war done`
+    /// to report (#492). A run whose last one took longer answers at once.
+    /// Default 120; `0` runs it in the foreground, as before.
+    #[serde(default)]
+    pub done_test_background: Option<u64>,
 }
 
 /// `[tickets] claim_lease_minutes` in whole seconds; a negative or
@@ -518,6 +525,10 @@ pub struct Store {
     pub done_test: Option<String>,
     /// `[tickets] done_test_timeout`, in seconds.
     pub done_test_timeout: Option<u64>,
+    /// `[tickets] done_test_background` ([`background::threshold`]): how
+    /// long `war done` waits for `done_test` before the run goes on in the
+    /// background. `None`: it runs in the foreground.
+    pub done_test_background: Option<std::time::Duration>,
     /// `[tickets] layout` (or [`LAYOUT_ENV`]), `work` unless it says
     /// `tickets`: `war create` writes masters in `docs/work/`, else one
     /// document `<tickets>/<t-id>.md`.
@@ -840,6 +851,7 @@ impl Store {
                 .map(|c| c.trim().to_owned())
                 .filter(|c| !c.is_empty()),
             done_test_timeout: policy.done_test_timeout.filter(|s| *s > 0),
+            done_test_background: background::threshold(policy.done_test_background),
         })
     }
 
@@ -5896,15 +5908,26 @@ pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
     {
         let cmd = ticket::one_line(cmd);
         let cached = ladder::has_cached_pass(store, &cmd);
+        // #492: whether it would answer at once and run on in the background.
+        let background = (!cached)
+            .then(|| {
+                let threshold = store.done_test_background?;
+                let root = store.check_root.as_ref().unwrap_or(&store.root);
+                background::would(root, &cmd, threshold)
+            })
+            .flatten();
         lines.push(format!(
             "at close: {cmd}{}",
             if cached {
-                " (passed on this tree, cached)"
+                " (passed on this tree, cached)".to_owned()
             } else {
-                ""
+                background
+                    .as_ref()
+                    .map(|b| format!(" ({b})"))
+                    .unwrap_or_default()
             }
         ));
-        at_close = serde_json::json!({"cmd": cmd, "cached": cached});
+        at_close = serde_json::json!({"cmd": cmd, "cached": cached, "background": background});
     }
     if lines.len() == would.len() {
         lines.push(format!("{what}: nothing to run"));

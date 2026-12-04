@@ -810,6 +810,21 @@ already set up. Delete the line and `war done` ticks as claimed again.
   never kept.
 - An Order still waits for its signer: the default decides the agent's tick,
   never a signature.
+- A long run goes on in the background (#492), so no tool call outlives a
+  prompt cache or a harness's timeout. `war done` waits for it at most
+  `done_test_background` seconds (default 120), then answers in one line,
+  `running (<id>), war done <target> again for the result`: refused, nothing
+  ticked. When the last run of the same command took longer than that, it
+  answers at once. The run is detached, holds the `build` slot (a command
+  inside it that asks for the slot runs at once), and outlives the call. The
+  next `war done` reports it: a pass ticks; a fail refuses with its last
+  lines; still running is the same line, after waiting at most the threshold
+  again. A run whose process is gone without a result is UNKNOWN
+  (`ticket.check-lost`), and the next `war done` runs it again. Two `war done`
+  at once start one run. A result counts for the tree it started on; reported
+  later over a changed tree, the test runs again. `war done --dry-run` says
+  `(in the background: last run 5m, over 120s)` or `(running in the
+  background (<id>))`. `war evidence go` always waits. `0` turns it off.
 - An older `war` refuses a repository whose `[tickets]` has the key
   (`tickets.config`, an unknown field). Upgrade every `war` that reads the
   repository before setting it.
@@ -1043,6 +1058,7 @@ compact_after_days = 7                      # done tickets older than this are o
 session_start = true                        # the plugin's hooks show the agent its held Warrant, the overview, or the ticket a prompt names; false: nothing
 done_test = "cargo test"                    # what `war done` runs on work with no check of its own; no line: nothing runs
 done_test_timeout = 600                     # seconds that run may take before it reads UNKNOWN (default 600)
+done_test_background = 120                  # seconds `war done` waits before that run goes on in the background (default 120; 0: off)
 
 [claims]
 claim_lease_minutes = 30                    # a claim's lease, renewed by the holder's war commands

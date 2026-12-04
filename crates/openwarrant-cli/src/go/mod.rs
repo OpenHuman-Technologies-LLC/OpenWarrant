@@ -2150,7 +2150,10 @@ impl Run<'_> {
             // `[tickets] done_test`: the repository's own test, where the
             // work is, as `war done` runs it for work with no check of its own.
             self.store.check_root = (!shared).then(|| l.program.clone());
+            // `war evidence go` waits for its runs: never in the background (#492).
+            let background = self.store.done_test_background.take();
             let r = crate::ticket::ladder::run_default(&self.store, &t, &l.node, &cmd);
+            self.store.done_test_background = background;
             self.store.check_root = None;
             match r? {
                 Ok(d) => Some(d.round),

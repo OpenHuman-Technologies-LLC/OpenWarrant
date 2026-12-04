@@ -113,6 +113,7 @@ so it stays there. Its top-level spelling is what retires.
 | Draft from a sentence | `war plan "<sentence>"` | none | daily | group |
 | Read an edited package back | `war apply <package>` | none | often | kept: FORMAT-1.0 §10.5 |
 | Refresh the release notice | `war __release-check` | none | machine | kept: started by `war` itself |
+| Run a long done_test in the background | `war __done-test-run <record>` | none | machine | kept: started by `war done` itself (#492) |
 | Add an item to a Warrant, or a test, KPI or milestone | `war plan add` | `war add` | daily | group; `war add` retiring |
 | Append a dated note to a Warrant: context for whoever comes next | `war plan note` | `war note` | daily | group; `war note` retiring |
 | Ask a question of whoever holds the parent work (OW-ADR-0034) | `war plan note <id> --ask "<question>"` | `war note <id> --ask "<question>"`, `war plan ask`, `war ask` | often | group; `war note`, `war ask` retiring |
@@ -400,6 +401,7 @@ and reports bounded recorded-question counts. See [INTERVIEWS.md](INTERVIEWS.md)
 | Spelling | Why |
 |---|---|
 | `war __release-check` | started detached by the release notice; never typed |
+| `war __done-test-run <record>` | started detached by `war done` for a long `done_test` (#492); never typed |
 | `war apply <package>` | FORMAT-1.0 §10.5: reads an edited `war view context --preset human` package back; the other half of that command, so it spends no thirteenth daily verb |
 | `war` alone | the terminal app, as `war view tui` |
 

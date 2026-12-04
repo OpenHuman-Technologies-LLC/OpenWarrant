@@ -3501,6 +3501,10 @@ enum Command {
     /// cache. Started detached by the notice; prints nothing.
     #[command(name = "__release-check", hide = true)]
     ReleaseCheck,
+    /// Run `[tickets] done_test` for the record `war done` wrote, in the
+    /// background (#492). Started detached by `war done`; prints nothing.
+    #[command(name = "__done-test-run", hide = true)]
+    DoneTestRun { record: camino::Utf8PathBuf },
 }
 
 pub fn entrypoint() -> ExitCode {
@@ -4132,6 +4136,7 @@ pub fn run(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             notice::refresh();
             Ok(EXIT_OK)
         }
+        Command::DoneTestRun { record } => Ok(ticket::background::runner(&record)),
     }
 }
 
