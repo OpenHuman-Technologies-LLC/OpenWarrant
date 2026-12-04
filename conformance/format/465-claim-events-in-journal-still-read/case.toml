@@ -1,0 +1,4 @@
+id = "465-claim-events-in-journal-still-read"
+kind = "accept"
+section = "11.2"
+says = """A reader MUST read coordination events in a document's journal, as `v: 1` or `v: 2` lines, whenever they are there"""

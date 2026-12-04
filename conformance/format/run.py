@@ -588,8 +588,39 @@ def after_files(case):
     return sorted(out)
 
 
+def event_types(tree):
+    """The event types in the journals of the documents (`journal`) and in the local event
+    store (`local`, 11.2), each sorted, as the operation left them."""
+    def types(paths):
+        found = []
+        for path in paths:
+            with open(path, "rb") as f:
+                for raw in f.read().split(b"\n"):
+                    if raw.strip():
+                        t = json.loads(raw)["type"]
+                        found.append("work." + t[7:] if t.startswith("ticket.") else t)
+        return sorted(found)
+    journals, local = [], []
+    for dp, _, fs in os.walk(os.path.join(tree, "docs")):
+        journals += [os.path.join(dp, f) for f in fs if f == "journal.jsonl"]
+    for dp, _, fs in os.walk(os.path.join(tree, ".git", "openwarrant", "events")):
+        local += [os.path.join(dp, f) for f in fs if f == "journal.jsonl"]
+    return {"journal": types(journals), "local": types(local)}
+
+
 def verdict(case, out):
-    """(passed, detail)"""
+    """(passed, detail). `expected/events.json`, when there, must also hold (11.2)."""
+    ok, detail = verdict_of(case, out)
+    want = os.path.join(case, "expected", "events.json")
+    if ok and os.path.isfile(want):
+        wanted = json.load(open(want))
+        got = event_types(out["tree"])
+        if got != wanted:
+            return False, f"events {got}, want {wanted}"
+    return ok, detail
+
+
+def verdict_of(case, out):
     exp = os.path.join(case, "expected")
     recs, rels, findings = normalize(out)
     rule_of = [f.split(" ")[0] for f in findings]

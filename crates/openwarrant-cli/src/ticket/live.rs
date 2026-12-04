@@ -509,6 +509,9 @@ struct Scan {
     fresh: Vec<Notice>,
     /// With a claims remote: the claims compared.
     live: Vec<Live>,
+    /// Read-only: what is news is found and kept in `fresh`, and nothing is
+    /// written, removed or sent.
+    dry: bool,
 }
 
 /// A claim being compared: its manifest's file, its manifest, and the claim.
@@ -516,9 +519,11 @@ type Live = (Utf8PathBuf, Kept, claim::Claim);
 
 /// Post `notice` unless it is here already.
 fn post(dir: &Utf8Path, notice: Notice, out: &mut Scan) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let body = serde_json::to_vec(&notice).map_err(std::io::Error::other)?;
-    write_whole(&dir.join(format!("{}.json", notice.id)), &body)?;
+    if !out.dry {
+        std::fs::create_dir_all(dir)?;
+        let body = serde_json::to_vec(&notice).map_err(std::io::Error::other)?;
+        write_whole(&dir.join(format!("{}.json", notice.id)), &body)?;
+    }
     out.posted += 1;
     out.fresh.push(notice);
     Ok(())
@@ -800,14 +805,16 @@ fn scan_upstream(
 /// Compare every live claim's watched files with the default branch, and post
 /// what is news. Returns how many notices it posted.
 pub fn detect(store: &Store) -> std::io::Result<usize> {
-    scan(store, None).map(|s| s.posted)
+    scan(store, None, false).map(|s| s.posted)
 }
 
 /// [`detect`]. `asked` is a claim whose answer someone is waiting on: it is
 /// compared even past its lease, and what could not be compared is said.
-fn scan(store: &Store, asked: Option<&str>) -> std::io::Result<Scan> {
-    let mut out = compare(store, asked)?;
-    if !out.live.is_empty()
+fn scan(store: &Store, asked: Option<&str>, dry: bool) -> std::io::Result<Scan> {
+    let mut out = compare(store, asked, dry)?;
+    // No exchange with a remote in a dry run: it publishes and stamps.
+    if !dry
+        && !out.live.is_empty()
         && let Some(layout) = &store.layout
     {
         let live = std::mem::take(&mut out.live);
@@ -816,8 +823,11 @@ fn scan(store: &Store, asked: Option<&str>) -> std::io::Result<Scan> {
     Ok(out)
 }
 
-fn compare(store: &Store, asked: Option<&str>) -> std::io::Result<Scan> {
-    let mut out = Scan::default();
+fn compare(store: &Store, asked: Option<&str>, dry: bool) -> std::io::Result<Scan> {
+    let mut out = Scan {
+        dry,
+        ..Scan::default()
+    };
     if !enabled() {
         return Ok(out);
     }
@@ -838,7 +848,9 @@ fn compare(store: &Store, asked: Option<&str>) -> std::io::Result<Scan> {
             (Some(None), _) => {}
             // The claim ended, or another took its name.
             _ => {
-                let _ = std::fs::remove_file(&path);
+                if !dry {
+                    let _ = std::fs::remove_file(&path);
+                }
             }
         }
     }
@@ -854,7 +866,9 @@ fn compare(store: &Store, asked: Option<&str>) -> std::io::Result<Scan> {
     let here = scopes::workspace(store);
     let on_default = checked_out(&layout.toplevel).as_deref() == Some(branch.as_str());
     let tip_file = dir.join(TIP_FILE);
-    let tip_moved = std::fs::read_to_string(&tip_file).ok().as_deref() != Some(tip.as_str());
+    // A dry run compares as a run that forgot the tip would: whether or not
+    // it moved, since it cannot record having looked.
+    let tip_moved = dry || std::fs::read_to_string(&tip_file).ok().as_deref() != Some(tip.as_str());
     if !on_default && !tip_moved {
         return Ok(out);
     }
@@ -964,12 +978,12 @@ fn compare(store: &Store, asked: Option<&str>) -> std::io::Result<Scan> {
             };
             post(&dir, notice, &mut out)?;
         }
-        if learned {
+        if learned && !dry {
             let body = serde_json::to_vec(&k).map_err(std::io::Error::other)?;
             write_whole(&path, &body)?;
         }
     }
-    if tip_moved {
+    if tip_moved && !dry {
         std::fs::create_dir_all(&dir)?;
         write_whole(&tip_file, tip.as_bytes())?;
     }
@@ -1498,6 +1512,19 @@ fn holds(root: &Utf8Path, taken: &Taken) -> bool {
 /// it, compared now: a change nobody has run `war` since is still a change.
 #[must_use]
 pub fn standing(store: &Store, ticket: &str) -> Standing {
+    standing_with(store, ticket, false)
+}
+
+/// [`standing`] that writes nothing: what a look would post is held in memory
+/// and judged beside what is posted already, and no notice, tip, manifest or
+/// stamp is written or removed. What another clone published through a claims
+/// remote is not fetched, so it is not judged.
+#[must_use]
+pub fn standing_read_only(store: &Store, ticket: &str) -> Standing {
+    standing_with(store, ticket, true)
+}
+
+fn standing_with(store: &Store, ticket: &str, dry: bool) -> Standing {
     if !crate::vfs::is_disk() {
         return Standing::Unrecorded;
     }
@@ -1537,14 +1564,26 @@ pub fn standing(store: &Store, ticket: &str) -> Standing {
     if !enabled() {
         return Standing::Unread(format!("notices are off ({DISABLE_ENV})"));
     }
-    forget_tip(store);
-    match scan(store, Some(&kept.claim)) {
-        Ok(s) if s.unread.is_empty() => {}
+    if !dry {
+        forget_tip(store);
+    }
+    let fresh = match scan(store, Some(&kept.claim), dry) {
+        Ok(s) if s.unread.is_empty() => s.fresh,
         Ok(s) => return Standing::Unread(format!("could not compare {}", s.unread.join(", "))),
         Err(e) => return Standing::Unread(e.to_string()),
-    }
+    };
     let dir = dir_of(layout);
     let mut newest: BTreeMap<String, Notice> = BTreeMap::new();
+    // Held in memory only in a dry run; posted already otherwise.
+    for n in fresh.into_iter().filter(|n| dry && n.claim == kept.claim) {
+        let seen = kept
+            .watched
+            .iter()
+            .any(|w| w.source == n.source && w.known.contains(&n.digest));
+        if !seen && newest.get(&n.source).is_none_or(|e| n.at >= e.at) {
+            newest.insert(n.source.clone(), n);
+        }
+    }
     for place in [dir.clone(), dir.join(DELIVERED)] {
         let notices = match claim_notices(&place, &kept.claim) {
             Ok(notices) => notices,
@@ -1682,8 +1721,10 @@ pub fn after(
     actor: Option<&str>,
     changed: bool,
     json: bool,
+    dry: bool,
 ) {
     if !silent(leaf)
+        && !dry
         && enabled()
         && let Some(leaf) = leaf
         && let Some(layout) = layout_at(root)

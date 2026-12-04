@@ -1,0 +1,4 @@
+id = "469-done-journals-only-the-close"
+kind = "accept"
+section = "11.3"
+says = """`done` journals `work.item_done`, the close, in the document; the claim's events stay in the local event store."""

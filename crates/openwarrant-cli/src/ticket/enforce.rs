@@ -103,6 +103,17 @@ fn sources<'a>(mut names: impl Iterator<Item = &'a str>, count: usize) -> String
 /// Judge `t` for `what`, an item of it or all of it. `Err` is the answer,
 /// and nothing has been written.
 pub fn judge(store: &Store, t: &Ticket, what: &str) -> Result<Gate, Box<Outcome>> {
+    judge_with(store, t, what, false)
+}
+
+/// [`judge`] for `war done --dry-run`: the same verdict, reached without
+/// posting a notice or writing anything else. What a look would post is judged
+/// in memory.
+pub fn judge_read_only(store: &Store, t: &Ticket, what: &str) -> Result<Gate, Box<Outcome>> {
+    judge_with(store, t, what, true)
+}
+
+fn judge_with(store: &Store, t: &Ticket, what: &str, dry: bool) -> Result<Gate, Box<Outcome>> {
     let level = work::ticket_level(store, t);
     let id = t.id();
     if level == Level::Unknown {
@@ -121,7 +132,11 @@ pub fn judge(store: &Store, t: &Ticket, what: &str) -> Result<Gate, Box<Outcome>
         .into_iter()
         .filter(|d| d.state != depends::State::Met)
         .collect();
-    let standing = live::standing(store, id);
+    let standing = if dry {
+        live::standing_read_only(store, id)
+    } else {
+        live::standing(store, id)
+    };
     if level == Level::Ticket {
         let mut gate = ticket_gate(standing, what, &doc);
         for d in &waiting {
@@ -378,4 +393,20 @@ pub fn landed(
         out.report.push(w);
     }
     Ok(())
+}
+
+/// The one line a dry run prints for a refusal [`judge_read_only`] reached:
+/// `would refuse: <rule>`, and what names it. `UNKNOWN` stays `UNKNOWN`.
+#[must_use]
+pub fn dry_line(refusal: &Outcome) -> String {
+    let Some(d) = refusal.report.diagnostics.first() else {
+        return "would refuse: done.enforce (UNKNOWN)".to_owned();
+    };
+    if d.severity == crate::diagnostic::Severity::Unknown {
+        format!("would refuse: {} (UNKNOWN)", d.rule)
+    } else if let Some(file) = &d.file {
+        format!("would refuse: {} ({file})", d.rule)
+    } else {
+        format!("would refuse: {}", d.rule)
+    }
 }
