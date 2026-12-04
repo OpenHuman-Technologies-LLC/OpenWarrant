@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft** (`1.0.0-draft.3`, revision 4). Directed by the owner 2026-10-11 and 2026-10-12; revision 4 accepted by the editor 2026-11-18. Revision 4 (OW-ADR-0035, accepted) adds masters in `docs/work/`, hash ids, the ladder of 4.6 and `agent.min` as the context default for work (10.4). Revision 5 (OW-ADR-0041, **proposed**, not accepted) keeps claims out of the record: 11.2, 11.3, 11.5. |
+| Status | **Draft** (`1.0.0-draft.3`, revision 4). Directed by the owner 2026-10-11 and 2026-10-12; revision 4 accepted by the editor 2026-11-18, revision 5 on 2026-12-04. Revision 4 (OW-ADR-0035, accepted) adds masters in `docs/work/`, hash ids, the ladder of 4.6 and `agent.min` as the context default for work (10.4). Revision 5 (OW-ADR-0041, accepted) keeps claims out of the record: 11.2, 11.3, 11.5. |
 | Decision record | OW-ADR-0032 |
 | Licence | Text: CC-BY-4.0 (`docs/format/LICENSE`). Grammar, schemas and examples: Apache-2.0 |
 | Governance | `docs/format/GOVERNANCE.md` |

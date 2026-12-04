@@ -6,18 +6,16 @@ role: adr
 jurisdiction: bound
 order: 30
 classification: internal
-status: proposed
+status: accepted
 ---
 
 # ADR OW-0041: Claims are coordination outside the record; only the close is journalled
 
 ## Status
 
-Proposed 2026-12-03 (issue #498). The repository owner decided the direction on
-2026-12-03: amend FORMAT-1.0 §11.2. A performer drafted the text and this record. The
-editor accepts it, together with OW-ADR-0038, OW-ADR-0039 and OW-ADR-0040, after the
-Argos rematch; the 7-day review of `docs/format/GOVERNANCE.md` applies. Until then
-FORMAT-1.0 revision 5 is a proposal, and `war` already behaves as it describes.
+Accepted 2026-12-04 by the repository owner, as editor and decider, as written, before
+the 7-day review of `docs/format/GOVERNANCE.md` ran out; the editor waived it. The owner decided the direction on 2026-12-03 (issue
+#498); a performer drafted the text and this record. FORMAT-1.0 as a whole stays a draft.
 
 ## Context
 
