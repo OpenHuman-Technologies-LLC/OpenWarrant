@@ -232,13 +232,19 @@ fn listed(tickets: &[Ticket], found: &BTreeSet<usize>) -> String {
     format!("{HEAD}{names}{TAIL}")
 }
 
+/// Whether `openwarrant.toml` has a `[lanes]` table: config alone, no corpus
+/// state, so the text it gates can sit in the stable part of `war view prime`.
+#[must_use]
+pub fn lanes_configured(store: &Store) -> bool {
+    std::fs::read_to_string(store.root.join("openwarrant.toml"))
+        .is_ok_and(|t| t.lines().any(|l| l.trim() == "[lanes]"))
+}
+
 /// Whether this repository works in lanes: a lane exists, or `openwarrant.toml`
 /// has a `[lanes]` table. Then prime and the agents-md block carry the recipe.
 #[must_use]
 pub fn lanes_wanted(store: &Store) -> bool {
-    let configured = std::fs::read_to_string(store.root.join("openwarrant.toml"))
-        .is_ok_and(|t| t.lines().any(|l| l.trim() == "[lanes]"));
-    configured
+    lanes_configured(store)
         || store
             .load_all()
             .is_ok_and(|(tickets, _)| tickets.iter().any(super::lanes::is_lane))
