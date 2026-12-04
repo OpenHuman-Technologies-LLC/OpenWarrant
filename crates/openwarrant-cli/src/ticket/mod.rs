@@ -4248,7 +4248,7 @@ pub(crate) fn claim_scoped_at(
                     format!(
                         ". It is not stale: a claim can be stolen after {} ({} left)",
                         render::ago(store.ttl_secs),
-                        render::ago(
+                        render::left_bucket(
                             store
                                 .ttl_secs
                                 .saturating_sub(c.as_ref().map_or(0, |c| c.age(now)))
@@ -4264,7 +4264,7 @@ pub(crate) fn claim_scoped_at(
                                     .file_name()
                                     .unwrap_or(&co.workspace)
                             )),
-                            render::ago(c.lease_left(now)),
+                            render::left_bucket(c.lease_left(now)),
                         )
                     })
                 };
@@ -5296,7 +5296,7 @@ impl Store {
         let hint = last_holder.as_ref().map_or_else(String::new, |c| {
             format!(
                 ", free in {}; then war admin claim {what}",
-                render::ago(c.lease_left(now))
+                render::left_bucket(c.lease_left(now))
             )
         });
         Err(Box::new(claimed_by_other(
