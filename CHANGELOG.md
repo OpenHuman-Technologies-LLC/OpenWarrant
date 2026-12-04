@@ -34,6 +34,12 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- Byte-stable output (#493): the same corpus state prints the same bytes, so a reprint after compaction matches and the
+  cached prefix holds. Claim ages and times left are bucketed and never seconds (`claimed by runner (<15m ago)`,
+  `free in 30m`, `2h`, `3d`; ages round down, times left round up); `view prime --json` and the ticket rows no
+  longer list a claim's `lease_until` (every command of its holder renews it; `--verbose` keeps it). Plant 380 runs
+  every everyday command and four MCP tools on one scratch corpus with the clock moved and another `TMPDIR`, and
+  requires identical bytes.
 - Closing a ticket runs every check that evaluates the ticket itself (#500). A Format 1.0 ticket's `CHK-` record with
   `evaluates <the ticket's alias>` was skipped by `war done <ticket>` and by the tick that closes the last item, and a
   failing one let the ticket close. Now a failing or UNKNOWN one refuses, with nothing ticked; a pass over an unchanged

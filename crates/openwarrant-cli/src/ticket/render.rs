@@ -43,6 +43,31 @@ pub fn ago(secs: u64) -> String {
     }
 }
 
+/// An age or a time left, bucketed so two prints a few minutes apart match
+/// (#493): `<15m`, `15m`, `30m`, `45m`, `2h`, `3d`. Never seconds. Rounds down.
+/// The reprint after a compaction, and the cached prompt prefix before it, stay
+/// byte-identical until a bucket edge; `ago` is for a configured length.
+#[must_use]
+pub fn ago_bucket(secs: u64) -> String {
+    match secs {
+        0..900 => "<15m".to_owned(),
+        900..3600 => format!("{}m", secs / 900 * 15),
+        3600..86_400 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86_400),
+    }
+}
+
+/// Time left, bucketed the other way: rounded up, so a lease just taken says
+/// `30m` for its first fifteen minutes, not `29m` after a second (#493).
+#[must_use]
+pub fn left_bucket(secs: u64) -> String {
+    match secs {
+        0..=3600 => format!("{}m", secs.div_ceil(900) * 15),
+        3601..=86_400 => format!("{}h", secs.div_ceil(3600)),
+        _ => format!("{}d", secs.div_ceil(86_400)),
+    }
+}
+
 /// The intent's text without its title line and without its notes.
 #[must_use]
 pub fn description(intent: &str) -> String {
@@ -186,7 +211,7 @@ fn annotation(
                 format!(
                     "claimed by {} ({} ago{stale}{})",
                     c.actor,
-                    ago(c.age(now)),
+                    ago_bucket(c.age(now)),
                     c.where_held(now)
                 )
             }
@@ -355,7 +380,7 @@ fn row(store: &Store, t: &Ticket, claims: &Claims) -> Row {
         claims: claims
             .iter()
             .filter(|(k, _)| **k == claim::lock_name(t.id(), None) || k.starts_with(&prefix))
-            .filter_map(|(_, c)| c.clone())
+            .filter_map(|(_, c)| c.clone().map(claim::Claim::stable))
             .collect(),
         dir: store.rel(&t.dir),
         declared_states: crate::states::ticket_declared(store, t, None, claims),
@@ -1324,7 +1349,7 @@ pub fn prime(
                     "- {} — claimed by {}, {} ago{}\n",
                     c.target(),
                     c.actor,
-                    ago(c.age(now)),
+                    ago_bucket(c.age(now)),
                     c.where_held(now)
                 ),
                 None => format!("- `{name}` — unreadable lock\n"),
@@ -1372,7 +1397,7 @@ pub fn prime(
             "open_elsewhere": elsewhere,
             "done_recent": recent.iter().map(|t| t.id()).collect::<Vec<_>>(),
             "done_compacted": old.iter().map(|t| t.id()).collect::<Vec<_>>(),
-            "claims": claims.values().flatten().collect::<Vec<_>>(),
+            "claims": claims.values().flatten().cloned().map(claim::Claim::stable).collect::<Vec<_>>(),
             "held": held,
             "markdown": md,
         }),
@@ -1529,7 +1554,7 @@ fn overview_line(
             format!(
                 "{} ({} ago{lapsed}{})",
                 c.actor,
-                ago(c.age(now)),
+                ago_bucket(c.age(now)),
                 c.where_held(now)
             )
         })
@@ -1716,6 +1741,17 @@ mod tests {
 
     #[test]
     fn ages_read_as_a_person_would_say_them() {
+        assert_eq!(ago_bucket(5), "<15m");
+        assert_eq!(ago_bucket(899), "<15m");
+        assert_eq!(ago_bucket(900), "15m");
+        assert_eq!(ago_bucket(3599), "45m");
+        assert_eq!(ago_bucket(7500), "2h");
+        assert_eq!(ago_bucket(200_000), "2d");
+        assert_eq!(left_bucket(1800), "30m");
+        assert_eq!(left_bucket(1501), "30m");
+        assert_eq!(left_bucket(1500), "30m");
+        assert_eq!(left_bucket(0), "0m");
+        assert_eq!(left_bucket(7300), "3h");
         assert_eq!(ago(5), "5s");
         assert_eq!(ago(90), "1m");
         assert_eq!(ago(7200), "2h");
