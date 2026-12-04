@@ -586,7 +586,9 @@ def main():
     # The built-in profiles of FORMAT-1.0 section 7.6 are files shipped with it.
     profiles = sorted((root / "profiles").glob("*.toml")) + sorted(
         p for p in (root / "packs").glob("*/*.toml") if p.name != "pack.toml") + sorted(
-        (schemas_dir / "format/1.0/profiles").glob("*.toml"))
+        (schemas_dir / "format/1.0/profiles").glob("*.toml")) + sorted(
+        # `war`'s plan profile (OW-ADR-0040), shipped in the binary.
+        (root / "crates/openwarrant-cli/src/ticket").glob("plan_profile.toml"))
     for path in profiles:
         expect_accept(t, counts, "profile", validators["profile"],
                       path.relative_to(root).as_posix(), load_toml(path))

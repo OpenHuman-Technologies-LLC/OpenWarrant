@@ -7,8 +7,9 @@
 #   holds all 500 under .git/openwarrant/reports/.
 # Accepted/shown: `war create` is one line; `war status --verbose` in a repository
 #   with only tickets and lanes prints no Corpus Status tables; `war view prime`
-#   carries the lane recipe once a lane exists (and not before); `war start --json`
-#   names a host instruction file without inlining it.
+#   carries the lane recipe (the plan workflow, OW-ADR-0040) once a lane exists
+#   (and not before); `war start --json` names a host instruction file without
+#   inlining it.
 
 echo "== output stays bounded =="
 unset OPENWARRANT_SESSION_ID KATANA_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID OPENCODE_SESSION_ID OPENCODE
@@ -28,10 +29,10 @@ mkdir -p "$OC_T/src" "$OC_T/vendor/lib/sub" && echo a >"$OC_T/src/a.rs"
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 # Before any lane: the prime has no recipe.
 prime=$(oc_war view prime)
-grep -q 'war plan lane new' <<<"$prime" && oc_fail "no lane, no recipe" "prime carries it" \
+grep -q 'war plan lane apply' <<<"$prime" && oc_fail "no lane, no recipe" "prime carries it" \
     || oc_ok "no lane, no recipe" "prime has no lane recipe"
 block=$(oc_war admin agents-md --block --stdout)
-grep -q 'plan lane widen' <<<"$block" \
+grep -q 'war plan lane apply' <<<"$block" \
     && oc_fail "no lane, no block recipe" "block carries it" || oc_ok "no lane, no block recipe" "block has no lane recipe"
 oc_war plan lane new core --paths 'src/**' >/dev/null
 created=$(oc_war create "capped work" --lane core --item "step" --test true)
@@ -43,10 +44,10 @@ else
     oc_fail "create is one line" "$created"
 fi
 prime=$(oc_war view prime)
-grep -q 'war plan lane new' <<<"$prime" && grep -q 'war start --lane' <<<"$prime" \
+grep -q 'war plan lane apply' <<<"$prime" && grep -q 'war start --lane' <<<"$prime" \
     && oc_ok "lane recipe in prime" "carried once a lane exists" || oc_fail "lane recipe in prime" "absent"
 block=$(oc_war admin agents-md --block --stdout)
-grep -q 'plan lane widen' <<<"$block" \
+grep -q 'war plan lane apply' <<<"$block" \
     && oc_ok "lane recipe in the block" "carried once a lane exists" || oc_fail "lane recipe in the block" "absent"
 status=$(oc_war status --verbose)
 if ! grep -q 'Corpus Status' <<<"$status" && ! grep -q 'SAS §' <<<"$status" && ! grep -q 'Requirements (' <<<"$status"; then

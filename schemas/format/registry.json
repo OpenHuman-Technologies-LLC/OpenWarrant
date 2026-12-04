@@ -115,6 +115,13 @@
       "authority": "normative"
     },
     {
+      "key": "plan",
+      "id": "oh.war/plan/v1",
+      "schema": "format/records/plan.v1.json",
+      "$id": "https://openwarrant.dev/schemas/format/records/plan.v1.json",
+      "authority": "normative"
+    },
+    {
       "key": "profile",
       "id": "oh.war/profile/v1",
       "schema": "format/1.0/profile.json",

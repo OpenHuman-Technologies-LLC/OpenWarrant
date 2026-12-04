@@ -35,6 +35,7 @@ The rest of `schemas/` is generated, never edited by hand:
 | `1.0/context.json` | `war context --json`, with draft 3's presets (sections 10.3, 10.4) | `oh.war/context/v1` |
 | `records/sas-revision.v1.json` | a SAS revision, `docs/sas/revisions/*.toml` | `oh.war/sas-revision/v1` |
 | `records/amendment.v1.json` | a section 31 amendment, `docs/warrants/*/amendments/*.yaml` | `oh.war/amendment/v1` |
+| `records/plan.v1.json` | a plan as `war plan lane show --json` reads it, `docs/plans/<name>.md` (OW-ADR-0040) | `oh.war/plan/v1` |
 
 The authored surfaces have no wire id of their own (a document names its
 `format`, not a schema), so the registry names them `openwarrant/1.0#<surface>`.

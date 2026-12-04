@@ -10,7 +10,8 @@
 # --verbose` in a ticket-only repository: target 1,500 (alpha.10 cleanup), held
 # to measured + ~10%. `start --json` is held to the issue's 4,096 (compact, without what the
 # brief and the packet say twice); a repeat `war start` by the same agent session
-# to 400 (#477: parts it already gave are `unchanged (<digest8>)`).
+# to 400 (#477: parts it already gave are `unchanged (<digest8>)`). The plan rows
+# (OW-ADR-0040: apply, apply again, show, a refused apply) are measured + ~10%.
 #
 # Each claim beside its refusal:
 # - Every command stays within its budget, over a `done` refused for an
@@ -76,6 +77,24 @@ bg_run "status --verbose"              1070  1500  "$BG_WAR" status --verbose
 bg_run "view prime"                    2560  2560  "$BG_WAR" view prime
 bg_run "start --json"                  4096  4096  "$BG_WAR" start --lane db --json
 
+# A plan (OW-ADR-0040, #495): two lanes beside the two above, applied in one
+# call; again (nothing new); shown; and refused for checks with no test.
+mkdir -p "$BG_R/src/pa" "$BG_R/src/pb" "$BG_R/docs/plans"
+bg_plan() {  # bg_plan NAME LANE-PREFIX RUN-LINE
+    printf -- '---\nformat: openwarrant/1.0\nprofile: plan\n---\n# %s\n\n' "$1"
+    printf '## L-%sa · lane — plan lane a\npaths: src/%sa/**\n\n- [ ] a one (i-a01)\n- [ ] a two (i-a02, after i-a01)\n\n' "$2" "$2"
+    printf '## L-%sb · lane — plan lane b\npaths: src/%sb/**\n\n- [ ] b one (i-b01)\n\n' "$2" "$2"
+    printf '## CHK-a · check — a holds\n%bevaluates i-a01, i-a02\n\n## CHK-b · check — b holds\n%bevaluates i-b01\n' "$3" "$3"
+}
+bg_plan p p 'run: true\n' >"$BG_R/docs/plans/p.md"
+bg_plan q q '' >"$BG_R/docs/plans/q.md"
+bg_run "lane apply (plan, 2 lanes)"     224     -  "$BG_WAR" plan lane apply p
+bg_run "lane apply (again)"             224     -  "$BG_WAR" plan lane apply p
+BG_AGAIN=$(cat "$BG_T/last")
+bg_run "lane show (plan)"               336     -  "$BG_WAR" plan lane show p
+bg_run "lane apply (refused)"           288     -  "$BG_WAR" plan lane apply q
+BG_PLANREF=$(cat "$BG_T/last")
+
 printf '%-26s %7s %7s %7s  %s\n' command bytes budget target verdict
 printf '%s\n' "${BG_ROWS[@]}"
 
@@ -84,6 +103,13 @@ if [[ "$BG_REF" == *"lane.outside-paths"* && "$BG_REF" == *"500 in all"* && "$BG
     bg_ok "the session ran as scripted" "outside-path refusal over 500 files, then a passing done"
 else
     bg_fail "the session ran as scripted" "refused: $(head -c 160 <<<"$BG_REF") | pass: $(head -c 100 <<<"$BG_PASS")"
+fi
+
+# Claim: the plan rows measured the real thing: applied, then nothing new, then refused.
+if [[ "$BG_AGAIN" == *"applied, nothing new"* && "$BG_PLANREF" == *"plan.check-untested"* ]]; then
+    bg_ok "the plan rows ran as scripted" "applied once, nothing new again, refused without tests"
+else
+    bg_fail "the plan rows ran as scripted" "again: $(head -c 120 <<<"$BG_AGAIN") | refused: $(head -c 120 <<<"$BG_PLANREF")"
 fi
 
 # Claim: every command inside its budget.
