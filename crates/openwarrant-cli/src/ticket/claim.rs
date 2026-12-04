@@ -98,6 +98,18 @@ impl Claim {
         now.saturating_sub(self.since_unix)
     }
 
+    /// The claim as a listing prints it (#493): without the lease's current
+    /// end, which every command of its holder moves (a heartbeat), so the
+    /// same work prints the same bytes. `--verbose` keeps it.
+    #[must_use]
+    pub fn stable(mut self) -> Self {
+        if !crate::output::verbose() {
+            self.lease_until = None;
+            self.lease_until_unix = None;
+        }
+        self
+    }
+
     /// A writer that declared its paths keeps its reservation until released
     /// or fenced. Any other claim is reclaimed when its lease runs out (M11),
     /// so an agent that died never strands ordinary work.
@@ -130,7 +142,7 @@ impl Claim {
             return Some("workspace gone".to_owned());
         }
         let end = self.lease_until_unix.filter(|end| now >= *end)?;
-        Some(format!("expired {} ago", super::render::ago(now - end)))
+        Some(format!("expired {} ago", super::render::ago_bucket(now - end)))
     }
 
     /// Seconds left on the lease at `now`.
@@ -176,7 +188,7 @@ impl Claim {
         let lease = if self.lease_expired(now) {
             "lease ran out".to_owned()
         } else {
-            format!("lease {} left", super::render::ago(self.lease_left(now)))
+            format!("lease {} left", super::render::left_bucket(self.lease_left(now)))
         };
         Some(format!("on {remote}{workspace}, {lease}"))
     }
@@ -782,7 +794,7 @@ mod tests {
         assert_eq!(c.lapse(now), None);
         assert!(c.reserves(now));
         c.lease_until_unix = Some(now - 120);
-        assert_eq!(c.lapse(now).as_deref(), Some("expired 2m ago"));
+        assert_eq!(c.lapse(now).as_deref(), Some("expired <15m ago"));
         assert!(!c.reserves(now));
         c.lease_until_unix = Some(now + 600);
         c.gone = true;

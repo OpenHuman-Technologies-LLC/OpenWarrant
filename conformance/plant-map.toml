@@ -141,7 +141,7 @@ paths = ["crates/openwarrant-cli/src/mcp/**", "conformance/fixtures/mcp/**", "to
 plants = [
     "72-mcp.sh", "66-json.sh", "73-plugin.sh", "73-capabilities.sh", "230-mcp-lean.sh",
     "45-tickets.sh", "54-intake.sh", "100-concurrency.sh", "101-agent-text.sh", "196-order-signer.sh",
-    "62-battery-env.sh", "370-context-budget.sh", "377-prefix-stable.sh",
+    "62-battery-env.sh", "370-context-budget.sh", "377-prefix-stable.sh", "380-byte-stable.sh",
 ]
 
 [[rule]]
@@ -600,7 +600,7 @@ paths = [
     "crates/openwarrant-cli/src/context/**", "crates/openwarrant-cli/src/init/**",
     "crates/openwarrant-cli/src/seen.rs", "crates/openwarrant-cli/src/output.rs",
 ]
-plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh", "373-delta-output.sh", "374-seen-reset.sh", "379-done-dry-enforce.sh", "378-done-ticket-check.sh", "260-one-place.sh", "377-prefix-stable.sh"]
+plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh", "373-delta-output.sh", "374-seen-reset.sh", "379-done-dry-enforce.sh", "378-done-ticket-check.sh", "260-one-place.sh", "377-prefix-stable.sh", "380-byte-stable.sh"]
 
 [[rule]]
 name = "annotate"
