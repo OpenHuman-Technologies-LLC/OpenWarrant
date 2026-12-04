@@ -1232,6 +1232,34 @@ enum LaneCommand {
         #[arg(long = "as", value_name = "ACTOR")]
         actor: Option<String>,
     },
+    /// Apply a plan (OW-ADR-0040): every lane, its ticket, items and tests in one call.
+    ///
+    /// The plan is `docs/plans/<name>.md`, Format 1.0 with `profile: plan`:
+    /// `## L-<name> · lane — <title>` records (`paths:`, `depends_on L-<other>`)
+    /// holding items `- [ ] <step> (i-101[, after i-100])`, and `## CHK-<n> ·
+    /// check — <title>` records (`run: <test>`, `evaluates i-101`). Refused, with
+    /// nothing written, for a check with no test, an item no check evaluates,
+    /// overlapping lanes or a dangling id. Applied again, it adds only what an
+    /// applied lane lacks.
+    Apply {
+        /// The plan: a path, or a name under docs/plans/ (`v1` is docs/plans/v1.md).
+        plan: String,
+        /// Say what would be created; write nothing.
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        #[arg(long = "as", value_name = "ACTOR")]
+        actor: Option<String>,
+    },
+    /// A plan as read: lanes, items with their checks, and what each lane was applied as.
+    Show {
+        /// The plan: a path, or a name under docs/plans/.
+        plan: String,
+        /// Only this lane (its name or `L-<name>`) and the checks of its items.
+        #[arg(long, value_name = "LANE")]
+        lane: Option<String>,
+        #[arg(long = "as", value_name = "ACTOR")]
+        actor: Option<String>,
+    },
     /// The paths of the lanes whose items you hold (the edit guard's input).
     #[command(hide = true)]
     Held {
@@ -6398,6 +6426,24 @@ fn run_plan_member(ctx: &Ctx, command: PlanCommand) -> Result<u8, Box<dyn std::e
                 LaneCommand::Held { actor } => {
                     let (_, store) = ctx.tickets(actor.as_deref())?;
                     ("lane.held", ticket::lanes::held(&store)?)
+                }
+                LaneCommand::Apply {
+                    plan,
+                    dry_run,
+                    actor,
+                } => {
+                    let (_, store) = ctx.tickets(actor.as_deref())?;
+                    (
+                        "lane.apply",
+                        ticket::plan_doc::apply(&store, &plan, dry_run)?,
+                    )
+                }
+                LaneCommand::Show { plan, lane, actor } => {
+                    let (_, store) = ctx.tickets(actor.as_deref())?;
+                    (
+                        "lane.show",
+                        ticket::plan_doc::show(&store, &plan, lane.as_deref())?,
+                    )
                 }
             };
             Ok(ticket_answer(mode, command, &outcome))

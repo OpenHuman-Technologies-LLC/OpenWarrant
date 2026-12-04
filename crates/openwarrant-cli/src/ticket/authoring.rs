@@ -85,6 +85,9 @@ pub struct Scope {
     /// `war.reuse` (OW-ADR-0037): paths or modules a lane builds on. Not
     /// critical.
     pub reuse: Vec<String>,
+    /// `war.plan` (OW-ADR-0040): the plan unit the item was applied from,
+    /// `<plan path>#L-<lane>`. A pointer back; not critical.
+    pub plan: Option<String>,
 }
 
 /// `text` with `scope` in its frontmatter.
@@ -113,6 +116,9 @@ pub(crate) fn with_scope(text: &str, scope: &Scope) -> String {
     }
     if !scope.reuse.is_empty() {
         lines.push_str(&block(super::lanes::REUSE_KEY, &scope.reuse));
+    }
+    if let Some(plan) = &scope.plan {
+        lines.push_str(&format!("{}: {}\n", super::plan_doc::PLAN_KEY, quote(plan)));
     }
     if let Some(change) = &scope.change {
         lines.push_str(&format!("{}: {change}\n", super::change::CHANGE_KEY));

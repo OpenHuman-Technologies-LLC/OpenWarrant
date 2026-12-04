@@ -82,14 +82,15 @@ pub const READY_HEAD: &str =
 pub const LANES_HEAD: &str =
     "Lanes (ordered, path-scoped work; this is all you need, no `--help`):";
 
-/// The lane recipe, six lines.
-pub const LANES_RECIPE: [&str; 6] = [
-    "war plan lane new <name> --paths '<glob>'… [--after <lane>] [--for <who>]",
-    "war create \"<ticket>\" --lane <name> --item \"<step>\" --test \"<cmd that proves it>\"",
-    "war start --lane <name>        # claims the next ready ticket, prints its brief",
-    "war done <item|ticket> --note \"…\"   # runs the item's test; the ticket close runs done_test; --dry-run lists what it runs",
-    "war plan lane widen <name> '<glob>'   # when the work truly needs another path",
-    "war status                     # lanes, next items, what waits on what",
+/// The lane recipe (OW-ADR-0040): the plan workflow, seven lines.
+pub const LANES_RECIPE: [&str; 7] = [
+    "docs/plans/<name>.md, frontmatter `format: openwarrant/1.0` and `profile: plan`; per lane:",
+    "  ## L-<lane> · lane — <title>   then `paths: <glob>, <glob>` [and `depends_on L-<other>`]",
+    "  - [ ] <step> (i-101[, after i-100])   # hex ids; every item in some check's `evaluates`",
+    "  ## CHK-<n> · check — <acceptance check>   then `run: <test that shows it>`, `evaluates i-101`",
+    "war plan lane apply <name>   # one call: lanes, tickets, items, tests; --dry-run writes nothing",
+    "war start --lane <lane>      # its ticket: open items, each item's test, its plan line",
+    "war done <ticket>/<item> --note \"…\"  # runs that item's checks; a fail ticks nothing",
 ];
 
 /// One `##` section of an instruction file.

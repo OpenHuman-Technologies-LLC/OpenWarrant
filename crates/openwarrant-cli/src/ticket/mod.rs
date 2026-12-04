@@ -48,6 +48,7 @@ pub mod live;
 pub mod merge;
 pub mod next_file;
 pub mod parts;
+pub mod plan_doc;
 pub mod pointers;
 pub mod prompt;
 pub mod remote;
@@ -7830,6 +7831,9 @@ pub fn check(store: &Store, only: Option<&str>, report: &mut Report) -> Result<(
     // OW-ADR-0036: lanes running at the same time never overlap.
     if only.is_none() {
         lanes::check(store, &tickets, report);
+        // OW-ADR-0040: every plan under docs/plans/ reads, links each check to
+        // a test and each item to a check, and matches what it was applied as.
+        plan_doc::check(store, &tickets, report);
     }
     if !chosen.is_empty() && errors == 0 {
         let items: usize = chosen.iter().map(|t| t.checklist.items.len()).sum();

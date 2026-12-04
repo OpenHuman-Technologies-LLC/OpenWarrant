@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# The `plan` profile (OW-ADR-0040): `war`'s, shipped in the binary, not a
+# built-in of Format 1.0. A plan is `docs/plans/<name>.md`: lanes with their
+# paths and items, and the acceptance checks whose tests show them.
+schema = "oh.war/profile/v1"
+format = "openwarrant/1.0"
+name = "plan"
+form = "document"
+note = "A plan: lanes with paths and items, and the acceptance checks whose tests show them (OW-ADR-0040)."
+capabilities = ["structure", "links", "claims", "checks"]
+
+[records]
+types = ["lane", "check"]
+closed = true
+
+# `paths` and `run` are required by the plan's own rules (`plan.lane-paths-missing`,
+# `plan.check-untested`), which name the fix; the reader only checks their shape.
+[fields.lane]
+paths = { required = false, shape = "line" }
+
+[fields.check]
+run = { required = false, shape = "line" }
+on = { required = false, shape = "line" }
+timeout = { required = false, shape = "int" }
+gating = { required = false, shape = "bool" }
+
+[relations]
+allow = ["depends_on", "evaluates", "implements", "part_of"]

@@ -6,6 +6,18 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- A plan format for agents (OW-ADR-0040, #495): one Format 1.0 document per release, `docs/plans/<name>.md`
+  (`profile: plan`), with `## L-<name> · lane` records (paths, `depends_on`, items) and `## CHK-<n> · check`
+  records (`run:` the test, `evaluates` the items). `war plan lane apply <plan>` makes every lane, one ticket per lane
+  with the plan's items and each check as that item's test, in one call (`--dry-run` writes nothing; applying again
+  adds only what is missing). `war check` and `war plan lane apply` refuse a check with no test, an item no check
+  evaluates, overlapping lanes and dangling ids (`plan.*`); `war check` warns `plan.drift`. `war plan lane show <plan>
+  [--lane <name>] [--json]` prints `oh.war/plan/v1` (schemas/format/records/plan.v1.json). `war start --lane` adds
+  one pointer, `plan: <path>:<line> (L-<name>)`. The lane recipe in the agents-md block and `war view prime` is now
+  the plan workflow.
+
 ### Changed
 
 - `war done --dry-run` evaluates the enforce gate read-only (#497) and prints `would refuse: <rule> (<file>)`
