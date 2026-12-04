@@ -1253,11 +1253,29 @@ pub fn prime(
          Warrant in full. No step needs a signature or anyone's approval.\n{}\n",
         super::close_hint(store, None)
     ));
-    if super::prompt::lanes_wanted(store) {
-        md.push_str("\nLanes:\n");
+    let lane_text = || {
+        let mut t = String::from("\nLanes:\n");
         for l in openwarrant_core::instruction::LANES_RECIPE {
-            md.push_str(&format!("    {l}\n"));
+            t.push_str(&format!("    {l}\n"));
         }
+        t
+    };
+    // Config alone gates the stable text; a lane that merely exists (corpus
+    // state) is told after it (#494).
+    let lanes_by_config = super::prompt::lanes_configured(store);
+    if lanes_by_config {
+        md.push_str(&lane_text());
+    }
+    // The stable text ends here; what follows is the state of the work, which
+    // changes between calls: the counts, and each Warrant with its claims.
+    md.push_str(&format!(
+        "\nFrom `{}/`: {} open ({in_progress} in progress), {} done.\n",
+        store.rel(&store.dir),
+        open.len(),
+        recent.len() + old.len()
+    ));
+    if !lanes_by_config && super::prompt::lanes_wanted(store) {
+        md.push_str(&lane_text());
     }
     // OW-WAR-0148 M17: the file ledger, when this repository keeps one.
     let ledger_dir = crate::ledger::Config::read(&store.root)
@@ -1273,14 +1291,6 @@ pub fn prime(
         ));
     }
 
-    // The stable text ends here; what follows is the state of the work, which
-    // changes between calls: the counts, and each Warrant with its claims.
-    md.push_str(&format!(
-        "\nFrom `{}/`: {} open ({in_progress} in progress), {} done.\n",
-        store.rel(&store.dir),
-        open.len(),
-        recent.len() + old.len()
-    ));
     // One line per open Warrant, linking to it: its items, description and
     // notes are `war view prime <id>` (or `war start <id>`) away, read only
     // for the one being worked.

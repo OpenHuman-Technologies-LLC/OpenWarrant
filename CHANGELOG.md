@@ -18,6 +18,16 @@ Notable changes to OpenWarrant. Format loosely follows
   one pointer, `plan: <path>:<line> (L-<name>)`. The lane recipe in the agents-md block and `war view prime` is now
   the plan workflow.
 
+### Changed
+
+- The cached prompt prefix stays put (#494). Of the files a harness caches behind every request (`AGENTS.md`,
+  `CLAUDE.md`, `.claude/`, `.mcp.json`, `.opencode/`, the MCP tool list), only `war init` and `war admin agents-md`
+  write; no ordinary command does (plant 377 hashes them through a scripted session). `war mcp --describe` no longer
+  prints a tool count; the server instructions and the default tools' descriptions are shorter (`tools/list` 5,828 to
+  5,664 bytes, initialize 1,348 to 1,195), with both held to a budget in plant 370. `war view prime` keeps its stable
+  text free of corpus state: the lane recipe a lane's mere existence adds now comes after the state line. A resumed
+  `war start --worktree` no longer rewrites `.claude/settings.local.json` when its bytes are unchanged.
+
 ## [1.0.0-alpha.10] — 2026-12-03
 
 ### Added

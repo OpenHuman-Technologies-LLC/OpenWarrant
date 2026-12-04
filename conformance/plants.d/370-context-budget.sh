@@ -76,6 +76,16 @@ bg_run "status"                        1536  1536  "$BG_WAR" status
 bg_run "status --verbose"              1070  1500  "$BG_WAR" status --verbose
 bg_run "view prime"                    2560  2560  "$BG_WAR" view prime
 bg_run "start --json"                  4096  4096  "$BG_WAR" start --lane db --json
+# The MCP prefix (#494): the server's initialize reply (its instructions) and the
+# default tools/list, each a line of JSON-RPC a client caches behind everything
+# else. Measured at 1,195 and 5,664 bytes; held to measured + ~4%.
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"plant","version":"0"}}}' \
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' >"$BG_T/mcp.jsonl"
+bg_mcp() { python3 "$REPO_ROOT/conformance/fixtures/mcp/drive.py" "$BG_WAR" "$BG_T/mcp.jsonl" | sed -n "$1p"; }
+bg_run "mcp initialize"                1250     -  bash -c "$(declare -f bg_mcp); BG_WAR='$BG_WAR' BG_T='$BG_T' REPO_ROOT='$REPO_ROOT' bg_mcp 1"
+bg_run "mcp tools/list"                5900     -  bash -c "$(declare -f bg_mcp); BG_WAR='$BG_WAR' BG_T='$BG_T' REPO_ROOT='$REPO_ROOT' bg_mcp 2"
+BG_TL=$(cat "$BG_T/last")
 
 # A plan (OW-ADR-0040, #495): two lanes beside the two above, applied in one
 # call; again (nothing new); shown; and refused for checks with no test.
@@ -131,6 +141,13 @@ if [[ "$BG_REF" == *"and 490 more"* && "$BG_REF" != *new499.txt* && "$BG_REF" !=
     bg_ok "the path list is capped" "10 names and 'and 490 more', not 500"
 else
     bg_fail "the path list is capped" "$(head -c 300 <<<"$BG_REF")"
+fi
+
+# Claim: the tools/list row measured the real reply: seven tools, no count in it.
+if [[ "$BG_TL" == *'"war_start"'* && "$BG_TL" == *'"war_done"'* && "$BG_TL" != *'war_sign"'* ]]; then
+    bg_ok "the tools/list row is the real reply" "$(wc -c <<<"$BG_TL" | tr -d ' ') bytes, war_start and war_done, no signing tool"
+else
+    bg_fail "the tools/list row is the real reply" "$(head -c 200 <<<"$BG_TL")"
 fi
 
 # Refusal: the budget check goes red on an oversized output, and stays green on one inside.
