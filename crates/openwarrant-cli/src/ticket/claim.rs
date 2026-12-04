@@ -144,7 +144,10 @@ impl Claim {
             return Some("workspace gone".to_owned());
         }
         let end = self.lease_until_unix.filter(|end| now >= *end)?;
-        Some(format!("expired {} ago", super::render::ago_bucket(now - end)))
+        Some(format!(
+            "expired {} ago",
+            super::render::ago_bucket(now - end)
+        ))
     }
 
     /// Seconds left on the lease at `now`.
@@ -190,7 +193,10 @@ impl Claim {
         let lease = if self.lease_expired(now) {
             "lease ran out".to_owned()
         } else {
-            format!("lease {} left", super::render::left_bucket(self.lease_left(now)))
+            format!(
+                "lease {} left",
+                super::render::left_bucket(self.lease_left(now))
+            )
         };
         Some(format!("on {remote}{workspace}, {lease}"))
     }
