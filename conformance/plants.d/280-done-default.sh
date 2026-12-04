@@ -26,6 +26,9 @@ dtw() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u OPENWARRANT_VERBOSE OPENWARRANT
     "$DT_WAR" --root "$DT_R" "$@" </dev/null; }
 dt_id() { python3 -c 'import json,sys; v=json.load(sys.stdin)["result"]; print(v["id"], *[i["id"] for i in v.get("items", [])])'; }
 dt_runs() { if [[ -f "$DT_T/count" ]]; then wc -l < "$DT_T/count" | tr -d ' '; else echo 0; fi; }
+# The ticket's state as `view show --json` gives it; `?` when it cannot be read,
+# so a broken lookup can never pass for "not done".
+dt_state() { dtw --json view show "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["ticket"]["state"])' 2>/dev/null || echo '?'; }
 dt_doc() { cat "$(tk "$DT_R/docs/tickets/$1.md")" 2>/dev/null; }
 dt_new() { # a git repository holding a counting test that passes when `ok` exists
     DT_R="$DT_T/$1"; mkdir -p "$DT_R"; git -C "$DT_R" init -q .
@@ -90,7 +93,7 @@ DT_OUT=$(dtw done "$DT_ID" 2>&1); DT_S=$?
 DT_J="$(tk "$DT_R/docs/tickets/$DT_ID/journal.jsonl")"
 if [[ $DT_S -eq 2 ]] && grep -qF 'refused (ticket.check-failed)' <<<"$DT_OUT" && grep -qF 'Nothing was ticked' <<<"$DT_OUT" \
     && ! grep -q 'work.item_done' "$DT_J" && grep -q '"type":"work.check_run"' "$DT_J" \
-    && [[ "$(dtw --json view show "$DT_ID" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["state"])')" != done ]]; then
+    && [[ "$(dt_state "$DT_ID")" != done && "$(dt_state "$DT_ID")" != '?' ]]; then
     dt_ok "a failing default ticks nothing" "ticket.check-failed, exit 2, the run journalled"
 else
     dt_fail "a failing default ticks nothing" "exit $DT_S: $(tr '\n' '|' <<<"$DT_OUT" | cut -c1-300)"
@@ -100,7 +103,7 @@ DT_OUT=$(dtw done "$DT_ID" 2>&1); DT_S=$?
 DT_CHECK=$(dtw check 2>&1)
 if [[ $DT_S -eq 0 ]] && grep -qxF 'ticked at observed: default passed' <<<"$DT_OUT" \
     && grep -q '"level":"observed"' "$DT_J" && grep -q '"default":{"cmd":"sh check.sh"' "$DT_J" \
-    && ! grep -q 'tick-unbacked' <<<"$DT_CHECK"; then
+    && ! grep -q 'tick-unbacked' <<<"$DT_CHECK" && [[ "$(dt_state "$DT_ID")" == done ]]; then
     dt_ok "a passing default ticks at observed" "said, journalled with its receipt, and backed"
 else
     dt_fail "a passing default ticks at observed" "exit $DT_S: $(tr '\n' '|' <<<"$DT_OUT" | cut -c1-300)"

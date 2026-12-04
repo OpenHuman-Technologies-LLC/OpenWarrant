@@ -763,6 +763,39 @@ fn alive(h: &Holder) -> Option<bool> {
     }
 }
 
+/// When the process `pid` started (Linux; `None` elsewhere), to tell it
+/// from a later process given the same pid.
+#[must_use]
+pub fn process_start(pid: u32) -> Option<u64> {
+    started(pid)
+}
+
+/// Whether the process `pid`, started at `start`, still runs: `Some(false)`
+/// only when that is established: it is gone, its pid was reused, or it
+/// exited and nobody has reaped it (a zombie) (#492).
+#[must_use]
+pub fn process_alive(pid: u32, start: Option<u64>) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        && stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .is_some_and(|state| state == "Z" || state == "X")
+    {
+        return Some(false);
+    }
+    alive(&Holder {
+        schema: SLOT_SCHEMA.into(),
+        slot: String::new(),
+        actor: String::new(),
+        pid,
+        since: 0,
+        started: start,
+        pidns: pidns(),
+        token: String::new(),
+    })
+}
+
 /// Remove a dead holder's lock, only while it is still the bytes judged.
 fn take_over(path: &Utf8Path, seen: &[u8]) -> bool {
     let aside = path.with_extension(format!("stale-{}", openwarrant_core::WarUuid::mint()));
@@ -797,69 +830,60 @@ fn when(secs: u64) -> String {
     crate::gate_cmd::receipt::rfc3339_from_secs(secs)
 }
 
-/// `war evidence run <slot> -- CMD…`: CMD with the resources env, holding
-/// one of the slot's places. Waits, saying once who holds it; takes over a
-/// holder whose process is gone, and says so. The exit code is CMD's; a
-/// holder that cannot be read is UNKNOWN, CMD not run, exit 2.
-pub fn run(root: &Utf8Path, slot: &str, argv: &[String], actor: &str, json: bool) -> u8 {
-    if !slot_name(slot) {
-        eprintln!("refused (resources.slot-name): `{slot}`: letters, digits, - and _ only");
-        return crate::EXIT_NOT_READY;
+/// The slots a process's ancestor holds, comma-separated: a command run
+/// inside a slot (`war evidence run`, a background `done_test`) that asks for
+/// the same slot again runs at once instead of waiting on its own parent.
+pub const HELD_ENV: &str = "OPENWARRANT_SLOT_HELD";
+
+/// Whether an ancestor of this process holds `slot` ([`HELD_ENV`]).
+#[must_use]
+pub fn held_by_caller(slot: &str) -> bool {
+    std::env::var(HELD_ENV).is_ok_and(|v| v.split(',').any(|s| s.trim() == slot))
+}
+
+/// [`HELD_ENV`] with `slot` added, for a child of the process that holds it.
+#[must_use]
+pub fn held_with(slot: &str) -> String {
+    match std::env::var(HELD_ENV) {
+        Ok(v) if !v.trim().is_empty() && !held_by_caller(slot) => format!("{v},{slot}"),
+        Ok(v) if !v.trim().is_empty() => v,
+        _ => slot.to_owned(),
     }
-    if argv.is_empty() {
-        eprintln!("refused (resources.no-command): `war evidence run {slot} -- <command>`");
-        return crate::EXIT_NOT_READY;
-    }
-    let c = match load(root) {
-        Ok(c) => c,
-        Err(why) => return say_unknown("resources.config", &why),
-    };
-    let vars = match vars(root) {
-        Ok(v) => v,
-        Err(why) => return say_unknown("resources.config", &why),
-    };
-    let Some(common) = worktrees::common_dir(root) else {
-        return say_unknown(SLOT_UNKNOWN, "the git common directory is UNKNOWN");
-    };
-    let dir = common.join("openwarrant/slots");
-    let capacity = c.capacity(slot);
-    let pid = std::process::id();
-    let me = Holder {
-        schema: SLOT_SCHEMA.into(),
-        slot: slot.into(),
-        actor: actor.into(),
-        pid,
-        since: crate::ticket::now_secs(),
-        started: started(pid),
-        pidns: pidns(),
-        token: openwarrant_core::WarUuid::mint().to_string(),
-    };
-    let bytes = match serde_json::to_vec_pretty(&me) {
-        Ok(b) => b,
-        Err(e) => return say_unknown(SLOT_UNKNOWN, &e.to_string()),
-    };
-    let armed = match crate::perform::cancel::arm() {
-        Ok(a) => a,
-        Err(why) => return say_unknown(SLOT_UNKNOWN, &why),
-    };
+}
+
+/// Why waiting for a slot stopped without taking it.
+enum Stop {
+    Signal(String),
+    Unknown(String),
+}
+
+/// Wait for one of `slot`'s places under `dir` and take it with `bytes`;
+/// take over a holder whose process is gone, and say so. `cancellable`:
+/// a SIGINT or SIGTERM (armed by the caller) stops the wait.
+fn wait_place(
+    dir: &Utf8Path,
+    slot: &str,
+    capacity: u32,
+    bytes: &[u8],
+    cancellable: bool,
+) -> Result<Utf8PathBuf, Stop> {
     let mut said = false;
-    let held = 'wait: loop {
-        if let Some(sig) = crate::perform::cancel::requested() {
-            eprintln!("{sig} while waiting for slot {slot}; nothing ran");
-            return 130;
+    loop {
+        if cancellable && let Some(sig) = crate::perform::cancel::requested() {
+            return Err(Stop::Signal(sig.to_string()));
         }
         let mut holders = Vec::new();
         for n in 0..capacity {
             let path = dir.join(format!("{slot}.{n}.json"));
-            match take(&path, &bytes) {
-                Ok(true) => break 'wait path,
+            match take(&path, bytes) {
+                Ok(true) => return Ok(path),
                 Ok(false) => {}
-                Err(e) => return say_unknown(SLOT_UNKNOWN, &format!("{path}: {e}")),
+                Err(e) => return Err(Stop::Unknown(format!("{path}: {e}"))),
             }
             match probe(&path) {
                 Probe::Free => {}
                 Probe::Unreadable(why) => {
-                    return say_unknown(SLOT_UNKNOWN, &format!("slot {slot}: {path}: {why}"));
+                    return Err(Stop::Unknown(format!("slot {slot}: {path}: {why}")));
                 }
                 Probe::Held(h, seen) => {
                     if alive(&h) == Some(false) && take_over(&path, &seen) {
@@ -867,12 +891,10 @@ pub fn run(root: &Utf8Path, slot: &str, argv: &[String], actor: &str, json: bool
                             "slot {slot}: holder {} (pid {}) is gone; taken over",
                             h.actor, h.pid
                         );
-                        match take(&path, &bytes) {
-                            Ok(true) => break 'wait path,
+                        match take(&path, bytes) {
+                            Ok(true) => return Ok(path),
                             Ok(false) => {}
-                            Err(e) => {
-                                return say_unknown(SLOT_UNKNOWN, &format!("{path}: {e}"));
-                            }
+                            Err(e) => return Err(Stop::Unknown(format!("{path}: {e}"))),
                         }
                     } else {
                         holders.push(h);
@@ -892,16 +914,110 @@ pub fn run(root: &Utf8Path, slot: &str, argv: &[String], actor: &str, json: bool
             );
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+/// This process as a slot's holder.
+fn me(slot: &str, actor: &str) -> Holder {
+    let pid = std::process::id();
+    Holder {
+        schema: SLOT_SCHEMA.into(),
+        slot: slot.into(),
+        actor: actor.into(),
+        pid,
+        since: crate::ticket::now_secs(),
+        started: started(pid),
+        pidns: pidns(),
+        token: openwarrant_core::WarUuid::mint().to_string(),
+    }
+}
+
+/// A place in a slot, held by this process until it is dropped.
+pub struct Place(#[allow(dead_code)] Held);
+
+/// Hold one of `slot`'s places for this process, waiting as long as it
+/// takes (a background run, #492). `Err`: the slot cannot be read.
+pub fn hold(root: &Utf8Path, slot: &str, actor: &str) -> Result<Place, String> {
+    let c = load(root)?;
+    let common = worktrees::common_dir(root)
+        .ok_or_else(|| "the git common directory is UNKNOWN".to_owned())?;
+    let holder = me(slot, actor);
+    let bytes = serde_json::to_vec_pretty(&holder).map_err(|e| e.to_string())?;
+    match wait_place(
+        &common.join("openwarrant/slots"),
+        slot,
+        c.capacity(slot),
+        &bytes,
+        false,
+    ) {
+        Ok(path) => Ok(Place(Held {
+            path,
+            token: holder.token,
+        })),
+        Err(Stop::Signal(why) | Stop::Unknown(why)) => Err(why),
+    }
+}
+
+/// `war evidence run <slot> -- CMD…`: CMD with the resources env, holding
+/// one of the slot's places. Waits, saying once who holds it; takes over a
+/// holder whose process is gone, and says so. The exit code is CMD's; a
+/// holder that cannot be read is UNKNOWN, CMD not run, exit 2. Run inside
+/// a process that holds the slot already ([`HELD_ENV`]), CMD runs at once.
+pub fn run(root: &Utf8Path, slot: &str, argv: &[String], actor: &str, json: bool) -> u8 {
+    if !slot_name(slot) {
+        eprintln!("refused (resources.slot-name): `{slot}`: letters, digits, - and _ only");
+        return crate::EXIT_NOT_READY;
+    }
+    if argv.is_empty() {
+        eprintln!("refused (resources.no-command): `war evidence run {slot} -- <command>`");
+        return crate::EXIT_NOT_READY;
+    }
+    let c = match load(root) {
+        Ok(c) => c,
+        Err(why) => return say_unknown("resources.config", &why),
+    };
+    let mut vars = match vars(root) {
+        Ok(v) => v,
+        Err(why) => return say_unknown("resources.config", &why),
+    };
+    let cwd = std::env::current_dir()
+        .ok()
+        .and_then(|p| Utf8PathBuf::from_path_buf(p).ok())
+        .unwrap_or_else(|| root.to_owned());
+    if held_by_caller(slot) {
+        return match spawn_wait(argv, &cwd, &vars, json) {
+            Ok(code) => code,
+            Err(why) => say_unknown("resources.run", &why),
+        };
+    }
+    let Some(common) = worktrees::common_dir(root) else {
+        return say_unknown(SLOT_UNKNOWN, "the git common directory is UNKNOWN");
+    };
+    let dir = common.join("openwarrant/slots");
+    let capacity = c.capacity(slot);
+    let me = me(slot, actor);
+    let bytes = match serde_json::to_vec_pretty(&me) {
+        Ok(b) => b,
+        Err(e) => return say_unknown(SLOT_UNKNOWN, &e.to_string()),
+    };
+    let armed = match crate::perform::cancel::arm() {
+        Ok(a) => a,
+        Err(why) => return say_unknown(SLOT_UNKNOWN, &why),
+    };
+    let held = match wait_place(&dir, slot, capacity, &bytes, true) {
+        Ok(path) => path,
+        Err(Stop::Signal(sig)) => {
+            eprintln!("{sig} while waiting for slot {slot}; nothing ran");
+            return 130;
+        }
+        Err(Stop::Unknown(why)) => return say_unknown(SLOT_UNKNOWN, &why),
     };
     drop(armed);
     let _held = Held {
         path: held,
         token: me.token.clone(),
     };
-    let cwd = std::env::current_dir()
-        .ok()
-        .and_then(|p| Utf8PathBuf::from_path_buf(p).ok())
-        .unwrap_or_else(|| root.to_owned());
+    vars.push((HELD_ENV.to_owned(), held_with(slot)));
     match spawn_wait(argv, &cwd, &vars, json) {
         Ok(code) => code,
         Err(why) => say_unknown("resources.run", &why),

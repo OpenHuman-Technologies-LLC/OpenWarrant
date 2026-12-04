@@ -22,6 +22,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 - `war init --dry-run` (and `--json`) lists every file it would create or modify, with the `openwarrant.toml`
   text, and writes nothing; a refusal a real run would raise is `would refuse: <rule>` (#496).
+- A long `[tickets] done_test` goes on in the background (#492). `war done` waits for it at most
+  `done_test_background` seconds (default 90, under Claude Code's 120 s Bash timeout; `0` turns it off), then answers `running (<id>), war done <target>
+  again for the result` (`ticket.check-running`, nothing ticked); when the command's last run took longer, at once.
+  The run is detached (`war __done-test-run`), holds the `build` slot, renews the leases of the claims its caller held on the ticket while it runs, outlives the call and writes its result
+  whole. The next `war done` (or MCP `war_done`) reports it: a pass ticks, a fail refuses with its last lines, still
+  running is the same line. A run whose process is gone without a result is UNKNOWN (`ticket.check-lost`). Two
+  calls at once start one run; a result counts only for the tree it started on; a cached pass stays instant.
+  `war done --dry-run` says whether it would run in the background. `war evidence run <slot>` inside a process
+  holding that slot runs at once (`OPENWARRANT_SLOT_HELD`). Plant 381; plant 370 holds both answers to 120 bytes.
 - FORMAT-1.0 revision 5, accepted 2026-12-04 (OW-ADR-0041, #498): claims are coordination outside the record. §11.2 moves
   `work.claimed`, `work.claim_reclaimed`, `work.claim_stolen` and `work.released` to the local event store beside
   the claim store (§11.3, never committed); only the close (`work.item_done`) and the rest of the record are

@@ -11,7 +11,8 @@
 # to measured + ~10%. `start --json` is held to the issue's 4,096 (compact, without what the
 # brief and the packet say twice); a repeat `war start` by the same agent session
 # to 400 (#477: parts it already gave are `unchanged (<digest8>)`). The plan rows
-# (OW-ADR-0040: apply, apply again, show, a refused apply) are measured + ~10%.
+# (OW-ADR-0040: apply, apply again, show, a refused apply) are measured + ~10%, as
+# are the two `running` answers of a done_test in the background (#492).
 #
 # Each claim beside its refusal:
 # - Every command stays within its budget, over a `done` refused for an
@@ -105,6 +106,21 @@ bg_run "lane show (plan)"               336     -  "$BG_WAR" plan lane show p
 bg_run "lane apply (refused)"           288     -  "$BG_WAR" plan lane apply q
 BG_PLANREF=$(cat "$BG_T/last")
 
+# A done_test past its threshold (#492): the call that starts it and a repeat
+# while it runs are one line each. Measured + ~10%.
+printf '\n[tickets]\ndone_test = "sleep 3"\ndone_test_background = 1\n' >>"$BG_R/openwarrant.toml"
+BG_BID=$(bg_in "$BG_WAR" create "background one" | awk '{print $1; exit}')
+bg_in "$BG_WAR" start "$BG_BID" >/dev/null 2>&1
+bg_run "done (running)"                 120     -  "$BG_WAR" done "$BG_BID"
+BG_BG=$(cat "$BG_T/last")
+bg_run "done (repeat, running)"         120     -  "$BG_WAR" done "$BG_BID"
+BG_BG2=$(cat "$BG_T/last")
+# Let the run finish before the scratch goes (at most 10 s).
+for _ in $(seq 1 100); do
+    [[ -n "$(ps -eo args | grep -F -- "__done-test-run" | grep -F -- "$(basename "$BG_T")")" ]] || break
+    sleep 0.1
+done
+
 printf '%-26s %7s %7s %7s  %s\n' command bytes budget target verdict
 printf '%s\n' "${BG_ROWS[@]}"
 
@@ -113,6 +129,13 @@ if [[ "$BG_REF" == *"lane.outside-paths"* && "$BG_REF" == *"500 in all"* && "$BG
     bg_ok "the session ran as scripted" "outside-path refusal over 500 files, then a passing done"
 else
     bg_fail "the session ran as scripted" "refused: $(head -c 160 <<<"$BG_REF") | pass: $(head -c 100 <<<"$BG_PASS")"
+fi
+
+# Claim: the background rows measured the real thing: two running lines.
+if [[ "$BG_BG" == *"ticket.check-running"* && "$BG_BG2" == *"ticket.check-running"* ]]; then
+    bg_ok "the background rows ran as scripted" "running, then running again"
+else
+    bg_fail "the background rows ran as scripted" "$(head -c 160 <<<"$BG_BG") | $(head -c 160 <<<"$BG_BG2")"
 fi
 
 # Claim: the plan rows measured the real thing: applied, then nothing new, then refused.
