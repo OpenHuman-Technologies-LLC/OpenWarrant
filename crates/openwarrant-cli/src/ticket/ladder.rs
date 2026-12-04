@@ -950,13 +950,13 @@ fn head_commit_read(root: &camino::Utf8Path) -> Option<String> {
 }
 
 fn definition(
-    t: &Ticket,
+    id: &str,
     name: &str,
     cmd: &str,
     timeout_secs: Option<u64>,
 ) -> openwarrant_core::gate::GateDefinition {
     openwarrant_core::gate::GateDefinition {
-        gate_id: format!("{}.{name}", t.id()),
+        gate_id: format!("{id}.{name}"),
         version: "check".to_owned(),
         digest: String::new(),
         lifecycle: openwarrant_core::gate::GateLifecycle::Active,
@@ -973,10 +973,11 @@ fn definition(
     }
 }
 
-/// Run one command through the gate runner: (the run, its stdout).
-fn run_one(
+/// Run one command through the gate runner, for the ticket `id`: (the run,
+/// its stdout, where its output is, how long it took, its digest).
+pub(crate) fn run_one(
     repo: &Repository,
-    t: &Ticket,
+    id: &str,
     name: &str,
     cmd: &str,
     timeout_secs: Option<u64>,
@@ -987,8 +988,8 @@ fn run_one(
     u128,
     Option<String>,
 ) {
-    let dir = repo.root.join(OUTPUT_DIR).join(t.id());
-    let def = definition(t, name, cmd, timeout_secs);
+    let dir = repo.root.join(OUTPUT_DIR).join(id);
+    let def = definition(id, name, cmd, timeout_secs);
     let started = Instant::now();
     let run = crate::gate_cmd::run_gate(&def, repo, &dir);
     let ms = started.elapsed().as_millis();
@@ -1006,7 +1007,7 @@ fn run_one(
     )
 }
 
-fn status_of(run: &openwarrant_core::GateRun) -> (String, Option<String>) {
+pub(crate) fn status_of(run: &openwarrant_core::GateRun) -> (String, Option<String>) {
     let word = |v: serde_json::Value| v.as_str().map(str::to_owned).unwrap_or_default();
     (
         word(serde_json::to_value(run.execution_status).unwrap_or_default()),
@@ -1032,7 +1033,7 @@ pub fn run_checks(
     };
     let mut round = round;
     for test in tests {
-        let (run, _, output, ms, digest) = run_one(repo, t, &test.name, &test.cmd, None);
+        let (run, _, output, ms, digest) = run_one(repo, t.id(), &test.name, &test.cmd, None);
         // M11: a long run keeps this agent's leases fresh, one touch per lock.
         store.renew_held(None);
         let (status, reason) = status_of(&run);
@@ -1076,7 +1077,7 @@ fn measure(
     commit: Option<&str>,
     round: &str,
 ) -> Result<Run, RepoError> {
-    let (run, stdout, output, ms, digest) = run_one(repo, t, &kpi.name, &kpi.cmd, None);
+    let (run, stdout, output, ms, digest) = run_one(repo, t.id(), &kpi.name, &kpi.cmd, None);
     let (status, reason) = status_of(&run);
     // A command that did not complete with exit 0 measured nothing: UNKNOWN,
     // never a value. One that did, and printed no number, is UNKNOWN too.
@@ -1636,6 +1637,50 @@ pub fn run_default(
             }));
         }
     }
+    // #492: past `[tickets] done_test_background` the run goes on in the
+    // background, and this or a later `war done` reports it.
+    if let (Some(threshold), Some(tree)) = (store.done_test_background, &tree) {
+        match super::background::run(store, &repo.root, t, what, cmd, tree, threshold) {
+            super::background::Answer::Foreground => {}
+            super::background::Answer::Refused(refusal) => return Ok(Err(refusal)),
+            super::background::Answer::Cached(round) => {
+                return Ok(Ok(DefaultRound {
+                    round,
+                    record,
+                    reused: true,
+                }));
+            }
+            super::background::Answer::Finished { round, late, tail } => {
+                store.renew_held(None);
+                let file = crate::init::CONFIG_FILE.to_owned();
+                let mut judged = judge_round(store, t, None, what, round, file)?;
+                // Reported by a later call: the end of what it printed.
+                if let Err(refusal) = &mut judged
+                    && late
+                    && !tail.is_empty()
+                {
+                    let more = format!("\nlast lines:\n{tail}");
+                    refusal.human.push_str(&more);
+                    if let Some(d) = refusal
+                        .report
+                        .diagnostics
+                        .iter_mut()
+                        .find(|d| d.severity != crate::diagnostic::Severity::Pass)
+                    {
+                        d.message.push_str(&more);
+                    }
+                }
+                if let Ok(round) = &judged {
+                    keep_pass(&repo.root, cmd, tree, round);
+                }
+                return Ok(judged.map(|round| DefaultRound {
+                    round,
+                    record,
+                    reused: false,
+                }));
+            }
+        }
+    }
     let mut round = CheckRound {
         run: openwarrant_core::WarUuid::mint().to_string(),
         runs: Vec::new(),
@@ -1644,7 +1689,7 @@ pub fn run_default(
     // Its output is disposable state, never a change to the checkout.
     crate::go::git::exclude(&repo.root, OUTPUT_DIR);
     let (run, _, output, ms, digest) =
-        run_one(&repo, t, DEFAULT_NAME, cmd, store.done_test_timeout);
+        run_one(&repo, t.id(), DEFAULT_NAME, cmd, store.done_test_timeout);
     store.renew_held(None);
     let (status, reason) = status_of(&run);
     let verdict = match run.verdict {
@@ -1712,6 +1757,12 @@ pub fn keep_command_pass(root: &camino::Utf8Path, cmd: &str, tree: &str, run: &s
         commit: head_commit(root),
     };
     keep_pass(root, cmd, tree, &round);
+}
+
+/// A pass of `cmd` the clone kept for exactly `tree` (#492: one another
+/// `war done` reported meanwhile).
+pub(crate) fn cached_round(root: &camino::Utf8Path, cmd: &str, tree: &str) -> Option<CheckRound> {
+    cached_pass(root, cmd, tree)
 }
 
 /// Whether the clone keeps a pass of `cmd` for the work tree as it is now.
