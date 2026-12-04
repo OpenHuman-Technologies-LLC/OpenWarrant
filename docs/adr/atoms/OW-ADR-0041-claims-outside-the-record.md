@@ -94,11 +94,8 @@ claim store and a time".
   still count.
 - The local event store is not backed up with the repository. Losing it loses estimate
   samples and claim history, never the record or a live claim (the lock files).
-- The reference tracker `conformance/format/tracker.py` still appends claim events to
-  the document's journal. No case observes the journal's bytes after a claim, so every
-  case passes, but it does not yet write what the revision says. It is a follow-up and
-  changes no tool code.
-- `war` and the proposed text differ in one place to settle at acceptance: §11.5 names
-  three claim events for an estimate sample as `war` reads them (`estimate.rs`), where
-  the earlier text and `tracker.py` name only `work.claimed`.
+- The reference tracker `conformance/format/tracker.py` writes the claim events to the local
+  event store in a git clone, and counts all three claim events, from the store and the
+  journal, in its estimate, as `war` does. Cases 468 and 469 check, under both readers, where
+  the events land (`expected/events.json`).
 - Acceptance is the editor's, after the Argos rematch. This ADR changes no tool code.

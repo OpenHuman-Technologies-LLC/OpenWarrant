@@ -56,4 +56,32 @@ else
     fc_fail "a changed expectation fails" "the cases the control edits are missing"
 fi
 rm -rf "$FC_TMP"
+
+# --- the placement of claim events (11.2) is seen to fail on a wrong expectation ----------
+# Case 468 expects its claim event in the local event store and none in the journal. In a
+# copy where it expects the event in the document's journal, both readers fail it by name.
+FC_TMP=$(mktemp -d)
+mkdir -p "$FC_TMP/conformance"
+cp -R "$FC_DIR" "$FC_TMP/conformance/format"
+mkdir -p "$FC_TMP/schemas"
+cp -R "$REPO_ROOT/schemas/format" "$FC_TMP/schemas/format"
+FC_EV="$FC_TMP/conformance/format/468-claim-writes-no-journal-event/expected/events.json"
+if [[ -f "$FC_EV" ]]; then
+    printf '%s\n' '{"journal":["work.claimed"],"local":[]}' >"$FC_EV"
+    FC_PY=$(python3 "$FC_TMP/conformance/format/run.py" --reader python 468 2>&1)
+    FC_PY_RC=$?
+    FC_WR=$(python3 "$FC_TMP/conformance/format/run.py" --reader war --war "$FC_WAR" 468 2>&1)
+    FC_WR_RC=$?
+    if [[ $FC_PY_RC -eq 1 && $FC_WR_RC -eq 1 ]] \
+        && grep -q '^FAIL  468-claim-writes-no-journal-event: events ' <<<"$FC_PY" \
+        && grep -q '^FAIL  468-claim-writes-no-journal-event: events ' <<<"$FC_WR"; then
+        fc_ok "a claim event in the journal fails" "468 fails under both readers when the journal is expected to hold it"
+    else
+        fc_fail "a claim event in the journal fails" "python $FC_PY_RC: $(tail -n 2 <<<"$FC_PY" | tr '\n' ' ') war $FC_WR_RC: $(tail -n 2 <<<"$FC_WR" | tr '\n' ' ')"
+    fi
+else
+    fc_fail "a claim event in the journal fails" "case 468 is missing"
+fi
+rm -rf "$FC_TMP"
+unset FC_EV FC_PY FC_PY_RC FC_WR FC_WR_RC
 unset FC_WAR FC_DIR FC_OUT FC_RC FC_SUMMARY FC_TMP FC_REF FC_MOD FC_BAD FC_BAD_RC

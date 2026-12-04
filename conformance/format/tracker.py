@@ -102,6 +102,38 @@ def journal_path(doc) -> str:
     return evidence_dir(doc) + "/journal.jsonl"
 
 
+# 11.2: the coordination events; a tracker in a git clone writes them to the
+# local event store, not to the document's journal.
+COORDINATION = ("work.claimed", "work.claim_reclaimed", "work.claim_stolen", "work.released")
+CLAIM_EVENTS = COORDINATION[:3]
+
+
+def local_events_path(root: str, alias: str) -> str | None:
+    """11.2: `<git common dir>/openwarrant/events/<alias>/journal.jsonl`; None with no git dir."""
+    if not os.path.isdir(os.path.join(root, ".git")):
+        return None
+    return os.path.join(root, ".git", "openwarrant", "events", alias, "journal.jsonl")
+
+
+def read_local_events(root: str, alias: str) -> list[dict]:
+    """The events of the local event store, as read from a journal (never committed, so no
+    append-only check); a line that does not read is left out, as it holds no record."""
+    path = local_events_path(root, alias)
+    if path is None or not os.path.isfile(path):
+        return []
+    with open(path, "rb") as f:
+        lines = f.read().split(b"\n")
+    events, seen = [], set()
+    for n, raw in enumerate(lines, 1):
+        ev = parse_event(raw) if raw else None
+        if ev is None or ev is NEWER or ev["idempotency_key"] in seen:
+            continue
+        seen.add(ev["idempotency_key"])
+        ev["_line"] = n
+        events.append(ev)
+    return events
+
+
 def idempotency_key(doc_uuid: str, etype: str, payload_bytes: bytes) -> str:
     """11.2: lowercase hex sha256 of `<document_uuid> LF <type> LF <RFC 8785 payload>`."""
     return hashlib.sha256(doc_uuid.encode() + b"\n" + etype.encode() + b"\n" + payload_bytes).hexdigest()
@@ -308,6 +340,11 @@ class World:
 
     def events(self, alias, etype=None):
         return [e for e in self.journals.get(alias, []) if etype is None or e["type"] == etype]
+
+    def claim_events(self, alias):
+        """11.5: the claim events of a document, from its journal and from the local event store."""
+        return [e for e in self.events(alias) + read_local_events(self.root, alias)
+                if e["type"] in CLAIM_EVENTS]
 
     def ev_target(self, doc, e) -> str | None:
         """11.2: `target` is the global id (`<alias>/<item>`, or an alias); `item` the local id."""
@@ -689,7 +726,7 @@ class World:
             for it in self.items(d):
                 if not self.item_done[it["id"]]:
                     continue
-                claims = [e for e in self.events(d.alias, "work.claimed") if self.ev_target(d, e) == it["id"]]
+                claims = [e for e in self.claim_events(d.alias) if self.ev_target(d, e) == it["id"]]
                 dones = [e for e in self.events(d.alias, "work.item_done") if self.ev_target(d, e) == it["id"]]
                 if not claims or not dones:
                     continue
@@ -757,17 +794,22 @@ class Writer:
 
         A claim, release, done or reopen carries `episode`: the number of
         events of its type for its target already in the journal (11.2)."""
+        local = local_events_path(self.root, doc.alias) if etype in COORDINATION else None
         if etype in EPISODIC and "episode" not in payload:
             target = payload.get("target")
-            payload = dict(payload, episode=sum(
-                1 for e in self.w.events(doc.alias, etype) if self.w.ev_target(doc, e) == target))
+            have = self.w.events(doc.alias, etype)
+            if local is not None:
+                have = have + [e for e in read_local_events(self.root, doc.alias) if e["type"] == etype]
+            payload = dict(payload, episode=sum(1 for e in have if self.w.ev_target(doc, e) == target))
         line, key = event_line(doc, etype, payload, self.actor, self.w.at, klass)
-        for e in self.w.journals.get(doc.alias, []):
+        written = (read_local_events(self.root, doc.alias) if local is not None
+                   else self.w.journals.get(doc.alias, []))
+        for e in written:
             if e["idempotency_key"] == key:
                 if e["actor"] == self.actor:
                     return False
-                raise Stop("work.idempotency-conflict", journal_path(doc), e["_line"])
-        full = os.path.join(self.root, journal_path(doc))
+                raise Stop("work.idempotency-conflict", local or journal_path(doc), e["_line"])
+        full = local or os.path.join(self.root, journal_path(doc))
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "ab") as f:
             f.write(line)
