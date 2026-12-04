@@ -1681,6 +1681,39 @@ pub fn run_default(
     }))
 }
 
+/// OW-ADR-0038, for a ticket-level check (#500): the run of a pass the clone
+/// kept for `cmd` over exactly `tree`.
+#[must_use]
+pub fn cached_command_pass(root: &camino::Utf8Path, cmd: &str, tree: &str) -> Option<String> {
+    cached_pass(root, cmd, tree).map(|r| r.run)
+}
+
+/// Keep a passing run of `cmd` over `tree`, where the done-test passes are kept.
+pub fn keep_command_pass(root: &camino::Utf8Path, cmd: &str, tree: &str, run: &str) {
+    let round = CheckRound {
+        run: run.to_owned(),
+        runs: vec![Run {
+            kind: "test",
+            name: DEFAULT_NAME.to_owned(),
+            cmd: cmd.to_owned(),
+            item: None,
+            verdict: "pass",
+            gating: true,
+            status: "completed".to_owned(),
+            reason: None,
+            value: None,
+            target: None,
+            direction: None,
+            mode: None,
+            duration_ms: 0,
+            stdout_sha256: None,
+            output: String::new(),
+        }],
+        commit: head_commit(root),
+    };
+    keep_pass(root, cmd, tree, &round);
+}
+
 /// Whether the clone keeps a pass of `cmd` for the work tree as it is now.
 /// Reads only; `false` when the tree cannot be read.
 #[must_use]

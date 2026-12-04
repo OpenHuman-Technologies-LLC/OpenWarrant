@@ -5854,19 +5854,30 @@ pub fn done_dry_run(store: &Store, query: &str) -> Result<Outcome, RepoError> {
             }
         }
     }
-    // What `war done` would refuse before it ran anything. Read-only: the
-    // outside-paths verdict asks git and writes no report; the enforce gate
-    // scans for notices and writes, so it is not evaluated here.
+    // What `war done` would refuse before it ran anything. Read-only: both
+    // verdicts are the ones `war done` reaches, and neither posts a notice or
+    // writes a report.
     let mut would: Vec<String> = Vec::new();
+    // In the order `war done` judges them: the enforce gate, then the lane.
+    if let Err(refusal) = enforce::judge_read_only(store, t, &what) {
+        would.push(enforce::dry_line(&refusal));
+    }
     if let Some(line) = lanes::outside_dry_line(store, &tickets, t, &what)? {
         would.push(line);
-    }
-    if crate::work::ticket_level(store, t) != crate::work::Level::Ticket {
-        would.push("enforce: not evaluated in a dry run".to_owned());
     }
     let (test_lines, items) = test_lines(store, t, &ids);
     let mut lines = would.clone();
     lines.extend(test_lines);
+    // #500: a check of the ticket itself that is not gating but fires on done.
+    for c in checks::for_close(t).iter().filter(|c| !c.gating) {
+        if let Some(cmd) = &c.run {
+            lines.push(format!(
+                "ticket {} (not gating, on done): {}",
+                t.id(),
+                ticket::one_line(cmd)
+            ));
+        }
+    }
     let closes = item_id.as_deref().is_none_or(|id| {
         t.checklist.items.iter().all(|i| {
             i.done
@@ -6037,6 +6048,25 @@ fn finish(
             None => {}
             Some(Ok(round)) => how = How::Ran(round),
             Some(Err(refusal)) => return Ok(*refusal),
+        }
+    }
+    // #500: the tick that closes the ticket also runs every check that
+    // evaluates the ticket itself, before anything is written.
+    if t.format
+        && item_id.is_some()
+        && matches!(how, How::Claimed | How::Check)
+        && let Some(id) = item_id.as_deref()
+    {
+        let all = ladder::checks_of(t);
+        let closing = t.checklist.items.iter().all(|i| {
+            i.done
+                || i.id.as_deref() == Some(id)
+                || ladder::minimum(store, t, &all, i.id.as_deref()).0 >= Level::Signed
+        });
+        if closing
+            && let Some(Err(refusal)) = checks::on_done(store, t, None, matches!(how, How::Check))?
+        {
+            return Ok(*refusal);
         }
     }
     // OW-WAR-0148 M13: the level this tick reaches, and the least it must.
@@ -6659,6 +6689,15 @@ fn finish_ticket(
             Ok(round) => whole_round = round,
             Err(refusal) => return Ok(*refusal),
         }
+    }
+    // #500: the checks that evaluate the ticket itself run once before
+    // anything is ticked; a failing or unknown one refuses the whole call.
+    if t.format
+        && judged_here
+        && !open.is_empty()
+        && let Some(Err(refusal)) = checks::on_done(store, &t, None, checking)?
+    {
+        return Ok(*refusal);
     }
     let mut ticks_of: Vec<(String, Option<ladder::CheckRound>)> = Vec::new();
     // The items the default round ticks.

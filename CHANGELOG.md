@@ -25,6 +25,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- Closing a ticket runs every check that evaluates the ticket itself (#500). A Format 1.0 ticket's `CHK-` record with
+  `evaluates <the ticket's alias>` was skipped by `war done <ticket>` and by the tick that closes the last item, and a
+  failing one let the ticket close. Now a failing or UNKNOWN one refuses, with nothing ticked; a pass over an unchanged
+  work tree is kept and not run again (OW-ADR-0038's cache); `war done --dry-run` lists the check.
+- `war done --dry-run` evaluates the enforce gate read-only (#497) and prints `would refuse: <rule> (<file>)`
+  (or `(UNKNOWN)`), with `would_refuse` in JSON, in place of `enforce: not evaluated in a dry run`. The
+  comparison that finds an unseen change runs in memory: no notice, tip, manifest or stamp is written, and
+  the post-command look for changes is skipped for any `--dry-run`. A change another clone pushed through a
+  claims remote is not fetched by a dry run, so it is not judged. `war done` itself is unchanged.
 - The cached prompt prefix stays put (#494). Of the files a harness caches behind every request (`AGENTS.md`,
   `CLAUDE.md`, `.claude/`, `.mcp.json`, `.opencode/`, the MCP tool list), only `war init` and `war admin agents-md`
   write; no ordinary command does (plant 377 hashes them through a scripted session). `war mcp --describe` no longer
