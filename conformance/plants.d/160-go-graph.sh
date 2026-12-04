@@ -66,8 +66,9 @@ GA_d4=$(ga_add "$GA_D" d4 --after "$GA_d2" --after "$GA_d3" --after "$GA_B/$GA_b
 # The program's stages say what runs them, and the stage performer is the echo fixture.
 sed -i 's/^    executor_kind: "agent"$/    executor_kind: "agent"\n    executor_ref: "agent:\/\/fixture"/' \
     "$GA_ROOT/docs/warrants/GA-WAR-0001/atoms/45-milestones.yaml"
-# `war init` writes only non-default keys, so the performer is added, not edited.
-sed -i "s|^allow_unmetered = true\$|&\nperformer_argv = [\"bash\", \"$GA_ECHO\"]|" "$GA_ROOT/openwarrant.toml"
+# `war init` writes only non-default keys and no [perform] (#496), so the plant
+# adds the table: running an agent whose spend nothing meters is allowed here.
+printf '\n[perform]\nallow_unmetered = true\nperformer_argv = ["bash", "%s"]\n' "$GA_ECHO" >> "$GA_ROOT/openwarrant.toml"
 gaw admin compile >/dev/null 2>&1
 ga_commit "twenty items and a stage"
 GA_EDGES=$(gaw --json plan frontier --all 2>/dev/null)

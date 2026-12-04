@@ -497,7 +497,7 @@ name = "init and adoption"
 paths = ["crates/openwarrant-cli/src/init/**", "docs/ADOPTING.md", "scripts/release-1.0-wizard.sh"]
 plants = [
     "59-adoption.sh", "75-init-program.sh", "92-wizard.sh", "99-init.sh", "192-init-schemas.sh", "360-init-name.sh", "361-ticket-corpus.sh", "362-ticket-layout.sh",
-    "193-init-ci.sh", "280-done-default.sh",
+    "193-init-ci.sh", "280-done-default.sh", "375-init.sh",
 ]
 
 [[rule]]
@@ -600,7 +600,7 @@ paths = [
     "crates/openwarrant-cli/src/context/**", "crates/openwarrant-cli/src/init/**",
     "crates/openwarrant-cli/src/seen.rs", "crates/openwarrant-cli/src/output.rs",
 ]
-plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh", "373-delta-output.sh", "374-seen-reset.sh", "379-done-dry-enforce.sh", "378-done-ticket-check.sh", "260-one-place.sh", "377-prefix-stable.sh", "380-byte-stable.sh"]
+plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh", "373-delta-output.sh", "374-seen-reset.sh", "379-done-dry-enforce.sh", "378-done-ticket-check.sh", "260-one-place.sh", "375-init.sh", "377-prefix-stable.sh", "380-byte-stable.sh"]
 
 [[rule]]
 name = "annotate"

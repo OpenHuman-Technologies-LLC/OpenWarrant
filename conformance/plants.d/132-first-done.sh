@@ -2,15 +2,15 @@
 # OW-WAR-0148 M12 — a newcomer's first done, using only the daily verbs.
 #
 # The M12 target was three commands, as in Beads (`war init`, `war create
-# "x"`, `war done <id>`). With `war init --no-preset` it is four: `war done` ticks only
+# "x"`, `war done <id>`). Under the team preset (`war init --team`) it is four: `war done` ticks only
 # what the caller has claimed (OW-WAR-0147 OBL-003, "done needs your own
 # claim": a done that needed no claim would let two agents finish one item),
-# so the path is init, create, start (which claims), done. M14: under the vibe preset (plain
-# `war init` since 2026-10-11) it is three, because `war done` on an item nobody holds
+# so the path is init, create, start (which claims), done. M14: under the vibe preset (the
+# built-in default, plain `war init` writes none) it is three, because `war done` on an item nobody holds
 # claims it first; the journal records the claim and the tick.
 #
 # Each claim is paired with an observed refusal:
-# - A fresh repository (git init, then `war init --no-preset`) reaches its
+# - A fresh repository (git init, then `war init --team`) reaches its
 #   first done in four commands, each one a verb `war --help` lists, with no signature, no
 #   question asked and nothing written outside the repository's own files.
 # - Refused, by name, with nothing ticked: the done before the claim
@@ -40,7 +40,7 @@ FD_DAILY=$(awk '$0 == "Commands:" {f=1; next} /^[^ ]/ || /^$/ {f=0} f && /^  [a-
 FD_STEPS=()
 
 # 1. init  2. create  3. start  4. done
-FD_STEPS+=(init); fdw init --no-preset >/dev/null 2>&1; FD_I=$?
+FD_STEPS+=(init); fdw init --team >/dev/null 2>&1; FD_I=$?
 FD_STEPS+=(create); FD_OUT=$(fdw create --json "Fix the login redirect" 2>/dev/null); FD_C=$?
 FD_ID=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["result"]["id"])' "$FD_OUT" 2>/dev/null)
 # The refusal half first, on the same Warrant: done before any claim.

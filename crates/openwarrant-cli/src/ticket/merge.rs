@@ -48,6 +48,16 @@ docs/work/*.md merge=war-ticket
 docs/work/*/*.md merge=war-ticket
 ";
 
+/// Whether [`install`] would add a line to `.gitattributes` at `root`.
+#[must_use]
+pub fn gitattributes_would_change(root: &Utf8Path) -> bool {
+    let existing = std::fs::read_to_string(root.join(".gitattributes")).unwrap_or_default();
+    let have: BTreeSet<&str> = existing.lines().map(str::trim).collect();
+    GITATTRIBUTES
+        .lines()
+        .any(|l| !l.starts_with('#') && !have.contains(l.trim()))
+}
+
 /// How a merge came out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Merged {
@@ -316,6 +326,7 @@ pub const DRIVER_COMMAND: &str = "if war merge-ticket --probe >/dev/null 2>&1; t
 /// lines (each appended when absent) and this clone's driver in git's
 /// configuration. Returns what it did, a line each.
 pub fn install(root: &Utf8Path) -> Result<Vec<String>, String> {
+    // (`gitattributes_would_change` is this function's read-only twin.)
     let mut did = Vec::new();
     let path = root.join(".gitattributes");
     let existing = std::fs::read_to_string(&path).unwrap_or_default();

@@ -119,8 +119,9 @@ cost is **unknown**:
   can enforce a cap, and a mandatory limit that cannot be enforced refuses the
   execution instead of being claimed. Nothing is compiled or spawned.
 
-This repository sets `allow_unmetered = true` in `openwarrant.toml`, with a
-comment saying that its cost is unknown.
+`war init` writes no `[perform]` table (#496): a new repository is held to the
+default until the person adds `allow_unmetered = true`. This repository sets it
+in `openwarrant.toml`, with a comment saying that its cost is unknown.
 
 **Upgrading.** A repository that ran `war perform` before OW-WAR-0132 now
 gets `perform.unmetered-not-allowed` until it adds `allow_unmetered = true`

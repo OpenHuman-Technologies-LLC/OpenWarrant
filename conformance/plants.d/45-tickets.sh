@@ -17,6 +17,9 @@ tk_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
 # Every call: no terminal to ask on, no inherited actor.
 tkw() { env -u OPENWARRANT_ACTOR -u SSH_AUTH_SOCK "$WAR" --root "$PLANT_ROOT" "$@" </dev/null; }
 tkj() { tkw --json "$@" 2>/dev/null; }
+# No [preset] is the built-in vibe, where done claims for you (#496); this plant
+# is about the strict refusals, so the scratch corpus asks for team.
+tkw admin preset team >/dev/null 2>&1
 # field <json> <python expression over v>
 tk_field() { python3 -c "import json,sys; v=json.loads(sys.argv[1]); print($2)" "$1" 2>/dev/null; }
 # Exact membership of a comma-separated list; an empty needle is never in it.

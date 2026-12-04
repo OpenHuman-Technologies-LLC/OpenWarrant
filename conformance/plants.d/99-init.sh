@@ -64,7 +64,10 @@ fi
 
 # The scripted scaffold: examples only, never the real authority files, and
 # the three lines it always printed.
-GI_OUT3=$(cd "$GI_TMP" && git init -q . && "$WAR_ABS" init --program "Plant Program" --namespace PP </dev/null 2>&1)
+# Three lines only where opencode is nowhere (#496): a clean HOME, no XDG_CONFIG_HOME,
+# a PATH of git alone, no OPENCODE*; init also finds a user-level opencode.
+mkdir -p "$GI_TMP.clean/bin" "$GI_TMP.clean/home" && ln -sf "$(command -v git)" "$GI_TMP.clean/bin/git"
+GI_OUT3=$(cd "$GI_TMP" && git init -q . && env -u XDG_CONFIG_HOME -u OPENCODE -u OPENCODE_SESSION_ID HOME="$GI_TMP.clean/home" PATH="$GI_TMP.clean/bin" "$WAR_ABS" init --program "Plant Program" --namespace PP </dev/null 2>&1)
 if [[ $? -eq 0 ]] \
     && [[ -f "$GI_TMP/docs/authority/roles.toml.example" ]] \
     && [[ -f "$GI_TMP/docs/authority/allowed_signers.example" ]] \
@@ -115,4 +118,4 @@ else
     FAILED=$((FAILED + 1))
 fi
 rm -rf "$GI_PLAIN"
-rm -rf "$GI_TMP"
+rm -rf "$GI_TMP" "$GI_TMP.clean"

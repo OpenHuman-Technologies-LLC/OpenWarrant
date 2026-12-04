@@ -473,6 +473,12 @@ fn a_done_based_on_a_revision_needs_no_prior_claim() {
     ticket(&root, "t-0d61d", U1, THREE);
     commit(&root);
     let path = root.join("docs/tickets/t-0d61d.md");
+
+    // No [preset] is the built-in vibe, where a bare done claims for you
+    // (#496); this test is about the strict refusal, so it asks for team.
+    let team = json(&root, None, &["admin", "preset", "team"]);
+    assert_eq!(team["exit_code"], 0, "{team}");
+    commit(&root);
     let before = std::fs::read(&path).unwrap();
 
     let bare = json(&root, Some("alice"), &["done", "t-0d61d/i-4d11"]);

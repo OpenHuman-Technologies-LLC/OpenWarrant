@@ -26,9 +26,12 @@
 //! argv = ["notify-send", "OpenWarrant", "{message}"]
 //! ```
 //!
-//! A repository with none of them behaves exactly as it did before presets
-//! existed: `war init` without `--vibe`, `--team` or `--regulated` writes
-//! none, and nothing here changes a command's output unless one is present.
+//! A repository with no `[preset]` table is held to the built-in `vibe`
+//! preset: that is the default for every repository, including ones that
+//! predate presets. `war init` without `--vibe`, `--team` or `--regulated`
+//! writes none, and `war admin preset none` removes the table to go back to
+//! it. Officialness is shown, and new human acts listed, only when a
+//! `[preset]` or `[roles]` table is present.
 //!
 //! The roster is the existing authority register: `docs/authority/roles.toml`
 //! names each human and their `ssh_principal`, and `allowed_signers` holds
@@ -330,7 +333,8 @@ struct File {
 /// The rigour this repository asks for, every default filled in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Policy {
-    /// `[preset] name`; `None` when the table is absent.
+    /// `[preset] name`; `None` when the table is absent, which means the
+    /// built-in vibe ([`Self::effective`]).
     pub preset: Option<Preset>,
     /// The least every tick shows (`[preset] ticks`).
     pub ticks: Tick,
@@ -348,11 +352,9 @@ pub struct Policy {
 }
 
 impl Default for Policy {
-    /// No preset and no `[roles]`: today's behaviour. Where a command needs
-    /// a value anyway (the PR gate someone chose to run, `war sign
-    /// release`), it is the team preset's.
+    /// No preset and no `[roles]`: the built-in vibe preset's values.
     fn default() -> Self {
-        let d = Preset::Team.defaults();
+        let d = Preset::Vibe.defaults();
         Self {
             preset: None,
             ticks: Tick::Claimed,
@@ -512,10 +514,16 @@ impl Policy {
         }
     }
 
-    /// The preset's name, or `none`.
+    /// The preset in force: the one written, else the built-in vibe.
+    #[must_use]
+    pub fn effective(&self) -> Preset {
+        self.preset.unwrap_or(Preset::Vibe)
+    }
+
+    /// The name of the preset in force.
     #[must_use]
     pub fn preset_name(&self) -> &'static str {
-        self.preset.map_or("none", Preset::as_str)
+        self.effective().as_str()
     }
 
     /// The policy as `war admin preset` shows it.
@@ -526,8 +534,8 @@ impl Policy {
              formal Warrant each creates alone{}):\n",
             self.preset_name(),
             if self.preset.is_none() {
-                " (no [preset] table: behaviour as before presets; the values below are what \
-                 `war check --pr` and `war sign release` use)"
+                " (built in: no [preset] table, so vibe; `war admin preset team` or \
+                 `regulated` asks for more)"
             } else {
                 ""
             },
@@ -735,10 +743,14 @@ mod tests {
         "schema = \"oh.war/config/v1\"\n\n[project]\nname = \"x\"\nnamespace = \"X\"\n";
 
     #[test]
-    fn no_tables_is_todays_behaviour() {
+    fn no_tables_is_the_built_in_vibe() {
         let p = Policy::from_text(BASE).unwrap();
         assert!(!p.configured());
         assert_eq!(p.preset, None);
+        assert_eq!(p.effective(), Preset::Vibe);
+        assert_eq!(p.preset_name(), "vibe");
+        assert_eq!(p.signing, Signing::Never);
+        assert!(!p.pr_requires_official);
         assert_eq!(p.ticks, Tick::Claimed);
         assert!(p.notify.is_none());
         assert_eq!(p.least_kind(Role::Admin), Kind::Vibe);

@@ -8,8 +8,9 @@
 #   1. each preset writes [preset] and [roles] with its defaults (ticks,
 #      signing, the PR gate, the roles table), read back by `war admin
 #      preset --json`; team and regulated also write the signing examples,
-#      vibe none. Refused: plain `war init` writes no preset table at all,
-#      and two preset flags at once are refused by the parser.
+#      vibe none. Refused: plain `war init` writes no preset table at all
+#      (#496: only what differs from the defaults), and two preset flags at
+#      once are refused by the parser.
 #   2. `war admin preset regulated` switches a team repository and keeps a
 #      person's [roles] edit and every other byte. Refused: an unknown name
 #      (preset.unknown) writes nothing.
@@ -59,7 +60,11 @@ fi
 
 ps_repo plain
 psw "$PS_T/plain" init >/dev/null 2>&1; PS_PLAIN_RC=$?
-PS_PLAIN=$(psw "$PS_T/plain" --json admin preset | ps_py '"%s" % v["result"]["preset"]')
+PS_PLAIN=$(psw "$PS_T/plain" --json admin preset | ps_py '"%s %s" % (v["result"]["preset"], v["result"]["roles_declared"])')
+PS_PLAIN_HAS=$(grep -cE '^\[(preset|roles|perform)\]' "$PS_T/plain/openwarrant.toml")
+# The explicit path: the same repository, a preset asked for by name.
+psw "$PS_T/plain" admin preset vibe >/dev/null 2>&1
+PS_PLAIN_VIBE=$(psw "$PS_T/plain" --json admin preset | ps_py '"%s" % v["result"]["preset"]')
 ps_repo none
 psw "$PS_T/none" init --no-preset >/dev/null 2>&1; PS_NONE_RC=$?
 PS_NONE_HAS=$(grep -cE '^\[(preset|roles|notify)\]' "$PS_T/none/openwarrant.toml")
@@ -71,15 +76,15 @@ ps_repo both
 PS_BOTH=$(psw "$PS_T/both" init --vibe --team 2>&1); PS_BOTH_RC=$?
 ps_repo nonevibe
 PS_NV=$(psw "$PS_T/nonevibe" init --no-preset --vibe 2>&1); PS_NV_RC=$?
-if [[ $PS_PLAIN_RC -eq 0 && "$PS_PLAIN" == "vibe" \
+if [[ $PS_PLAIN_RC -eq 0 && "$PS_PLAIN" == "None False" && "$PS_PLAIN_HAS" == "0" && "$PS_PLAIN_VIBE" == "vibe" \
     && $PS_NONE_RC -eq 0 && "$PS_NONE_HAS" == "0" && "$PS_NONE" == "None False" \
     && $PS_PROG_RC -eq 0 && "$PS_PROG_HAS" == "0" \
     && $PS_BOTH_RC -eq 2 && ! -e "$PS_T/both/openwarrant.toml" \
     && $PS_NV_RC -eq 2 && ! -e "$PS_T/nonevibe/openwarrant.toml" ]] \
     && grep -qF "cannot be used with" <<<"$PS_BOTH" && grep -qF "cannot be used with" <<<"$PS_NV"; then
-    ps_ok "plain init writes vibe" "plain: vibe; --no-preset and --program: no [preset]; --vibe --team and --no-preset --vibe refused, nothing written"
+    ps_ok "plain init writes no preset" "plain: none, until admin preset vibe asks; --no-preset and --program: no [preset]; --vibe --team and --no-preset --vibe refused, nothing written"
 else
-    ps_fail "plain init writes vibe" "plain exit $PS_PLAIN_RC ($PS_PLAIN); none exit $PS_NONE_RC tables $PS_NONE_HAS ($PS_NONE); program exit $PS_PROG_RC preset $PS_PROG_HAS; both exit $PS_BOTH_RC; none+vibe exit $PS_NV_RC: $(head -1 <<<"$PS_NV")"
+    ps_fail "plain init writes no preset" "plain exit $PS_PLAIN_RC ($PS_PLAIN) tables $PS_PLAIN_HAS vibe-after '$PS_PLAIN_VIBE'; none exit $PS_NONE_RC tables $PS_NONE_HAS ($PS_NONE); program exit $PS_PROG_RC preset $PS_PROG_HAS; both exit $PS_BOTH_RC; none+vibe exit $PS_NV_RC: $(head -1 <<<"$PS_NV")"
 fi
 
 # ---- 2. switching keeps a person's edits ----------------------------------------
@@ -126,6 +131,32 @@ if [[ "${PS_TEAM%%|*}" == "0" ]] && grep -qF 'ticked as claimed' <<<"$PS_TEAM"; 
     ps_ok "team ticks the same done" "claimed, as before presets"
 else
     ps_fail "team ticks the same done" "${PS_TEAM:0:300}"
+fi
+
+# ---- 3b. no [preset] is the built-in vibe -----------------------------------------------
+# A repository with no [preset] table (plain init, or one older than presets) is
+# held to vibe: `war done` claims an unclaimed item itself. `admin preset team`
+# makes the same done refuse (ticket.not-claimed); `admin preset none` removes the
+# table and the built-in vibe is back.
+ps_done_unclaimed() { # dir -> "exit|output"
+    local id out rc
+    id=$(psw "$1" --json create "Rename the flag" | ps_py 'v["result"]["id"]')
+    out=$(psw "$1" done "$id" 2>&1); rc=$?
+    printf '%s|%s' "$rc" "$out"
+}
+ps_repo builtin; psw "$PS_T/builtin" init >/dev/null 2>&1
+PS_B0=$(ps_done_unclaimed "$PS_T/builtin")
+psw "$PS_T/builtin" admin preset team >/dev/null 2>&1
+PS_B1=$(ps_done_unclaimed "$PS_T/builtin")
+psw "$PS_T/builtin" admin preset none >/dev/null 2>&1
+PS_B2=$(ps_done_unclaimed "$PS_T/builtin")
+PS_BREAD=$(psw "$PS_T/builtin" --json admin preset | ps_py '"%s" % v["result"]["preset"]')
+if [[ "${PS_B0%%|*}" == "0" && "${PS_B1%%|*}" == "2" ]] && grep -qF 'ticket.not-claimed' <<<"$PS_B1" \
+    && [[ "${PS_B2%%|*}" == "0" && "$PS_BREAD" == "None" ]] \
+    && ! grep -qE '^\[preset\]' "$PS_T/builtin/openwarrant.toml"; then
+    ps_ok "no [preset] is the built-in vibe" "done claims it first; under team refused (ticket.not-claimed); admin preset none returns to vibe"
+else
+    ps_fail "no [preset] is the built-in vibe" "plain ${PS_B0:0:120} | team ${PS_B1:0:120} | none ${PS_B2:0:120} | read $PS_BREAD"
 fi
 
 # ---- 4. a wrong value is refused by war check ----------------------------------------

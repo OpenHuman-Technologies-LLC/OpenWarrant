@@ -5,18 +5,25 @@ How much rigour a repository asks for is a **repo preset** plus **roles**
 admin can vibe, and an outsider writes a formal Warrant that `war check`
 passes. Ordinary coding still needs no Warrant at all.
 
-Plain `war init` writes the **vibe** preset: no signatures, no required PR
-gate, and `war done` claims an unclaimed item itself. `war init --team` or
-`--regulated` asks for more; `war init --program` (the sign-off scaffold)
-writes no preset unless one is named.
+Plain `war init` writes no preset: `openwarrant.toml` holds `schema`, `[project]`
+and only keys that differ from the defaults. A preset is written when you ask
+for one: `war init --vibe` (no signatures, no required PR gate, and `war done`
+claims an unclaimed item itself), `--team` or `--regulated` (more), or `war
+admin preset <name>` later. `war init --dry-run` shows the file first.
 
-A repository with no `[preset]` and no `[roles]` table behaves exactly as it
-did before presets existed. `war init --no-preset` writes neither.
+**No `[preset]` table means vibe.** The built-in default is `vibe` for every
+repository, including old ones that predate presets (they used to be held to
+stricter rules: `war done` on an unclaimed item was refused, and `war check
+--pr` and `war sign release` used the team values). A repository that already
+carries `[preset]` or `[roles]` loads and behaves as before. `war admin preset
+none` removes the table and goes back to the built-in vibe; `war admin preset
+team` or `regulated` asks for more. `war init --no-preset` is kept for scripts
+and does nothing extra.
 
 ## Choosing a preset
 
 ```bash
-war init                 # vibe; or --team, --regulated, --no-preset
+war init --vibe          # or --team, --regulated; plain `war init` writes none
 war admin preset         # what is in force, and what follows from it
 war admin preset team    # switch an existing repository (`none` removes it)
 ```
@@ -32,7 +39,7 @@ war admin preset team    # switch an existing repository (`none` removes it)
 | write makes alone | tested | tested | formal |
 | triage, read, outsiders make alone | formal | formal | formal |
 
-`war init` (vibe) or `war init --<preset>` appends this to `openwarrant.toml`:
+`war init --<preset>` or `war admin preset <name>` appends this to `openwarrant.toml`:
 
 ```toml
 [preset]
@@ -270,7 +277,7 @@ wait on a signature: every request returns at once and the work goes on.
 - **never** (vibe): nothing asks for one. Officialness is the GitHub
   identity in CI. `war sign release <tag>` says so (`release.nothing-asked`)
   and still names any act waiting.
-- **release** (team, and the default where no preset is set): one sitting,
+- **release** (team): one sitting,
   one signature.
 - **merge** (regulated): the PR gate wants a signed Warrant, so each is
   signed as it merges.
@@ -337,5 +344,6 @@ one that keeps ordinary work frictionless:
   (admin and maintain need a test; write needs a formal Warrant). Decision
   5's table is the vibe and team presets', and `[roles]` overrides either.
 - `vibe` turns the PR gate off: `war check --pr` reports and passes.
-- With no preset, `war check --pr` and `war sign release` use the team
-  preset's values, since running either is asking for them.
+- With no `[preset]` table the built-in vibe applies, so `war check --pr`
+  reports and passes and `war sign release` says nothing is asked
+  (`release.nothing-asked`). Choose `team` to require them.

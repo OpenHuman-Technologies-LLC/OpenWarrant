@@ -180,6 +180,7 @@ fn init_json_covers_presets_and_the_program_scaffold() {
     ));
     let cases: &[(&str, &[&str])] = &[
         ("plain", &[]),
+        ("vibe", &["--vibe"]),
         ("team", &["--team"]),
         ("regulated", &["--regulated"]),
         ("program", &["--program", "Transport", "--namespace", "JS"]),
@@ -221,9 +222,14 @@ fn init_json_covers_presets_and_the_program_scaffold() {
             }));
             assert!(!config.contains("[preset]"));
         } else {
-            let expected = if name == "plain" { "vibe" } else { name };
             let config: toml::Value = toml::from_str(&config).unwrap();
-            assert_eq!(config["preset"]["name"].as_str(), Some(expected));
+            if name == "plain" {
+                // A preset is written only when one is named (#496).
+                assert!(config.get("preset").is_none() && config.get("roles").is_none());
+                assert!(config.get("perform").is_none());
+            } else {
+                assert_eq!(config["preset"]["name"].as_str(), Some(name));
+            }
         }
     }
 }

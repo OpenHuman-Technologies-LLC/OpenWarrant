@@ -6,8 +6,22 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- `war init` writes only what differs from the defaults (#496): `schema` and `[project]`. No `[preset]`, `[roles]`
+  or `[perform]` (and no UNKNOWN-spend comment) unless asked for: `--vibe`, `--team`, `--regulated` or
+  `war admin preset`. No `[preset]` table now means the built-in `vibe` preset for every repository, old ones
+  included: `war done` claims an unclaimed item itself, and `war check --pr` and `war sign release` use vibe's
+  values (they used the team's). Repositories that want the stricter rules choose `war admin preset team`. A new
+  repository needs `[perform] allow_unmetered = true` before `war perform` runs. Configs that carry the tables
+  load and behave as before. `war admin preset none` removes `[preset]` (back to vibe); `--no-preset` is a no-op.
+- `war init` finds opencode beyond the repository's files (#496): `$XDG_CONFIG_HOME/opencode` (default
+  `~/.config/opencode`), an `opencode` executable on `PATH`, or `OPENCODE` / `OPENCODE_SESSION_ID`.
+
 ### Added
 
+- `war init --dry-run` (and `--json`) lists every file it would create or modify, with the `openwarrant.toml`
+  text, and writes nothing; a refusal a real run would raise is `would refuse: <rule>` (#496).
 - A long `[tickets] done_test` goes on in the background (#492). `war done` waits for it at most
   `done_test_background` seconds (default 90, under Claude Code's 120 s Bash timeout; `0` turns it off), then answers `running (<id>), war done <target>
   again for the result` (`ticket.check-running`, nothing ticked); when the command's last run took longer, at once.

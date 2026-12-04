@@ -15,7 +15,8 @@ war create "First tracked change" --item "Implement and test the change"
 war view prime
 ```
 
-Plain `war init` asks no questions and uses the vibe preset. This path needs
+Plain `war init` asks no questions and writes no preset (`--vibe` asks for the
+no-signature one). This path needs
 no SSH key, signer registration or SAS approval. The commands create records;
 your connected agent performs the work. They do not award verification.
 Existing repository access restrictions and explicit verified-start requirements
