@@ -9,7 +9,8 @@
 
 use crate::git::Git;
 use crate::record::{self, Event};
-use crate::{Doc, Refusal, refuse, sign};
+use crate::{Doc, Refusal, refuse, sign, str_list};
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
@@ -33,14 +34,8 @@ pub fn is_format2_text(text: &str) -> bool {
     let Ok(t) = text.parse::<Table>() else {
         return false;
     };
-    matches!(
-        t.get("project").and_then(|p| p.get("format")),
-        Some(Value::Integer(2))
-    ) || t
-        .get("project")
-        .and_then(|p| p.get("format"))
-        .and_then(Value::as_str)
-        == Some("2")
+    let format = t.get("project").and_then(|p| p.get("format"));
+    matches!(format, Some(Value::Integer(2))) || format.and_then(Value::as_str) == Some("2")
 }
 
 /// Whether the repository at `root` is on 2.0.
@@ -108,14 +103,18 @@ impl Repo {
         sign::signers(&self.config)
     }
     /// `[limits] deny` of the repository (§11.1).
-    pub fn deny(&self) -> Vec<String> {
-        let deny = self.config.get("limits").and_then(|l| l.get("deny"));
-        deny.and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
+    pub fn deny(&self) -> Vec<&str> {
+        str_list(self.config.get("limits").and_then(|l| l.get("deny")))
+    }
+
+    /// Write a full report under `<common git dir>/ow/reports/`, for a
+    /// refusal that names only the first few of its findings. Its path, as
+    /// the refusal shows it: from the root when it lies inside.
+    pub fn report(&self, name: &str, text: &str) -> Result<String, Refusal> {
+        let file = self.git.local_dir("reports")?.join(name);
+        std::fs::write(&file, text).or_else(|e| refuse("report.io", format!("{name}: {e}")))?;
+        let shown = file.strip_prefix(&self.root).unwrap_or(&file);
+        Ok(shown.display().to_string())
     }
 
     /// An id as written, or a bare code (`7K3Q`) in this namespace (§5.1).
@@ -138,30 +137,11 @@ impl Repo {
             .map(str::to_owned)
             .collect();
         let (mut archived, mut order) = (BTreeMap::new(), Vec::new());
-        if self.git.resolve(record::ARCHIVE)?.is_some() {
-            let log = self.git.run(
-                &[
-                    "log",
-                    "--first-parent",
-                    "--merges",
-                    "--format=%P%x09%s",
-                    record::ARCHIVE,
-                ],
-                None,
-            )?;
-            for l in log.lines() {
-                let Some((parents, subject)) = l.split_once('\t') else {
-                    continue;
-                };
-                let (Some(id), Some(head)) = (
-                    subject.strip_prefix("ow-archive: "),
-                    parents.split(' ').nth(1),
-                ) else {
-                    continue;
-                };
-                if archived.insert(id.to_owned(), head.to_owned()).is_none() {
-                    order.push(id.to_owned());
-                }
+        for (id, head) in record::archive(&self.git)? {
+            // Newest first: a later fold of the same id is the one that counts.
+            if let Entry::Vacant(e) = archived.entry(id) {
+                order.push(e.key().clone());
+                e.insert(head);
             }
         }
         Ok(Index {
