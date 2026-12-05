@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.11] — 2026-12-05
+
 ### Changed
 
 - `war init` writes only what differs from the defaults (#496): `schema` and `[project]`. No `[preset]`, `[roles]`
@@ -17,37 +19,6 @@ Notable changes to OpenWarrant. Format loosely follows
   load and behave as before. `war admin preset none` removes `[preset]` (back to vibe); `--no-preset` is a no-op.
 - `war init` finds opencode beyond the repository's files (#496): `$XDG_CONFIG_HOME/opencode` (default
   `~/.config/opencode`), an `opencode` executable on `PATH`, or `OPENCODE` / `OPENCODE_SESSION_ID`.
-
-### Added
-
-- `war init --dry-run` (and `--json`) lists every file it would create or modify, with the `openwarrant.toml`
-  text, and writes nothing; a refusal a real run would raise is `would refuse: <rule>` (#496).
-- A long `[tickets] done_test` goes on in the background (#492). `war done` waits for it at most
-  `done_test_background` seconds (default 90, under Claude Code's 120 s Bash timeout; `0` turns it off), then answers `running (<id>), war done <target>
-  again for the result` (`ticket.check-running`, nothing ticked); when the command's last run took longer, at once.
-  The run is detached (`war __done-test-run`), holds the `build` slot, renews the leases of the claims its caller held on the ticket while it runs, outlives the call and writes its result
-  whole. The next `war done` (or MCP `war_done`) reports it: a pass ticks, a fail refuses with its last lines, still
-  running is the same line. A run whose process is gone without a result is UNKNOWN (`ticket.check-lost`). Two
-  calls at once start one run; a result counts only for the tree it started on; a cached pass stays instant.
-  `war done --dry-run` says whether it would run in the background. `war evidence run <slot>` inside a process
-  holding that slot runs at once (`OPENWARRANT_SLOT_HELD`). Plant 381; plant 370 holds both answers to 120 bytes.
-- FORMAT-1.0 revision 5, accepted 2026-12-04 (OW-ADR-0041, #498): claims are coordination outside the record. §11.2 moves
-  `work.claimed`, `work.claim_reclaimed`, `work.claim_stolen` and `work.released` to the local event store beside
-  the claim store (§11.3, never committed); only the close (`work.item_done`) and the rest of the record are
-  journalled. A reader still reads claim events in existing journals, forever. Conformance cases 464 to 469; the reference tracker writes claim events to the local event store.
-  Awaiting the editor's acceptance after the Argos rematch; `war` already behaves this way since alpha.10.
-- A plan format for agents (OW-ADR-0040, #495): one Format 1.0 document per release, `docs/plans/<name>.md`
-  (`profile: plan`), with `## L-<name> · lane` records (paths, `depends_on`, items) and `## CHK-<n> · check`
-  records (`run:` the test, `evaluates` the items). `war plan lane apply <plan>` makes every lane, one ticket per lane
-  with the plan's items and each check as that item's test, in one call (`--dry-run` writes nothing; applying again
-  adds only what is missing). `war check` and `war plan lane apply` refuse a check with no test, an item no check
-  evaluates, overlapping lanes and dangling ids (`plan.*`); `war check` warns `plan.drift`. `war plan lane show <plan>
-  [--lane <name>] [--json]` prints `oh.war/plan/v1` (schemas/format/records/plan.v1.json). `war start --lane` adds
-  one pointer, `plan: <path>:<line> (L-<name>)`. The lane recipe in the agents-md block and `war view prime` is now
-  the plan workflow.
-
-### Changed
-
 - Byte-stable output (#493): the same corpus state prints the same bytes, so a reprint after compaction matches and the
   cached prefix holds. Claim ages and times left are bucketed and never seconds (`claimed by runner (<15m ago)`,
   `free in 30m`, `2h`, `3d`; ages round down, times left round up); `view prime --json` and the ticket rows no
@@ -70,6 +41,34 @@ Notable changes to OpenWarrant. Format loosely follows
   5,664 bytes, initialize 1,348 to 1,195), with both held to a budget in plant 370. `war view prime` keeps its stable
   text free of corpus state: the lane recipe a lane's mere existence adds now comes after the state line. A resumed
   `war start --worktree` no longer rewrites `.claude/settings.local.json` when its bytes are unchanged.
+
+### Added
+
+- `war init --dry-run` (and `--json`) lists every file it would create or modify, with the `openwarrant.toml`
+  text, and writes nothing; a refusal a real run would raise is `would refuse: <rule>` (#496).
+- A long `[tickets] done_test` goes on in the background (#492). `war done` waits for it at most
+  `done_test_background` seconds (default 90, under Claude Code's 120 s Bash timeout; `0` turns it off), then answers `running (<id>), war done <target>
+  again for the result` (`ticket.check-running`, nothing ticked); when the command's last run took longer, at once.
+  The run is detached (`war __done-test-run`), holds the `build` slot, renews the leases of the claims its caller held on the ticket while it runs, outlives the call and writes its result
+  whole. The next `war done` (or MCP `war_done`) reports it: a pass ticks, a fail refuses with its last lines, still
+  running is the same line. A run whose process is gone without a result is UNKNOWN (`ticket.check-lost`). Two
+  calls at once start one run; a result counts only for the tree it started on; a cached pass stays instant.
+  `war done --dry-run` says whether it would run in the background. `war evidence run <slot>` inside a process
+  holding that slot runs at once (`OPENWARRANT_SLOT_HELD`). Plant 381; plant 370 holds both answers to 120 bytes.
+- FORMAT-1.0 revision 5, accepted 2026-12-04 (OW-ADR-0041, #498): claims are coordination outside the record. §11.2 moves
+  `work.claimed`, `work.claim_reclaimed`, `work.claim_stolen` and `work.released` to the local event store beside
+  the claim store (§11.3, never committed); only the close (`work.item_done`) and the rest of the record are
+  journalled. A reader still reads claim events in existing journals, forever. Conformance cases 464 to 469; the reference tracker writes claim events to the local event store.
+  `war` already behaves this way since alpha.10.
+- A plan format for agents (OW-ADR-0040, #495): one Format 1.0 document per release, `docs/plans/<name>.md`
+  (`profile: plan`), with `## L-<name> · lane` records (paths, `depends_on`, items) and `## CHK-<n> · check`
+  records (`run:` the test, `evaluates` the items). `war plan lane apply <plan>` makes every lane, one ticket per lane
+  with the plan's items and each check as that item's test, in one call (`--dry-run` writes nothing; applying again
+  adds only what is missing). `war check` and `war plan lane apply` refuse a check with no test, an item no check
+  evaluates, overlapping lanes and dangling ids (`plan.*`); `war check` warns `plan.drift`. `war plan lane show <plan>
+  [--lane <name>] [--json]` prints `oh.war/plan/v1` (schemas/format/records/plan.v1.json). `war start --lane` adds
+  one pointer, `plan: <path>:<line> (L-<name>)`. The lane recipe in the agents-md block and `war view prime` is now
+  the plan workflow.
 
 ## [1.0.0-alpha.10] — 2026-12-03
 
