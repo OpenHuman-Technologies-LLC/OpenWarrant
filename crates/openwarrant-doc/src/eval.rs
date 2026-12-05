@@ -1,0 +1,488 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Condition evaluation (§4): every condition is PASS, FAIL or UNKNOWN.
+//!
+//! This stage reads no record and no signers, so `ci`, `sign` and `review`
+//! are UNKNOWN and say why. An `agent` claim needs a verifier session that is
+//! not the performer; none runs in this stage, so it is UNKNOWN too, and when
+//! the evaluating session *is* the performer it carries `prove.self-evaluation`.
+
+use crate::{Doc, number};
+use std::fmt;
+use std::io::Read;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use toml::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Start,
+    Done,
+}
+
+impl Phase {
+    pub fn key(self) -> &'static str {
+        match self {
+            Phase::Start => "start",
+            Phase::Done => "done",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Unknown,
+}
+
+impl fmt::Display for Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Outcome::Pass => "PASS",
+            Outcome::Fail => "FAIL",
+            Outcome::Unknown => "UNKNOWN",
+        })
+    }
+}
+
+/// One condition's result. `key` names it as the conformance cases do
+/// (`done.run[0]`, `done.review`, `done.quorum`); `kind` is its condition key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CondResult {
+    pub key: String,
+    pub kind: String,
+    pub outcome: Outcome,
+    pub detail: String,
+    pub refusal: Option<&'static str>,
+}
+
+/// Who evaluates, where, and for how long each command may run.
+pub struct Evaluator<'a> {
+    /// The work tree's root: commands run here.
+    pub root: &'a Path,
+    /// A command still running after this is stopped and is UNKNOWN: it gave
+    /// no exit status, so it could not be evaluated (§4.1).
+    pub timeout: Duration,
+    /// The evaluating session.
+    pub session: &'a str,
+    /// The session that holds the work.
+    pub performer: &'a str,
+}
+
+impl Evaluator<'_> {
+    /// Evaluate every condition of `[start]` or `[done]`, in key order.
+    /// `pin` is not evaluated: it constrains later documents (§4.6).
+    pub fn evaluate(&self, doc: &Doc, phase: Phase) -> Vec<CondResult> {
+        let mut out = Vec::new();
+        let Some(table) = doc.phase(phase) else {
+            return out;
+        };
+        for (kind, value) in table {
+            let at = |i: Option<usize>| match i {
+                Some(i) => format!("{}.{kind}[{i}]", phase.key()),
+                None => format!("{}.{kind}", phase.key()),
+            };
+            let mut push = |key: String, (outcome, detail): (Outcome, String), refusal| {
+                out.push(CondResult {
+                    key,
+                    kind: kind.clone(),
+                    outcome,
+                    detail,
+                    refusal,
+                })
+            };
+            let items = value
+                .as_array()
+                .map(|a| a.iter().collect())
+                .unwrap_or_else(|| vec![value]);
+            match kind.as_str() {
+                "pin" => {}
+                "run" => items
+                    .iter()
+                    .enumerate()
+                    .for_each(|(i, v)| push(at(Some(i)), self.run(v.as_str()), None)),
+                "bench" => items
+                    .iter()
+                    .enumerate()
+                    .for_each(|(i, v)| push(at(Some(i)), self.bench(v), None)),
+                "prove" => {
+                    for (i, v) in items.iter().enumerate() {
+                        let (result, refusal) = self.prove(v);
+                        push(at(Some(i)), result, refusal);
+                    }
+                }
+                "ci" | "sign" => {
+                    let why = if kind == "ci" {
+                        "no CI query or [ci] mapping is read in this stage"
+                    } else {
+                        "no signer is configured and no record is read in this stage"
+                    };
+                    (0..items.len()).for_each(|i| push(at(Some(i)), unknown(why), None));
+                }
+                "review" => push(
+                    at(None),
+                    unknown("review verdicts live in the record, not read in this stage"),
+                    None,
+                ),
+                "ext" => {
+                    for name in value.as_table().into_iter().flat_map(|t| t.keys()) {
+                        push(
+                            format!("{}.{name}", at(None)),
+                            unknown("extension condition unknown to this reader"),
+                            None,
+                        );
+                    }
+                }
+                _ => push(
+                    at(None),
+                    unknown("condition key unknown to this reader (§4.7)"),
+                    None,
+                ),
+            }
+        }
+        out
+    }
+
+    fn run(&self, cmd: Option<&str>) -> (Outcome, String) {
+        let Some(cmd) = cmd else {
+            return unknown("not a command");
+        };
+        match sh(cmd, self.root, self.timeout) {
+            Ok((true, _)) => (Outcome::Pass, format!("{cmd}: exit 0")),
+            Ok((false, _)) => (Outcome::Fail, format!("{cmd}: nonzero exit")),
+            Err(e) => unknown(&format!("{cmd}: {e}")),
+        }
+    }
+
+    fn prove(&self, v: &Value) -> ((Outcome, String), Option<&'static str>) {
+        let t = v.as_table();
+        let field = |k| t.and_then(|t| t.get(k)).and_then(Value::as_str);
+        match (field("cmd"), field("agent")) {
+            (Some(cmd), None) => (self.run(Some(cmd)), None),
+            (None, Some(_)) if self.session == self.performer => (
+                unknown("the performer cannot evaluate its own agent claim (§4.3)"),
+                Some("prove.self-evaluation"),
+            ),
+            (None, Some(_)) => (
+                unknown("agent claims need a blind verifier, which this stage does not run"),
+                None,
+            ),
+            _ => (unknown("a claim needs exactly one of cmd or agent"), None),
+        }
+    }
+
+    fn bench(&self, v: &Value) -> (Outcome, String) {
+        let t = v.as_table();
+        let field = |k| t.and_then(|t| t.get(k));
+        let (Some(cmd), Some(metric), Some(target), Some(dir)) = (
+            field("cmd").and_then(Value::as_str),
+            field("metric").and_then(Value::as_str),
+            field("target").and_then(number),
+            field("direction").and_then(Value::as_str),
+        ) else {
+            return unknown("bench needs cmd, metric, target and direction");
+        };
+        let stdout = match sh(cmd, self.root, self.timeout) {
+            Ok((true, out)) => out,
+            Ok((false, _)) => return (Outcome::Fail, format!("{cmd}: nonzero exit")),
+            Err(e) => return unknown(&format!("{cmd}: {e}")),
+        };
+        let Some(value) = metric_value(&stdout, metric) else {
+            return unknown(&format!("{cmd}: no {metric} on the last line"));
+        };
+        match compare(dir, value, target) {
+            Some(true) => (Outcome::Pass, format!("{metric} = {value} {dir} {target}")),
+            Some(false) => (
+                Outcome::Fail,
+                format!("{metric} = {value}, not {dir} {target}"),
+            ),
+            None => unknown(&format!("direction {dir:?} unknown")),
+        }
+    }
+}
+
+fn unknown(why: &str) -> (Outcome, String) {
+    (Outcome::Unknown, why.to_owned())
+}
+
+/// `value <dir> target`, or None for a direction that is not one of
+/// `<= >= < > ==`.
+pub(crate) fn compare(dir: &str, value: f64, target: f64) -> Option<bool> {
+    Some(match dir {
+        "<=" => value <= target,
+        ">=" => value >= target,
+        "<" => value < target,
+        ">" => value > target,
+        "==" => value == target,
+        _ => return None,
+    })
+}
+
+/// The metric from the last non-empty line: a JSON object holding it, or
+/// `metric=value` (§4.5).
+fn metric_value(stdout: &str, metric: &str) -> Option<f64> {
+    let last = stdout.lines().rev().find(|l| !l.trim().is_empty())?.trim();
+    if last.starts_with('{') {
+        return serde_json::from_str::<serde_json::Value>(last)
+            .ok()?
+            .get(metric)?
+            .as_f64();
+    }
+    let (k, v) = last.split_once('=')?;
+    (k.trim() == metric).then(|| v.trim().parse().ok())?
+}
+
+/// Keep at most this much of a command's stdout: enough for a metric line.
+const KEEP: usize = 64 * 1024;
+
+/// Run `sh -c cmd` in `root`. Ok((success, stdout tail)), or Err when it could
+/// not start or did not finish in time. On timeout its process group is
+/// killed, so a command's own children do not outlive it.
+fn sh(cmd: &str, root: &Path, timeout: Duration) -> Result<(bool, String), String> {
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|e| format!("could not start: {e}"))?;
+    let mut stdout = child.stdout.take().expect("piped");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut tail, mut buf) = (Vec::new(), [0u8; 8192]);
+        while let Ok(n @ 1..) = stdout.read(&mut buf) {
+            tail.extend_from_slice(&buf[..n]);
+            if tail.len() > 2 * KEEP {
+                tail.drain(..tail.len() - KEEP);
+            }
+        }
+        let _ = tx.send(String::from_utf8_lossy(&tail).into_owned());
+    });
+    let deadline = Instant::now() + timeout;
+    let mut nap = Duration::from_millis(1);
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|e| format!("could not wait: {e}"))?
+        {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &format!("-{}", child.id())])
+                .status();
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("no exit status within {timeout:?}"));
+        }
+        std::thread::sleep(nap);
+        nap = (nap * 2).min(Duration::from_millis(20));
+    };
+    // A background child may hold stdout open; wait for it no longer than the deadline.
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(50));
+    Ok((status.success(), rx.recv_timeout(wait).unwrap_or_default()))
+}
+
+/// A derived state (§7.1), as far as this stage can derive one: without the
+/// record and leases it answers only "may this be taken" and "what follows a
+/// `done` attempt by the session holding it".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Open,
+    Blocked,
+    Taken,
+    Waiting,
+    Done,
+}
+
+impl fmt::Display for State {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            State::Open => "open",
+            State::Blocked => "blocked",
+            State::Taken => "taken",
+            State::Waiting => "waiting",
+            State::Done => "done",
+        })
+    }
+}
+
+/// Open when every `[start]` condition is PASS, otherwise blocked. Unmet
+/// `after` ids also block; the caller knows them, this stage does not.
+pub fn state_to_take(start: &[CondResult]) -> State {
+    if start.iter().all(|r| r.outcome == Outcome::Pass) {
+        State::Open
+    } else {
+        State::Blocked
+    }
+}
+
+/// After a `done` attempt: done when every condition is PASS; waiting when
+/// the rest are UNKNOWN only because someone else must act (`sign`, `review`,
+/// `ci`); otherwise the work stays taken. UNKNOWN never counts as PASS.
+pub fn state_after_done(done: &[CondResult]) -> State {
+    let open: Vec<_> = done.iter().filter(|r| r.outcome != Outcome::Pass).collect();
+    if open.is_empty() {
+        State::Done
+    } else if open.iter().all(|r| {
+        r.outcome == Outcome::Unknown && matches!(r.kind.as_str(), "sign" | "review" | "ci")
+    }) {
+        State::Waiting
+    } else {
+        State::Taken
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eval(text: &str, session: &str) -> Vec<(String, Outcome)> {
+        let doc = Doc::parse(text).unwrap();
+        let ev = Evaluator {
+            root: Path::new("."),
+            timeout: Duration::from_secs(5),
+            session,
+            performer: "p",
+        };
+        ev.evaluate(&doc, Phase::Done)
+            .into_iter()
+            .map(|r| (r.key, r.outcome))
+            .collect()
+    }
+    fn one(text: &str) -> Outcome {
+        eval(text, "v")[0].1
+    }
+
+    #[test]
+    fn run_pass_fail_unknown() {
+        assert_eq!(one("+++\n[done]\nrun = [\"true\"]\n+++\n"), Outcome::Pass);
+        assert_eq!(one("+++\n[done]\nrun = [\"exit 3\"]\n+++\n"), Outcome::Fail);
+        let doc = Doc::parse("+++\n[done]\nrun = [\"true\"]\n+++\n").unwrap();
+        let ev = Evaluator {
+            root: Path::new("/no/such/dir"),
+            timeout: Duration::from_secs(5),
+            session: "v",
+            performer: "p",
+        };
+        assert_eq!(
+            ev.evaluate(&doc, Phase::Done)[0].outcome,
+            Outcome::Unknown,
+            "cannot start"
+        );
+    }
+
+    #[test]
+    fn a_hung_command_is_unknown_within_the_timeout() {
+        let doc = Doc::parse("+++\n[done]\nrun = [\"sleep 30 & sleep 30\"]\n+++\n").unwrap();
+        let ev = Evaluator {
+            root: Path::new("."),
+            timeout: Duration::from_millis(200),
+            session: "v",
+            performer: "p",
+        };
+        let t = Instant::now();
+        assert_eq!(ev.evaluate(&doc, Phase::Done)[0].outcome, Outcome::Unknown);
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn bench_reads_the_last_line() {
+        let b = |cmd: &str, dir: &str| {
+            one(&format!(
+                "+++\n[[done.bench]]\ncmd = '{cmd}'\nmetric = \"ms\"\ntarget = 40\ndirection = \"{dir}\"\n+++\n"
+            ))
+        };
+        assert_eq!(b("echo noise; echo ms=37.2", "<="), Outcome::Pass);
+        assert_eq!(b("echo ms=41", "<="), Outcome::Fail);
+        assert_eq!(b(r#"echo "{\"ms\": 50}""#, ">"), Outcome::Pass);
+        assert_eq!(
+            b("echo ms=37; echo other=1", "<="),
+            Outcome::Unknown,
+            "metric not on the last line"
+        );
+        assert_eq!(b("true", "<="), Outcome::Unknown, "missing output");
+        assert_eq!(b("echo ms=1; exit 1", "<="), Outcome::Fail);
+    }
+
+    #[test]
+    fn ci_sign_review_and_unknown_keys_are_unknown() {
+        let r = eval(
+            "+++\n[done]\nci = [\"fast\"]\nsign = [\"owner\"]\nquorum = 3\npin = [\"x\"]\n[done.review]\nby = \"agent\"\n[done.ext.example]\nx = 1\n+++\n",
+            "v",
+        );
+        let want = [
+            "done.ci[0]",
+            "done.ext.example",
+            "done.quorum",
+            "done.review",
+            "done.sign[0]",
+        ];
+        assert_eq!(
+            r.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            want,
+            "pin is not a condition"
+        );
+        assert!(r.iter().all(|(_, o)| *o == Outcome::Unknown));
+    }
+
+    #[test]
+    fn the_performer_cannot_evaluate_its_own_agent_claim() {
+        let text = "+++\n[[done.prove]]\nclaim = \"c\"\nagent = \"judge\"\n[[done.prove]]\nclaim = \"d\"\ncmd = \"true\"\n+++\n";
+        let doc = Doc::parse(text).unwrap();
+        let ev = |session| Evaluator {
+            root: Path::new("."),
+            timeout: Duration::from_secs(5),
+            session,
+            performer: "p",
+        };
+        let own = ev("p").evaluate(&doc, Phase::Done);
+        assert_eq!(
+            (own[0].outcome, own[0].refusal),
+            (Outcome::Unknown, Some("prove.self-evaluation"))
+        );
+        assert_eq!(own[1].outcome, Outcome::Pass);
+        let other = ev("v").evaluate(&doc, Phase::Done);
+        assert_eq!(
+            (other[0].outcome, other[0].refusal),
+            (Outcome::Unknown, None)
+        );
+    }
+
+    #[test]
+    fn states() {
+        let r = |kind: &str, outcome| CondResult {
+            key: String::new(),
+            kind: kind.into(),
+            outcome,
+            detail: String::new(),
+            refusal: None,
+        };
+        assert_eq!(state_to_take(&[]), State::Open);
+        assert_eq!(
+            state_to_take(&[r("sign", Outcome::Unknown)]),
+            State::Blocked
+        );
+        assert_eq!(state_after_done(&[r("run", Outcome::Pass)]), State::Done);
+        assert_eq!(
+            state_after_done(&[r("run", Outcome::Pass), r("sign", Outcome::Unknown)]),
+            State::Waiting
+        );
+        assert_eq!(
+            state_after_done(&[r("sign", Outcome::Unknown), r("quorum", Outcome::Unknown)]),
+            State::Taken
+        );
+        assert_eq!(
+            state_after_done(&[r("run", Outcome::Fail), r("sign", Outcome::Unknown)]),
+            State::Taken
+        );
+    }
+}

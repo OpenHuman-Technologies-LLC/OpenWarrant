@@ -1,4 +1,4 @@
-# Format 2.0 conformance cases (proposed, OW-ADR-0042)
+# Format 2.0 conformance cases (OW-ADR-0042)
 
 Each case is a directory holding documents and `expected.json`. Cases numbered `0xx` must pass and cases numbered `1xx` must refuse, as GOVERNANCE.md requires.
 
@@ -9,4 +9,4 @@ Each case is a directory holding documents and `expected.json`. Cases numbered `
 
 Refusal codes are the reference tool's names. Another implementation must refuse the same inputs, but may name the refusals differently.
 
-These cases are **not yet executable**: no 2.0 reader exists until the ADR is accepted and the core is built. `conformance/format/run.py` does not run them. They become a CI step together with the 2.0 reader.
+The cases are executable: `cargo test -p openwarrant-doc --test conformance` runs every case against the 2.0 reader (`crates/openwarrant-doc`) and fails on any mismatch, or on an `expected.json` key it does not know. The workspace test step of fast CI runs it. Conditions are evaluated with the case directory as the root, by a session named `verifier` for a performer named `performer`; `evaluated_by_performer` evaluates as the performer. `state` is whether the work may be taken; `state_after_done` is what follows a `done` attempt (the record that closes work is a later stage).

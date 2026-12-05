@@ -6,6 +6,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- `crates/openwarrant-doc`, the Format 2.0 reader (#517, stage 1 of the 2.0 core): parses and validates a
+  `+++` TOML document, keeping unknown keys on a rewrite; evaluates `[start]` and `[done]` conditions to PASS,
+  FAIL or UNKNOWN (`ci`, `sign` and `review` are UNKNOWN until the record exists, and a performer evaluating its
+  own `agent` claim is refused with `prove.self-evaluation`); mints Crockford ids; refuses id, slug and `owns`
+  collisions and similar intent (Jaccard over normalized tokens, above 0.6) unless `distinct` is set. The nine
+  cases in `conformance/format-2/` now run in the workspace tests.
+
 ## [1.0.0-alpha.11] — 2026-12-05
 
 ### Changed
