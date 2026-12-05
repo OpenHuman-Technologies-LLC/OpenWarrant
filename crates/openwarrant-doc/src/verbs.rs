@@ -1014,7 +1014,7 @@ pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
 Work items are `work/*.md` (OpenWarrant 2.0). `war ls` names the next one.
 Start: `war take <id>`, or `war new \"<title>\" --owns <glob> --done \"<test>\"`.
 Finish: `war done`; it runs the checks. Fix what it prints and run it again.
-Never judge your own `agent` claim, never sign. `war drop <id> \"<why>\"` abandons.
+Never judge your own `agent` claim. `war drop <id> \"<why>\"` abandons.
 <!-- openwarrant:end -->
 ";
 
