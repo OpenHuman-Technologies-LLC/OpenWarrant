@@ -1,0 +1,12 @@
+{
+  "valid": true,
+  "conditions": {
+    "start.sign[0]": "UNKNOWN",
+    "done.prove[0]": "PASS",
+    "done.bench[0]": "PASS",
+    "done.review": "UNKNOWN",
+    "done.sign[0]": "UNKNOWN"
+  },
+  "state": "blocked",
+  "note": "no signer configured: sign is UNKNOWN, so the work cannot be taken"
+}

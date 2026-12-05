@@ -1,0 +1,477 @@
+# OpenWarrant Format 2.0 (draft)
+
+`format = "openwarrant/2"` · status: **proposed** (OW-ADR-0042) · 2.0.0-draft.1
+
+One document standard for work. A document says what the work is and what it takes to be done. Its TOML header is the only machine surface besides the tool's commands. Strictness is data in the header: a document that asks for no human signature never involves a human. Git is the record.
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections marked *(module)* are optional: a conforming core implementation may omit them, but MUST NOT give their keys another meaning.
+
+---
+
+## 1. Goals
+
+1. **Fast.** Starting and finishing work take one command each. Output on success is one line.
+2. **Cheap in context.** Nothing an agent did not ask for is placed in its context. Finished work is out of the working tree.
+3. **Never stale.** No state that can drift is stored. Every state is derived from git and from live sessions.
+4. **No duplicate work.** A second document for the same work is refused when it is written.
+5. **Strict only where asked.** Each document declares its own completion conditions, from an agent's test command up to a human signature.
+6. **Extensible and interoperable.** Other tools can read and write the documents and the record, and extend the header without asking.
+
+## 2. Terms
+
+- **Document:** one unit of work, one file.
+- **Header:** the TOML table at the top of a document.
+- **Condition:** one requirement under `[start]` or `[done]`.
+- **Record:** the git refs under `refs/ow/` (§8).
+- **Session:** one live agent or human harness session (Claude Code, opencode, Codex, Antigravity, Gemini CLI, a shell).
+- **Orchestrator:** the session that answers queued questions (§10).
+- **Signer:** a named key listed in the repository's `[signers]` table (§9).
+
+## 3. The document
+
+### 3.1 Location and form
+
+- A document is a UTF-8 file `work/<slug>.md` under the repository root. A repository MAY configure another directory (`[project] work_dir`).
+- `<slug>` is lowercase ASCII letters, digits and `-`. It names the file for humans, and MAY change.
+- The file starts with a header between two lines that read exactly `+++`. The header is TOML 1.0. Everything after the closing `+++` is the **body**: free markdown.
+- A document is open while its file exists on the default branch, or on a work branch (§7). Finished documents are removed from the tree (§7.3). Their content stays in git history and in the record.
+
+### 3.2 Minimal document
+
+```toml
++++
+title = "Refresh expired tokens"
+owns  = ["src/auth/**"]
+[done]
+run = ["cargo test -p auth"]
++++
+Why, decisions, notes.
+```
+
+### 3.3 Header keys (core)
+
+| key | type | required | meaning |
+|---|---|---|---|
+| `format` | string | no | `"openwarrant/2"`. When absent, a document in `work/` is read as 2.0. |
+| `id` | string | yes, written by the tool | stable id, §5.1 |
+| `title` | string | yes | one line |
+| `owns` | array of globs | no | paths this work may change (§6.2, §11.1) |
+| `after` | array of ids | no | documents that must be done before this one may be taken |
+| `context` | array of strings | no | pointers an agent reads first: `path`, `path:line`, `path#heading`, or an id |
+| `kind` | string | no | a label for views (`decision`, `release`, `requirement`, …). It changes no rule. |
+| `supersedes` | id | no | this document replaces another, which becomes `superseded` |
+| `reopens` | id | no | this document continues a finished one |
+| `amends` | id | no | this document changes files pinned by another (§4.6) |
+| `distinct` | string | no | why this is not a duplicate of a similar document (§6.3) |
+| `limits` | table | no | autonomy limits (§11.1) |
+| `start` | table | no | conditions to take the work (§4) |
+| `done` | table | yes, at least one condition | conditions to finish the work (§4) |
+| `ext` | table | no | extensions, `[ext.<name>]` (§13) |
+
+Module keys: `satisfies` (§12.1) and `budget` (§12.4).
+
+A reader MUST keep unknown keys when it rewrites a header. It MUST NOT reject a document only because of an unknown key outside `[start]` and `[done]`.
+
+## 4. Conditions
+
+`[start]` and `[done]` take the same condition keys. Work may be taken only when every `[start]` condition holds, and is done only when every `[done]` condition holds.
+
+### 4.1 Results
+
+Each condition evaluates to **PASS**, **FAIL** or **UNKNOWN**.
+- UNKNOWN means the condition could not be evaluated: the command could not run, the key is unknown to this reader, a signer key is not configured, or there is no CI here.
+- UNKNOWN never satisfies a condition and is never reported as FAIL.
+- A document with any UNKNOWN condition is not done.
+
+### 4.2 `run`: commands
+
+```toml
+[done]
+run = ["cargo test -p auth", "cargo clippy -- -D warnings"]
+```
+- Each command runs from the repository root of the work's tree, through `sh -c`.
+- Exit status 0 is PASS, any other status is FAIL, and a command that cannot start is UNKNOWN.
+- A PASS MAY be reused for the identical command over the identical tree (§8.4).
+
+### 4.3 `prove`: bounded claims
+
+```toml
+[[done.prove]]
+claim = "duplicate ordinals are refused, over the fixtures in conformance/"
+cmd   = "cargo test -p core duplicate_ordinal"
+
+[[done.prove]]
+claim = "the refusal names the duplicate and its line"
+agent = "Run `war check` on fixture 111; confirm the message names ordinal 3 and line 14."
+```
+- `claim` is free text stating what is proven and over what scope. It is REQUIRED.
+- Exactly one of `cmd` (deterministic, as in §4.2) or `agent` (an instruction an agent carries out and judges) MUST be present.
+- An `agent` claim is evaluated by a session other than the one that holds the work. The performer MUST NOT evaluate its own `agent` claims.
+- A claim with neither `cmd` nor `agent` is UNKNOWN.
+- A `prove` entry MAY set `refuses = true`, meaning it shows the control rejecting bad input. A tool SHOULD warn when a document's `prove` entries include no refusal.
+
+### 4.4 `review`: independent judgement
+
+```toml
+[done.review]
+by = "agent"        # or "human"
+focus = "Does the change match the title and claims? Look for untested paths."
+```
+- `by = "agent"`: a blind verifier. It is a fresh session that receives the document, the diff and the condition results, never the performer's transcript or reasoning. It returns PASS or FAIL with reasons, and the verdict is recorded (§8).
+- `by = "human"`: a person's verdict, recorded as a signed event (§9).
+- The performer can never satisfy `review`.
+
+### 4.5 `bench`: metrics
+
+```toml
+[[done.bench]]
+cmd       = "cargo bench -p core parse -- --json"
+metric    = "p95_ms"
+target    = 40
+direction = "<="
+```
+- `cmd` MUST print the metric as JSON (`{"p95_ms": 37.2}`) or as a final line `p95_ms=37.2`.
+- The comparison is PASS or FAIL. Missing output is UNKNOWN.
+- The measured value is recorded with the result.
+
+### 4.6 `ci`, `sign` and `pin`
+
+- `ci = ["fast-gate"]`: each named check MUST be green on the merge of the work's tree.
+  - Where CI cannot be queried, a repository MAY map a name to a local command in `openwarrant.toml` `[ci]`.
+  - An unmapped name is UNKNOWN.
+- `sign = ["owner"]`: each named signer MUST have signed (§9).
+  - `"a|b"` means either one.
+  - In `[start]`, the signature covers the document's bytes.
+  - In `[done]`, it covers the finished tree.
+- `pin = ["src/parser/**"]` (in `[done]` only): after the work is done, a later document whose changes touch these paths MUST set `amends` to this id, and MUST have a `[start] sign` condition naming one of the signers of this document's `[done] sign`. A tool refuses the change otherwise.
+
+### 4.7 Unknown condition keys
+
+A condition key this reader does not know evaluates to UNKNOWN. Extensions add conditions under `[done.ext.<name>]` (§13).
+
+## 5. Identity
+
+### 5.1 `id`
+
+- Format: `<NS>-<code>`. `<NS>` is the repository namespace (`[project] namespace`). `<code>` is 4 characters of Crockford base32 (`0-9`, `A-Z` without `I L O U`), derived from a hash of the title, the time and the creating session.
+- On a collision with any id in the tree or in the record, the tool appends characters until the id is unique.
+- The id is written once and never changes. References use the id; humans may say just the code (`7K3Q`).
+
+### 5.2 Slug
+
+The slug defaults to a shortened title. Renaming the file keeps the id, so every reference survives.
+
+## 6. Creation and duplicates
+
+### 6.1 Writing a document
+
+A tool writes a document with `war new` (§14). It MUST evaluate §6.2 and §6.3 against every open and taken document before it writes.
+
+### 6.2 Exact collisions (MUST refuse)
+
+1. An identical id, or slug, among open documents.
+2. `owns` overlapping any path glob of an open or taken document. The refusal names the other document's id.
+
+### 6.3 Similar intent (MUST refuse unless overridden)
+
+- The tool compares the new title and body with every open, taken and recently finished document, using a **deterministic** similarity measure that it documents (for example, word overlap over normalized tokens). It refuses above a documented threshold and names the closest document with its score.
+- `distinct = "<why>"` in the new header overrides the refusal. The reason is kept in the document.
+- No model or network call takes part in this check.
+
+## 7. State (derived, never written)
+
+### 7.1 States
+
+| state | holds when |
+|---|---|
+| `open` | the document exists and is not taken |
+| `blocked` | an `after` id is not done, or a `[start]` condition is not met |
+| `taken` | a live session holds its lease (§10.1) |
+| `waiting` | the work is complete but a `[done]` condition waits on someone else: a `sign`, a `review`, or `ci` |
+| `done` | every `[done]` condition held and the closing event is in the record |
+| `dropped` | closed with a reason, not done |
+| `superseded` | another document's `supersedes` names it |
+
+A tool MUST derive these states from the tree, the record (§8) and live leases. It MUST NOT store a state field anywhere.
+
+### 7.2 Work branches
+
+Taking a document creates the local branch `work/<id>`. Git makes creating a ref atomic, so two sessions cannot take one document. Pushing the branch is OPTIONAL and shares the work across machines.
+
+### 7.3 Finishing
+
+When a document becomes `done` or `dropped`, the tool:
+1. removes the file in the closing commit;
+2. appends the closing event (§8.2);
+3. folds the document's chain into the archive (§8.3).
+
+The content stays reachable through `war log` and git.
+
+## 8. The record
+
+### 8.1 Shape
+
+- **While a document is open**, its record is the ref `refs/ow/<id>`. The ref points at a chain of **event commits**. Each event commit:
+  - has the empty tree;
+  - has the previous event as its parent;
+  - carries the event in its message (§8.2).
+- **Appending** is a compare-and-swap ref update (`git update-ref refs/ow/<id> <new> <old>`). A writer whose swap fails re-reads the chain and retries.
+- **Nothing else is the record.** There are no journals in the tree, no event files, no ledger and no committed generated views.
+
+### 8.2 Event message
+
+```
+ow-event: done
+id: OW-7K3Q
+tree: 3f1c…          # the work tree the event applies to (git tree hash)
+by: <session or signer name>
+at: 2026-12-05T18:22:04Z
+run: cargo test -p auth | PASS | 4.2s | sha256:9a0e…
+bench: p95_ms | 37.2 | <= 40 | PASS
+usage: tokens=812345 cost_usd=1.92 minutes=14
+```
+- **Event types:** `created`, `edited`, `started`, `result` (one condition), `review`, `signed`, `question-decision`, `done`, `dropped`, `superseded`, `reopened`.
+- The `tree:` line binds an event to content, not to a commit, so squash merges and clean rebases do not break the record.
+- Results keep a digest and at most 20 lines of output tail. Full logs are never recorded.
+- Lines not defined here MUST be kept by readers. Extensions use `ext.<name>.<field>:`.
+
+### 8.3 Archive
+
+On `done`, `dropped` or `superseded`, the tool:
+1. writes a merge commit onto `refs/ow/archive` whose parents are the archive head and the document's chain head;
+2. swaps `refs/ow/archive` to it;
+3. deletes `refs/ow/<id>`.
+
+The archive is append-only and MUST NOT be rewritten. The number of refs stays at open documents plus one.
+
+### 8.4 Pass reuse
+
+A tool MAY keep a local cache of PASS results keyed by (command, tree). It MAY report a cached PASS instead of rerunning; the recorded event says so (`run: … | PASS | cached`).
+
+### 8.5 Remotes
+
+- With a remote, the tool pushes `refs/ow/*` beside the work branch and sets the fetch refspec once (at `init` or `upgrade`).
+- A clone without the record MUST report "record not fetched", never an empty history.
+
+## 9. Signatures
+
+### 9.1 Signers
+
+```toml
+# openwarrant.toml
+[signers]
+owner = ["ssh-ed25519 AAAA… desktop", "ssh-ed25519 AAAA… laptop"]
+```
+- A signer is a name with one or more public SSH keys.
+- Only keys listed here count. Account-based signals (a PR approval, a comment, a label) never count as signatures, because agents may act with a human's account.
+
+### 9.2 Signing
+
+- A signature is an event commit (`ow-event: signed`) signed with a listed key, using git's SSH signing.
+- It names the phase (`start` or `done`) and what it covers:
+  - for `start`, the document's blob hash;
+  - for `done`, the finished tree hash.
+- A tool SHOULD gather everything waiting on one signer into one sitting: one screen, one confirmation, one signature per batch.
+  - The batch is one signed commit listing each covered document and hash.
+  - Each covered document's chain gets an event that references the batch.
+- A tool MUST NOT read, hold or use private keys itself. It asks the signer's own agent, which SHOULD require a confirmation (`ssh-add -c`).
+- A tool MAY deliver a signing request through the question queue (§10.2). Answering that question signs nothing; only the key does.
+
+### 9.3 Verification
+
+A reader verifies a `sign` condition by checking that:
+1. the signed event's signature is valid for a key listed for that signer;
+2. the covered hash equals the document's current blob (for `start`) or the finished tree (for `done`).
+
+## 10. Coordination (outside the record)
+
+### 10.1 Leases
+
+- A taken document's lease records the harness, session id, process id and process start time of the session that took it. It is local to one machine, under git's common directory.
+- **A lease is live exactly while that session is live.**
+  - The session process exists with the recorded start time.
+  - Where the harness runs tools under a shared daemon (opencode's server, Antigravity's language server), liveness is read from the harness's session API instead.
+- A session with no harness identity (a plain shell) gets a timed lease that each `war` call renews.
+- When the work's worktree is removed, its lease ends.
+- A lease is coordination: no rule reads it after the work is closed, and it is never pushed.
+
+### 10.2 Questions
+
+- **Capture.** A worker's question to its user (a harness's native question tool, or `war_ask`) is queued locally with:
+  - the document id and session;
+  - the question, its options, the recommended option and whether free text is allowed;
+  - `for = "any"` or `"human"`.
+- **Answering.** The orchestrator lists the queue (`war questions`) and answers through its own native question interface. The answer returns to the asking session.
+- **Who answers** is set in `openwarrant.toml`:
+
+  ```toml
+  [questions]
+  answered_by = "human"   # or "orchestrator": the orchestrator agent answers "any", passes "human" to its human
+  auto_after  = "15m"     # optional: take the recommended option after this long (off unless set)
+  ```
+- **Wait bounds.** A waiting call returns "no answer yet" before its harness's tool or hook timeout. The worker continues with other work or waits again.
+- **Decisions.** An answer that changes the work is appended to the document's body under `## Decisions`, and recorded as a `question-decision` event. Other answers stay local.
+- **Dead sessions.** When the asking session's lease ends, its unanswered questions are dropped.
+
+## 11. Repository configuration
+
+`openwarrant.toml` holds what no single document can say:
+
+| table | meaning |
+|---|---|
+| `[project]` | `name`, `namespace`, `work_dir` |
+| `[signers]` | §9.1 |
+| `[ci]` | local commands standing in for named CI checks |
+| `[questions]` | §10.2 |
+| `[defaults]` | header defaults by path or `kind` (`[defaults."releases/**"] done.sign = ["owner"]`). A document's own header wins. |
+| `[standing]` | conditions waived for paths or kinds (`[standing."docs/**"] start = {}`). Changing it requires a signature. |
+| `[resources]` | §12.3 |
+
+A repository with only `[project]` is complete. Every other table is optional and has no effect until written.
+
+### 11.1 Limits
+
+```toml
+[limits]
+deny = ["Cargo.lock", ".github/**", "net"]
+```
+- `owns` and `limits.deny` are enforced while the work happens, by the tool's guard hook in each harness, and again at `done`.
+- A change outside `owns`, or to a denied path, is refused with the paths listed, grouped by directory and capped at 10, with the full list written to a local report.
+- `net` and other non-path names are tool-defined and documented.
+
+## 12. Modules
+
+### 12.1 Requirements *(module)*
+
+- A requirement document is a document with `kind = "requirement"` and one or more requirements:
+
+  ```toml
+  [[requirement]]
+  id    = "RQ-053"
+  level = "SHALL"
+  text  = "A performer's report SHALL NOT satisfy an independent gate."
+  ```
+- Requirement documents are signed to change by default (`[defaults]` may say otherwise). They stay in the tree while any requirement is in force.
+- Work documents link to requirements with `satisfies = ["RQ-053"]`.
+- **Coverage** (`war ls --requirements`) shows which requirements no done document satisfies.
+
+### 12.2 Docs *(module)*
+
+The docs module keeps documentation true to the code. It reads only the public surfaces: documents, the record and command output. Core never depends on it.
+
+**One source of truth per fact.** Every fact in documentation has exactly one owner, and the module generates only what has a machine source:
+
+| a fact that comes from | is | committed? |
+|---|---|---|
+| the code (APIs, CLI, config keys, schemas) | extracted or generated (items 2 and 3) | only inside marker blocks, checked |
+| the record (status, roadmap, coverage, changelog, usage) | a view (item 1) | never |
+| judgement (why, design, how-to) | hand-written prose, in one place | yes, kept honest by items 4 and 5 |
+
+Nothing in the repository is a "generated, do not edit" file. A published site or a combined manual is a build output, rendered by CI from the sources and never committed.
+
+1. **Views from the record.** Boards, the dependency graph, requirement coverage, finished-work changelogs and usage. CI renders them to Pages or a `views` branch. They are never committed to the default branch.
+2. **Generated blocks.** A marker block in any committed doc:
+
+   ```markdown
+   <!-- ow:gen run="war --help" -->
+   …filled by the module…
+   <!-- /ow:gen -->
+   ```
+   `run=` takes any command; its output fills the block. `war docs` refreshes every block, and `war docs --check` fails on any difference, so a document may require it (`run = ["war docs --check"]`).
+3. **Language-aware extraction.** `extract="<lang>:<path or symbol>"` fills a block from the code itself:
+   - Rust: rustdoc JSON;
+   - Python: AST and docstrings;
+   - TypeScript: the compiler API;
+   - Go: `go doc`.
+
+   Each extractor is versioned and its output is deterministic. A block whose source no longer exists fails the check.
+4. **Stale references, on by default.** `war check` resolves every `path`, `path:line` and `path#heading` reference in documents and docs, and reports the ones that no longer exist. With the module installed, symbol references (`crate::module::item`, `pkg.func`) are resolved too.
+5. **Executable examples.** A fenced block marked `ow:example`, with an expected-output block after it, is run by `war docs --check`. A changed output fails the check, so examples cannot rot.
+6. **Includes.** `<!-- ow:gen include="docs/design/auth.md#Tokens" -->` places one section of another committed file into this one, and keeps it in step. A long manual can be assembled from small hand-written sections this way, and only the build output combines them.
+
+### 12.3 Resources *(module)*
+
+```toml
+[resources]
+build_cache = "/mnt/4tb/build/{project}"   # one cache per repository, shared by every worktree
+slots = { build = 2, bench = 1 }
+```
+- `war run <slot> -- <cmd>` waits for a free slot.
+- The tool removes a work's worktree after it is done.
+- There are no per-worktree caches.
+
+### 12.4 Usage *(module)*
+
+- The closing event carries the session's usage totals (`usage:` in §8.2) where the harness exposes them.
+- `budget = { tokens = 2e6, minutes = 60 }` in a header turns them into a condition that is UNKNOWN when usage cannot be read.
+- `war log --usage` sums usage by document, signer or week.
+- Per-call usage stays local and is never recorded.
+
+## 13. Extensions and interop
+
+- A tool adds header keys under `[ext.<name>]`, conditions under `[done.ext.<name>]` and event lines as `ext.<name>.<field>:`. `<name>` is a dotted reverse domain or a registered short prefix (GOVERNANCE.md).
+- Readers keep what they do not understand. Unknown conditions are UNKNOWN (§4.7).
+- The header has a JSON Schema (`schemas/format/2/header.json`) and the event message a grammar (Appendix A). Conformance cases with pass and refuse examples are in `conformance/format-2/`.
+- An implementation is **core-conforming** when it reads and writes §3–§9 and refuses what §6 and §4 refuse. It is **module-conforming** per module.
+
+## 14. Commands (informative)
+
+These are the reference tool's verbs. Other tools may name them differently; the document and the record are the standard.
+
+| verb | effect |
+|---|---|
+| `war new "<title>" [--owns] [--done <cmd>] [--after <id>] [--open]` | write a document (§6); take it unless `--open` |
+| `war take <id>` | take open work; prints the document and its `context` |
+| `war done [<id>]` | evaluate `[done]`; record; close or report `waiting` |
+| `war ls [--graph] [--requirements]` | derived states (§7) |
+| `war log [words \| <id>] [--usage]` | the record (§8) |
+| `war drop <id> "<why>"` | close as dropped |
+| `war sign` | one batch per signer (§9.2); human only |
+| `war questions`, `war answer` | the orchestrator's queue (§10.2) |
+| `war check [--ci]` | validate documents; stale references; CI re-evaluation |
+| `war run <slot> -- <cmd>` | resources (§12.3) |
+| `war init`, `war upgrade [--dry-run]` | set up; migrate any 1.0-era repository (§15) |
+
+MCP serves the same verbs with the same output, plus `war_ask` for workers. It serves no signing tool.
+
+## 15. Migration from 1.0
+
+- Every 1.0 document stays readable forever, with its 1.0 meaning.
+- `war upgrade` maps a 1.0-era repository onto 2.0:
+  1. open Tickets, Warrants and Orders become documents: items become `[[done.prove]]` entries, `done_test` becomes `run`, required human acts become `sign`;
+  2. finished records stay as 1.0 history, readable by `war log`;
+  3. `openwarrant.toml` is rewritten to the minimum, dropping `[preset]`, `[roles]`, `[perform]` and every default-valued key;
+  4. the agent-instruction block is replaced.
+- It migrates nothing in place: the 1.0 files remain in history and are removed from the tree only by the upgrade's own commit.
+
+---
+
+## Appendix A. Event message grammar
+
+```
+event    = header-line *field-line
+header-line = "ow-event: " type LF
+field-line  = key ": " value LF
+type     = "created" / "edited" / "started" / "result" / "review" / "signed"
+         / "question-decision" / "done" / "dropped" / "superseded" / "reopened"
+key      = 1*( ALPHA / DIGIT / "-" / "." )
+value    = *( VCHAR / SP )
+```
+
+## Appendix B. Mapping from 1.0
+
+| 1.0 | 2.0 |
+|---|---|
+| Ticket, Warrant, Order levels | one document; strictness in `[start]`/`[done]` |
+| items, `CHK-` records, `done_test` | `[[done.prove]]`, `run` |
+| obligations (scope, evidence) | `prove.claim` plus `cmd` or `agent` |
+| independent verifier | `[done.review] by = "agent"` |
+| authorize | `[start] sign` |
+| resolve, accept | `[done] sign` |
+| `deliverables.toml` pins and corrections | `pin` and `amends` |
+| lanes, plans, frontier | `owns`, `after`, `war ls --graph` |
+| claims, leases, heartbeats | session leases (§10.1) |
+| journals, events, ledger, generated views | `refs/ow/*` (§8), with views in the docs module |
+| presets, roles | `[signers]`, `[defaults]`, `[standing]` |
+| SAS, NORMATIVE.md | the requirements module (§12.1) |
+| `war compile`, `generated/` | the docs module (§12.2) |

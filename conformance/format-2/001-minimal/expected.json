@@ -1,0 +1,7 @@
+{
+  "valid": true,
+  "conditions": {
+    "done.run[0]": "PASS"
+  },
+  "state_after_done": "done"
+}
