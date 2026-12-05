@@ -155,9 +155,10 @@ impl Git {
     /// Commit exactly `paths` as they are on disk (added, changed or
     /// removed), leaving anything else staged as it was: `git commit --only`.
     /// The commit is the user's (their identity when one is configured or in
-    /// the environment), never signed, and runs no hooks. False when there
-    /// was nothing to commit or git refused (a merge in progress): the work
-    /// goes on without the commit.
+    /// the environment) and never signed. The repository's own hooks run: a
+    /// tool must not route around a guard the repository put there. False
+    /// when there was nothing to commit or git refused (a merge in progress,
+    /// a hook said no): the work goes on without the commit.
     pub fn commit_paths(&self, paths: &[&str], message: &str) -> Result<bool, Refusal> {
         let mut add = vec!["add", "-A", "--"];
         add.extend(paths);
@@ -169,7 +170,6 @@ impl Git {
             "commit",
             "-q",
             "--no-gpg-sign",
-            "--no-verify",
             "--only",
             "-m",
             message,
