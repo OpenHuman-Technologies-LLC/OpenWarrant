@@ -1,0 +1,33 @@
+schema = "oh.war/repository-config/v1"
+
+[project]
+name = "payments"
+namespace = "SEP"
+
+[paths]
+sas = "docs/sas"
+adrs = "docs/adr"
+warrants = "docs/warrants"
+
+[generated]
+commit = true
+verify_drift = true
+
+# No machine closes work here.
+[policy]
+allow_automated_resolution = false
+
+[verify]
+verifier_argv = ["tools/verifier.sh"]
+verifier_timeout_secs = 600
+
+[independence]
+performer_transcript_blind = true
+performer_rationale_blind = true
+separate_writable_workspace = true
+cannot_modify_subject_artifacts = true
+cannot_modify_gate_definition = true
+cannot_modify_gate_fixtures = true
+separate_context_compilation = true
+distinct_model_required = false
+distinct_human_required = false

@@ -1,0 +1,9 @@
+# war (M11): journals are append-only lines, so a merge keeps both sides'.
+**/journal.jsonl merge=union
+# war (M11): ticket checklists merge item by item, notes by appending
+# (`war admin merge-ticket`; `war admin merge-ticket --install` configures this clone).
+docs/tickets/*/atoms/*.md merge=war-ticket
+docs/tickets/*.md merge=war-ticket
+docs/tickets/*/ticket.md merge=war-ticket
+docs/work/*.md merge=war-ticket
+docs/work/*/*.md merge=war-ticket

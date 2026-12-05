@@ -628,6 +628,18 @@ plants = [
 ]
 
 [[rule]]
+name = "war upgrade: 1.x to format 2.0 (#512)"
+paths = [
+    "crates/openwarrant-cli/src/upgrade.rs", "crates/openwarrant-cli/src/upgrade/**",
+    "crates/openwarrant-cli/src/v2.rs", "conformance/fixtures/upgrade/**",
+    "conformance/format-2/lib.sh", "tools/upgrade-manifest.py",
+]
+plants = [
+    "404-upgrade-eras.sh", "405-upgrade-dry-run.sh", "406-upgrade-idempotent.sh",
+    "407-upgrade-refusals.sh", "408-upgrade-no-signing-words.sh",
+]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]

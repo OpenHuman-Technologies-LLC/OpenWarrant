@@ -1,0 +1,31 @@
+schema = "oh.war/manifest/v1"
+uuid = "01a0aaaa-1111-7000-8000-000000000001"
+local_alias = "SEP-WAR-0001"
+enterprise_id = ""
+title = "Charge a card once per order"
+profile = "delivery"
+assurance_level = "basic"
+
+[[atoms]]
+ordinal = 10
+role = "intent"
+path = "atoms/10-intent.md"
+required = true
+
+[[atoms]]
+ordinal = 20
+role = "basis"
+path = "atoms/20-basis.md"
+required = true
+
+[[atoms]]
+ordinal = 40
+role = "work_order"
+path = "atoms/40-work-order.md"
+required = true
+
+[[atoms]]
+ordinal = 60
+role = "assurance"
+path = "atoms/60-assurance.md"
+required = true

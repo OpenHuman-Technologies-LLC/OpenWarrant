@@ -41,7 +41,7 @@ else
 fi
 
 l4_section() { awk '$0 == "Commands:" {f=1; next} /^[^ ]/ || /^$/ {f=0} f && /^  [a-z]/ {print $1}' <<<"$1" | tr '\n' ' ' | sed 's/ $//'; }
-L4_WANT="new take done ls log drop check init sign upgrade"
+L4_WANT="new take done ls log drop check init upgrade"
 f2 "$R" "" --help
 L4_HELP=$F2_OUT
 L4_PLANTED=$(sed 's/^  check /  frob     A planted verb\n  check /' <<<"$L4_HELP")

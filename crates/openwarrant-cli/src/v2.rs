@@ -104,12 +104,17 @@ enum Cmd {
         #[arg(long, value_name = "NS")]
         namespace: Option<String>,
     },
-    /// Sign what waits on you, in one sitting (a later stage).
+    /// Human only; a later stage. Hidden: no default command names it (#512).
+    #[command(hide = true)]
     Sign,
-    /// Migrate a 1.x repository to 2.0 (a later stage).
+    /// Move a 1.x repository to 2.0 in one commit.
     Upgrade {
+        /// Print every change and write nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Carry 1.x sign-off across as `sign` (needs keys in [signers]).
+        #[arg(long)]
+        keep_signing: bool,
     },
     #[command(hide = true)]
     Mcp,
@@ -284,6 +289,21 @@ pub fn intercept() -> Option<ExitCode> {
     if v2 {
         return Some(main2(args, root.unwrap_or(start)));
     }
+    // `war upgrade`, or `war admin upgrade`, in a 1.x repository (#512).
+    let second = words
+        .iter()
+        .filter(|w| !w.starts_with('-'))
+        .nth(1)
+        .map(String::as_str);
+    if first == Some("upgrade") || (first == Some("admin") && second == Some("upgrade")) {
+        let root = root.unwrap_or(start);
+        let mut argv = args.clone();
+        if first == Some("admin") {
+            let at = argv.iter().position(|a| a == "admin").unwrap_or(1);
+            argv.remove(at);
+        }
+        return Some(upgrade1(argv, &root));
+    }
     if init2 {
         // A new 2.0 repository is where it is asked for, never an ancestor's.
         return Some(main2(args, start));
@@ -304,6 +324,51 @@ pub fn intercept() -> Option<ExitCode> {
         ),
     );
     Some(print(verb2, &r, has("--json")))
+}
+
+/// `war upgrade [--dry-run] [--keep-signing]` parsed in a 1.x repository.
+#[derive(Parser)]
+#[command(name = "war", disable_help_subcommand = true)]
+struct Upgrade1 {
+    #[arg(long, global = true, hide = true)]
+    json: bool,
+    #[arg(long, global = true, value_name = "ROOT", hide = true)]
+    root: Option<PathBuf>,
+    #[command(subcommand)]
+    cmd: Upgrade1Cmd,
+}
+
+#[derive(Subcommand)]
+enum Upgrade1Cmd {
+    /// Move this 1.x repository to 2.0 in one commit.
+    Upgrade {
+        /// Print every change and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Carry 1.x sign-off across as `sign` (needs keys in [signers]).
+        #[arg(long)]
+        keep_signing: bool,
+    },
+}
+
+fn upgrade1(args: Vec<OsString>, root: &Path) -> ExitCode {
+    let cli = match Upgrade1::try_parse_from(args) {
+        Ok(c) => c,
+        Err(e) => e.exit(),
+    };
+    let root = cli.root.clone().unwrap_or_else(|| root.to_path_buf());
+    let Upgrade1Cmd::Upgrade {
+        dry_run,
+        keep_signing,
+    } = cli.cmd;
+    let r = crate::upgrade::run(
+        &root,
+        crate::upgrade::Opts {
+            dry_run,
+            keep_signing,
+        },
+    );
+    print("upgrade", &r, cli.json)
 }
 
 fn later(what: &str) -> Reply {
@@ -366,7 +431,19 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             _ => ("init", verbs::init(&root, namespace.as_deref())),
         },
         Cmd::Sign => ("sign", later("sign")),
-        Cmd::Upgrade { .. } => ("upgrade", later("upgrade")),
+        Cmd::Upgrade {
+            dry_run,
+            keep_signing,
+        } => (
+            "upgrade",
+            crate::upgrade::run(
+                &root,
+                crate::upgrade::Opts {
+                    dry_run,
+                    keep_signing,
+                },
+            ),
+        ),
         Cmd::Mcp => {
             return match crate::mcp::v2::run(root) {
                 Ok(()) => ExitCode::SUCCESS,

@@ -1,0 +1,5 @@
+gate_id: "ops.unit"
+version: "1.0.0"
+lifecycle: "qualified"
+argv: ["test", "-f", "src/lib.rs"]
+timeout_secs: "60"

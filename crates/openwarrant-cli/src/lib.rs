@@ -144,6 +144,7 @@ pub mod tui;
 // Format 2.0's front end (#517): a 2.0 repository never reaches the 1.x
 // parser below.
 pub mod types;
+pub mod upgrade;
 pub mod v2;
 pub mod verify;
 pub mod vfs;

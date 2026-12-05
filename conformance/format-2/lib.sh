@@ -67,3 +67,27 @@ f2_budget() { [[ $(wc -c <"$1") -le $2 ]]; }
 f2_id() { grep -oE '[A-Z][A-Z0-9]*-[0-9A-HJKMNP-TV-Z]{4,}' <<<"$1" | head -1; }
 
 f2_scratch F2_T
+
+# f2_fixture NAME DIR: a git repository at DIR, one commit, from
+# conformance/fixtures/upgrade/NAME (#512). Fixture files named `dot-X` become
+# `.X` and `*.in` lose the suffix, so this repository holds no live
+# `.gitattributes`, `.claude/` or `AGENTS.md` of a fixture's.
+f2_fixture() {
+    local src="$REPO_ROOT/conformance/fixtures/upgrade/$1" d=$2 f t
+    mkdir -p "$d"
+    while IFS= read -r f; do
+        t=$(sed -E 's#(^|/)dot-#\1.#g; s#\.in$##' <<<"$f")
+        mkdir -p "$d/$(dirname "$t")" && /usr/bin/cp "$src/$f" "$d/$t"
+    done < <(cd "$src" && find . -type f | LC_ALL=C sort)
+    f2_git "$d" init -q -b main >/dev/null && f2_git "$d" add -A && f2_git "$d" commit -qm fixture \
+        || { printf 'PLANT SETUP FAILED: fixture %s\n' "$1" >&2; exit 9; }
+}
+
+# f2_treehash DIR: the hash of DIR's working tree, untracked files included
+# (ignored ones not), through a scratch index: the real index is untouched.
+f2_treehash() {
+    local idx
+    idx=$(mktemp) && /usr/bin/rm -f "$idx"
+    (cd "$1" && GIT_INDEX_FILE="$idx" git add -A >/dev/null 2>&1 && GIT_INDEX_FILE="$idx" git write-tree)
+    /usr/bin/rm -f "$idx"
+}

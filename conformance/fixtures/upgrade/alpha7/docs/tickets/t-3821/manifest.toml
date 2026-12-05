@@ -1,0 +1,20 @@
+# A ticket (OW-WAR-0147): the working form of a delivery Warrant. The atoms beside
+# this file are the ticket; `war show t-3821` renders them. Nothing here is signed.
+schema = "oh.war/ticket/v1"
+id = "t-3821"
+uuid = "01a17000-0000-7000-8000-00000000000b"
+title = "Export the ledger as CSV"
+profile = "ticket"
+priority = 2
+created_at = "2026-10-20T09:10:00Z"
+created_by = "casey"
+
+[[atoms]]
+ordinal = 10
+role = "intent"
+path = "atoms/10-intent.md"
+
+[[atoms]]
+ordinal = 15
+role = "ticket.checklist"
+path = "atoms/15-checklist.md"

@@ -1,0 +1,1 @@
+{"v":1,"id":"01a17000-0000-7000-8000-000000009999","warrant_uuid":"01a17000-0000-7000-8000-00000000000c","type":"ticket.created","class":"draft_history","actor_ref":"casey","occurred_at":"2026-10-19T09:00:00Z","payload":"{\"items\":1,\"ticket\":\"t-aeb4\",\"title\":\"Set up the repository\"}","idempotency_key":"fe495edfa59278b7f6a41dea06997557baa99a339fbeac914f776750d0097a5a"}

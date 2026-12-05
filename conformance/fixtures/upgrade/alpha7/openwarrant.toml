@@ -1,0 +1,26 @@
+# Only keys that differ from the defaults; `war admin config --effective` shows all.
+schema = "oh.war/repository-config/v1"
+
+[project]
+name = "ledger"
+namespace = "LDG"
+
+[preset]
+name = "team"
+ticks = "claimed"
+signing = "release"
+pr_requires_official = true
+
+[roles]
+admin = "vibe"
+maintain = "vibe"
+write = "tested"
+triage = "formal"
+read = "formal"
+none = "formal"
+
+[roles.roster]
+casey = "admin"
+
+[notify]
+argv = ["notify-send", "OpenWarrant", "{message}"]
