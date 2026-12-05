@@ -4,7 +4,7 @@
 //! are compare-and-swap; a lost swap re-reads the chain and retries, so two
 //! racing writers both land. Nothing else is the record.
 
-use crate::{Outcome, Refusal, State, git::Git, refuse};
+use crate::{Outcome, Refusal, git::Git, refuse};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
@@ -61,28 +61,31 @@ impl Event {
     /// A commit message. One not starting `ow-event: ` keeps every line,
     /// with an empty kind.
     pub fn parse(msg: &str) -> Event {
-        let msg = msg.strip_suffix('\n').unwrap_or(msg);
-        let mut lines = msg.split('\n').map(str::to_owned);
-        let first = lines.next().unwrap_or_default();
-        match first.strip_prefix("ow-event: ") {
-            Some(kind) => Event {
-                kind: kind.to_owned(),
-                lines: lines.collect(),
-            },
-            None => Event {
-                kind: String::new(),
-                lines: std::iter::once(first).chain(lines).collect(),
-            },
-        }
+        let mut lines: Vec<String> = msg
+            .strip_suffix('\n')
+            .unwrap_or(msg)
+            .split('\n')
+            .map(Into::into)
+            .collect();
+        let kind = match lines[0].strip_prefix("ow-event: ") {
+            Some(kind) => kind.to_owned(),
+            None => {
+                return Event {
+                    kind: String::new(),
+                    lines,
+                };
+            }
+        };
+        lines.remove(0);
+        Event { kind, lines }
     }
 
     pub fn render(&self) -> String {
-        let mut s = format!("ow-event: {}\n", self.kind);
-        for l in &self.lines {
-            s.push_str(l);
-            s.push('\n');
-        }
-        s
+        let head = format!("ow-event: {}", self.kind);
+        std::iter::once(&head)
+            .chain(&self.lines)
+            .map(|l| format!("{l}\n"))
+            .collect()
     }
 }
 
@@ -113,12 +116,6 @@ pub fn result_lines(
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-pub(crate) fn nanos() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos())
 }
 
 fn chain_ref(id: &str) -> String {
@@ -217,13 +214,13 @@ pub fn fold(git: &Git, id: &str) -> Result<(), Refusal> {
             git.swap(ARCHIVE, &root, None)?;
             continue;
         };
-        if !git.test(&["merge-base", "--is-ancestor", &head, &arch])? {
+        if !git.ok(&["merge-base", "--is-ancestor", &head, &arch])? {
             let merge = git.commit(&[&arch, &head], &format!("ow-archive: {id}\n"))?;
             if !git.swap(ARCHIVE, &merge, Some(&arch))? {
                 continue;
             }
         }
-        if git.delete(&r, &head)? {
+        if git.ok(&["update-ref", "-d", &r, &head])? {
             return Ok(());
         }
     }
@@ -233,23 +230,40 @@ pub fn fold(git: &Git, id: &str) -> Result<(), Refusal> {
     )
 }
 
-/// The state a closing event gives (§7.3): the last `done`, `dropped` or
-/// `superseded`.
-pub fn closing(events: &[Recorded]) -> Option<State> {
-    events
-        .iter()
-        .rev()
-        .find_map(|r| match r.event.kind.as_str() {
-            "done" => Some(State::Done),
-            "dropped" => Some(State::Dropped),
-            "superseded" => Some(State::Superseded),
-            _ => None,
-        })
+/// The last closing event (§7.3): `done`, `dropped` or `superseded`.
+pub fn closing(events: &[Recorded]) -> Option<&Event> {
+    let closes = |e: &&Event| matches!(e.kind.as_str(), "done" | "dropped" | "superseded");
+    events.iter().rev().map(|r| &r.event).find(closes)
 }
 
-/// Whether `id` is done, read from the record (an `after` id, §7.1).
-pub fn is_done(git: &Git, id: &str) -> Result<bool, Refusal> {
-    Ok(closing(&events(git, id)?) == Some(State::Done))
+/// An `after` id that is not done; `dropped` when it was closed as dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocker {
+    pub id: String,
+    pub dropped: bool,
+}
+
+/// The first of `after` that is not done, read from the record (§7.1). A
+/// superseded id follows its successor, named by the `superseded` event's
+/// `superseded-by:` line; a dropped one blocks and is named.
+pub fn after_blocker(git: &Git, after: &[&str]) -> Result<Option<Blocker>, Refusal> {
+    'ids: for first in after {
+        let mut id = (*first).to_owned();
+        for _ in 0..64 {
+            let events = events(git, &id)?;
+            let last = closing(&events);
+            match last.map(|e| (e.kind.as_str(), e.field("superseded-by"))) {
+                Some(("done", _)) => continue 'ids,
+                Some(("superseded", Some(next))) => id = next.to_owned(),
+                other => {
+                    let dropped = matches!(other, Some(("dropped", _)));
+                    return Ok(Some(Blocker { id, dropped }));
+                }
+            }
+        }
+        return Ok(Some(Blocker { id, dropped: false }));
+    }
+    Ok(None)
 }
 
 /// Reused PASS results keyed by (command, tree), local under the common git

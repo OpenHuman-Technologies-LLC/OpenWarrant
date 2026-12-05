@@ -6,7 +6,7 @@
 //! done`). This module reads no private key and runs nothing that signs.
 
 use crate::git::Git;
-use crate::record::{Recorded, nanos};
+use crate::record::Recorded;
 use crate::{Outcome, Phase};
 use std::collections::BTreeMap;
 use toml::Table;
@@ -14,31 +14,17 @@ use toml::Table;
 /// `[signers]`: a name and its public SSH keys (§9.1).
 pub type Signers = BTreeMap<String, Vec<String>>;
 
-/// The `[signers]` table of `openwarrant.toml`; entries that are not arrays
-/// of strings are left out, so a malformed signer is unconfigured.
+/// The `[signers]` table of `openwarrant.toml`. A malformed table configures
+/// no signer, so every `sign` condition is UNKNOWN, never PASS.
 pub fn signers(config: &Table) -> Signers {
-    let table = config.get("signers").and_then(|v| v.as_table());
-    table
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, keys)| {
-            let keys: Option<Vec<String>> = keys
-                .as_array()?
-                .iter()
-                .map(|k| k.as_str().map(str::to_owned))
-                .collect();
-            Some((name.clone(), keys?))
-        })
-        .collect()
+    let table = config.get("signers").cloned();
+    table.and_then(|t| t.try_into().ok()).unwrap_or_default()
 }
 
 /// Whether `oid` carries a valid SSH signature by one of `name`'s keys.
 /// Err when verification could not run.
 pub fn signed_by(git: &Git, oid: &str, name: &str, keys: &[String]) -> Result<bool, String> {
-    let file = git
-        .local_dir("tmp")
-        .map_err(|e| e.to_string())?
-        .join(format!("allowed-{}-{}", std::process::id(), nanos()));
+    let file = git.scratch("allowed").map_err(|e| e.to_string())?;
     let lines: String = keys.iter().map(|k| format!("{name} {k}\n")).collect();
     std::fs::write(&file, lines).map_err(|e| e.to_string())?;
     let allowed = format!("gpg.ssh.allowedSignersFile={}", file.display());

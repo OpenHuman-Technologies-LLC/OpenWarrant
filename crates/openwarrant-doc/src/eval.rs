@@ -10,7 +10,7 @@
 //! evaluating session *is* the performer it carries `prove.self-evaluation`.
 
 use crate::git::Git;
-use crate::record::{PassCache, Recorded};
+use crate::record::{Blocker, PassCache, Recorded};
 use crate::sign::{self, Signers};
 use crate::{Doc, number};
 use std::fmt;
@@ -406,8 +406,8 @@ pub struct Facts<'a> {
     pub events: &'a [Recorded],
     /// An open document's `supersedes` names this one.
     pub superseded: bool,
-    /// Every `after` id is done in the record ([`crate::record::is_done`]).
-    pub after_done: bool,
+    /// The `after` id still to be done ([`crate::record::after_blocker`]).
+    pub after: Option<Blocker>,
     /// `[start]`, evaluated.
     pub start: &'a [CondResult],
     /// `[done]` over the work tree with `rerun: false`, when it is taken or
@@ -417,28 +417,55 @@ pub struct Facts<'a> {
     pub held: bool,
 }
 
-/// §7.1: a closing event first; then superseded; then waiting (the work is
-/// complete but for `sign`, `review` or `ci`, whether or not its session is
-/// still live); then taken; then blocked; else open.
-pub fn derive(f: &Facts) -> State {
-    if let Some(closed) = crate::record::closing(f.events) {
-        return closed;
+/// A derived state, and for `blocked` by an `after` id, that id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Derived {
+    pub state: State,
+    pub on: Option<Blocker>,
+}
+
+impl fmt::Display for Derived {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.state)?;
+        match &self.on {
+            Some(b) if b.dropped => write!(f, " on {} (dropped)", b.id),
+            Some(b) => write!(f, " on {}", b.id),
+            None => Ok(()),
+        }
+    }
+}
+
+/// §7.1, tested in its order: a closing event; superseded; waiting (complete
+/// but for `sign`, `review` or `ci`, whether or not its session is still
+/// live); taken; blocked; open.
+pub fn derive(f: &Facts) -> Derived {
+    let state = |state| Derived { state, on: None };
+    if let Some(e) = crate::record::closing(f.events) {
+        return state(match e.kind.as_str() {
+            "done" => State::Done,
+            "dropped" => State::Dropped,
+            _ => State::Superseded,
+        });
     }
     if f.superseded {
-        return State::Superseded;
+        return state(State::Superseded);
     }
     if f.done
         .is_some_and(|d| state_after_done(d) == State::Waiting)
     {
-        return State::Waiting;
+        return state(State::Waiting);
     }
     if f.held {
-        return State::Taken;
+        return state(State::Taken);
     }
-    if !f.after_done {
-        return State::Blocked;
+    if let Some(b) = &f.after {
+        let on = Some(b.clone());
+        return Derived {
+            state: State::Blocked,
+            on,
+        };
     }
-    state_to_take(f.start)
+    state(state_to_take(f.start))
 }
 
 #[cfg(test)]

@@ -34,10 +34,6 @@ impl Git {
         self
     }
 
-    pub fn dir(&self) -> &Path {
-        &self.dir
-    }
-
     pub(crate) fn cmd(&self, args: &[&str]) -> Command {
         let mut c = Command::new("git");
         c.arg("-C").arg(&self.dir).args(args);
@@ -78,17 +74,9 @@ impl Git {
         Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
     }
 
-    /// Exit status 0 or 1 as a bool; anything else is an error.
-    pub(crate) fn test(&self, args: &[&str]) -> Result<bool, Refusal> {
-        let out = self.output(args, None)?;
-        match out.status.code() {
-            Some(0) => Ok(true),
-            Some(1) => Ok(false),
-            _ => Err(fail(
-                &format!("git {}", args.join(" ")),
-                String::from_utf8_lossy(&out.stderr).trim(),
-            )),
-        }
+    /// Whether a call exits 0.
+    pub(crate) fn ok(&self, args: &[&str]) -> Result<bool, Refusal> {
+        Ok(self.output(args, None)?.status.success())
     }
 
     /// The object a ref names, or None when it does not exist.
@@ -103,16 +91,7 @@ impl Git {
     /// Compare-and-swap a ref: `old = None` means it must not exist yet.
     /// False when the swap lost (the ref moved, or already exists).
     pub fn swap(&self, r: &str, new: &str, old: Option<&str>) -> Result<bool, Refusal> {
-        let out = self.output(&["update-ref", r, new, old.unwrap_or("")], None)?;
-        Ok(out.status.success())
-    }
-
-    /// Delete a ref only if it still names `old`.
-    pub(crate) fn delete(&self, r: &str, old: &str) -> Result<bool, Refusal> {
-        Ok(self
-            .output(&["update-ref", "-d", r, old], None)?
-            .status
-            .success())
+        self.ok(&["update-ref", r, new, old.unwrap_or("")])
     }
 
     /// The common git dir, shared by every worktree (§10.1).
@@ -131,14 +110,18 @@ impl Git {
         Ok(d)
     }
 
-    /// The empty tree, written to the object store.
-    pub(crate) fn empty_tree(&self) -> Result<String, Refusal> {
-        self.run(&["mktree"], Some(b""))
+    /// A fresh path for a scratch file under `<common dir>/ow/tmp`.
+    pub(crate) fn scratch(&self, name: &str) -> Result<PathBuf, Refusal> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let file = format!("{name}-{}-{nanos}", std::process::id());
+        Ok(self.local_dir("tmp")?.join(file))
     }
 
     /// A commit with the empty tree. Never signed.
     pub(crate) fn commit(&self, parents: &[&str], message: &str) -> Result<String, Refusal> {
-        let tree = self.empty_tree()?;
+        let tree = self.run(&["mktree"], Some(b""))?;
         let mut args = vec!["commit-tree", "--no-gpg-sign", tree.as_str()];
         for p in parents {
             args.extend(["-p", p]);
@@ -165,11 +148,7 @@ impl Git {
             &["rev-parse", "--path-format=absolute", "--git-path", "index"],
             None,
         )?;
-        let scratch = self.local_dir("tmp")?.join(format!(
-            "index-{}-{}",
-            std::process::id(),
-            crate::record::nanos()
-        ));
+        let scratch = self.scratch("index")?;
         if Path::new(&index).exists() {
             std::fs::copy(&index, &scratch).map_err(|e| fail("copy index", e))?;
         }

@@ -21,7 +21,9 @@ Notable changes to OpenWarrant. Format loosely follows
   session and held by the nearest harness process found in `/proc` (Claude Code, opencode, Codex, Gemini CLI,
   Antigravity; daemon-hosted sessions are UNKNOWN and hold until #515; a plain shell gets a timed lease; a
   removed worktree ends one); `sign` conditions verified with `git verify-commit` against `[signers]` and the
-  covered blob or tree; the seven §7.1 states derived, never stored. Git is driven by subprocess. Four new
+  covered blob or tree; the seven §7.1 states derived in the documented order, never stored. An `after`
+  dependency that was superseded follows its successor (`superseded-by:`); a dropped one keeps its dependents
+  blocked, and the derived state names it (`blocked on OW-BBBB (dropped)`). Git is driven by subprocess. Seven new
   conformance cases derive states from a record.
 
 ## [1.0.0-alpha.11] — 2026-12-05

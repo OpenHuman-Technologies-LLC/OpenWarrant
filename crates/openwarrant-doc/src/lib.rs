@@ -21,7 +21,7 @@ pub mod sign;
 
 pub use dup::{SIMILAR_ABOVE, check_new, globs_overlap, similarity};
 pub use eval::{
-    CondResult, Evaluator, Facts, Ground, Outcome, Phase, State, derive, state_after_done,
+    CondResult, Derived, Evaluator, Facts, Ground, Outcome, Phase, State, derive, state_after_done,
     state_to_take,
 };
 pub use git::Git;

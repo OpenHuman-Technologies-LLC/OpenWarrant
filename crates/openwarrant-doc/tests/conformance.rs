@@ -187,7 +187,7 @@ fn run(case: &Path) -> Vec<String> {
     bad
 }
 
-/// The first document's state (§7.1), derived from the case's `work/` and a
+/// The first document's derived state (§7.1), with the `after` id it is blocked on, derived from the case's `work/` and a
 /// throwaway git repository holding `record/<id>/*` as event chains, in file
 /// order. A chain whose last event closes it is folded into the archive, so
 /// the state is read back from there. No lease is held.
@@ -232,12 +232,15 @@ fn derived(case: &Path, docs: &[Doc]) -> String {
     let doc = &docs[0];
     let id = doc.id().unwrap();
     let events = record::events(&git, id).unwrap();
-    let after = doc.header.get("after").and_then(|v| v.as_array());
-    let after_done = after
+    let after: Vec<&str> = doc
+        .header
+        .get("after")
+        .and_then(|v| v.as_array())
         .into_iter()
         .flatten()
         .filter_map(|v| v.as_str())
-        .all(|a| record::is_done(&git, a).unwrap_or(false));
+        .collect();
+    let after = record::after_blocker(&git, &after).unwrap();
     let superseded = docs
         .iter()
         .any(|d| d.header.get("supersedes").and_then(|v| v.as_str()) == Some(id));
@@ -252,7 +255,7 @@ fn derived(case: &Path, docs: &[Doc]) -> String {
     let state = derive(&Facts {
         events: &events,
         superseded,
-        after_done,
+        after,
         start: &start,
         done: None,
         held: false,
@@ -264,7 +267,7 @@ fn derived(case: &Path, docs: &[Doc]) -> String {
 #[test]
 fn every_format_2_case_conforms() {
     let cases = cases();
-    assert!(cases.len() >= 13, "found {} cases", cases.len());
+    assert!(cases.len() >= 16, "found {} cases", cases.len());
     let failures: Vec<String> = cases
         .iter()
         .flat_map(|c| {

@@ -1,0 +1,4 @@
+{
+  "derived": "blocked on OW-BBBB (dropped)",
+  "note": "a dropped dependency keeps its dependents blocked, and the state names it (§7.1)"
+}

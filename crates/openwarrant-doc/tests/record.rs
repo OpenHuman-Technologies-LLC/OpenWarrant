@@ -5,7 +5,7 @@
 //! every git call drops SSH_AUTH_SOCK and SSH_AGENT_PID, and the one signing
 //! key is generated in the scratch dir. Nothing reaches the owner's keys.
 
-use openwarrant_doc::lease::{self, Harness, Liveness, Proc, Session, Took};
+use openwarrant_doc::lease::{self, Liveness, Proc, Session, Took};
 use openwarrant_doc::record::{self, Event, PassCache, Recorded};
 use openwarrant_doc::sign::{self, Signers};
 use openwarrant_doc::{
@@ -217,7 +217,10 @@ fn the_archive_fold_keeps_every_event_byte_for_byte() {
         after.iter().map(|e| r.raw(&e.oid)).collect::<Vec<_>>(),
         bytes
     );
-    assert_eq!(record::closing(&after), Some(State::Done));
+    assert_eq!(
+        record::closing(&after).map(|e| e.kind.as_str()),
+        Some("done")
+    );
     // The archive head is a two-parent merge: the previous head and the chain.
     let raw = r.raw(&r.git.resolve(record::ARCHIVE).unwrap().unwrap());
     assert_eq!(raw.lines().filter(|l| l.starts_with("parent ")).count(), 2);
@@ -331,7 +334,7 @@ fn pass_reuse_is_keyed_by_command_and_tree() {
 
 // ── Taking work and leases (§7.2, §10.1) ───────────────────────────────────
 
-fn session(harness: Harness, id: &str, pid: u32, start: u64, daemon: bool) -> Session {
+fn session(harness: &'static str, id: &str, pid: u32, start: u64, daemon: bool) -> Session {
     Session {
         harness,
         id: id.into(),
@@ -344,13 +347,7 @@ fn session(harness: Harness, id: &str, pid: u32, start: u64, daemon: bool) -> Se
 /// A session whose harness process is this test process: live.
 fn live(id: &str) -> Session {
     let me = std::process::id();
-    session(
-        Harness::Claude,
-        id,
-        me,
-        lease::proc_start(me).unwrap(),
-        false,
-    )
+    session("claude", id, me, lease::proc_start(me).unwrap(), false)
 }
 
 #[test]
@@ -385,7 +382,7 @@ fn a_dead_session_frees_the_work_at_once_and_a_live_one_holds() {
     let (base, wt) = (r.head(), r.work());
     let mut child = Command::new("sleep").arg("60").spawn().unwrap();
     let start = lease::proc_start(child.id()).unwrap();
-    let a = session(Harness::Codex, "a", child.id(), start, false);
+    let a = session("codex", "a", child.id(), start, false);
     let b = live("b");
     assert_eq!(
         lease::take(&r.git, "OW-AAAA", &base, &a, &wt).unwrap(),
@@ -402,18 +399,12 @@ fn a_dead_session_frees_the_work_at_once_and_a_live_one_holds() {
     child.wait().unwrap();
     assert!(!lease::held(&r.git, "OW-AAAA").unwrap());
     match lease::take(&r.git, "OW-AAAA", &base, &b, &wt).unwrap() {
-        Took::Ended(Some(l)) => assert_eq!(l.session, "a"),
+        Took::Ended(Some(l)) => assert_eq!(l.session.id, "a"),
         t => panic!("{t:?}"),
     }
     // A reused pid with another start time is not the session.
     let me = std::process::id();
-    let imposter = session(
-        Harness::Claude,
-        "c",
-        me,
-        lease::proc_start(me).unwrap() + 1,
-        false,
-    );
+    let imposter = session("claude", "c", me, lease::proc_start(me).unwrap() + 1, false);
     assert_eq!(
         lease::take(&r.git, "OW-BBBB", &base, &imposter, &wt).unwrap(),
         Took::New
@@ -430,7 +421,7 @@ fn a_daemon_session_is_unknown_and_holds() {
     let r = repo();
     let (base, wt) = (r.head(), r.work());
     // Its daemon pid is gone, yet the session behind it may live: UNKNOWN holds.
-    let d = session(Harness::Opencode, "ses_x", 999_999_999, 1, true);
+    let d = session("opencode", "ses_x", 999_999_999, 1, true);
     lease::take(&r.git, "OW-AAAA", &base, &d, &wt).unwrap();
     let (_, l) = lease::lease(&r.git, "OW-AAAA").unwrap().unwrap();
     assert_eq!(l, Liveness::Unknown);
@@ -442,7 +433,7 @@ fn a_daemon_session_is_unknown_and_holds() {
 fn a_shell_lease_is_timed_and_renewed_and_a_removed_worktree_ends_a_lease() {
     let r = repo();
     let (base, wt) = (r.head(), r.work());
-    let shell = session(Harness::Shell, "sid-1", 0, 0, false);
+    let shell = session("shell", "sid-1", 0, 0, false);
     lease::take(&r.git, "OW-AAAA", &base, &shell, &wt).unwrap();
     assert_eq!(
         lease::take(&r.git, "OW-AAAA", &base, &live("b"), &wt)
@@ -450,10 +441,10 @@ fn a_shell_lease_is_timed_and_renewed_and_a_removed_worktree_ends_a_lease() {
             .code,
         "take.held"
     );
-    assert!(lease::renew(&r.git, "OW-AAAA", &shell).unwrap());
-    assert!(
-        !lease::renew(&r.git, "OW-AAAA", &live("b")).unwrap(),
-        "only the holder renews"
+    // Taking again renews the holder's lease.
+    assert_eq!(
+        lease::take(&r.git, "OW-AAAA", &base, &shell, &wt).unwrap(),
+        Took::Already
     );
     // Let it lapse: rewrite its expiry into the past.
     let path = r.git.local_dir("leases").unwrap().join("OW-AAAA");
@@ -522,7 +513,7 @@ fn the_nearest_harness_process_names_the_session_and_leaked_hints_are_ignored() 
     );
     assert_eq!(
         (s.harness, s.id.as_str(), s.pid, s.daemon),
-        (Harness::Claude, "c1", 7, false)
+        ("claude", "c1", 7, false)
     );
     // Gemini nested under Claude (the spike's chain): the nearest harness is
     // gemini's relaunched node child; the leaked Claude id does not name it.
@@ -540,10 +531,7 @@ fn the_nearest_harness_process_names_the_session_and_leaked_hints_are_ignored() 
     );
     let chain = [zsh.clone(), gem2, gem, claude.clone()];
     let s = lease::session_from(&chain, &env(&[("CLAUDE_CODE_SESSION_ID", "c1")]));
-    assert_eq!(
-        (s.harness, s.id.as_str(), s.pid),
-        (Harness::Gemini, "pid-9-90", 9)
-    );
+    assert_eq!((s.harness, s.id.as_str(), s.pid), ("gemini", "pid-9-90", 9));
     // A hint equal to the harness's own inherited value leaked from above.
     let inner = proc(11, "claude", &["claude"], &["CLAUDE_CODE_SESSION_ID=outer"]);
     let s = lease::session_from(
@@ -556,10 +544,7 @@ fn the_nearest_harness_process_names_the_session_and_leaked_hints_are_ignored() 
     // Codex: `codex exec` is the session; the app-server is a shared daemon.
     let exec = proc(13, "codex", &["codex", "exec", "--json"], &[]);
     let s = lease::session_from(&[exec], &env(&[("CODEX_THREAD_ID", "t1")]));
-    assert_eq!(
-        (s.harness, s.id.as_str(), s.daemon),
-        (Harness::Codex, "t1", false)
-    );
+    assert_eq!((s.harness, s.id.as_str(), s.daemon), ("codex", "t1", false));
     let app = proc(
         14,
         "codex",
@@ -577,19 +562,19 @@ fn the_nearest_harness_process_names_the_session_and_leaked_hints_are_ignored() 
     let s = lease::session_from(&[oc], &env(&[("OPENCODE_SESSION_ID", "ses_1")]));
     assert_eq!(
         (s.harness, s.id.as_str(), s.daemon),
-        (Harness::Opencode, "ses_1", true)
+        ("opencode", "ses_1", true)
     );
     // Seen live on the dev box: the server runs as `opencode.exe serve --service`.
     let exe = "/home/u/.bun/install/global/node_modules/@opencode/cli/bin/opencode.exe";
     let oc = proc(18, "opencode.exe", &[exe, "serve", "--service"], &[]);
-    assert_eq!(lease::harness_of(&oc), Some((Harness::Opencode, true)));
+    assert_eq!(lease::harness_of(&oc), Some(("opencode", true)));
     let tui = proc(
         19,
         "opencode",
         &["/home/u/.bun/bin/opencode", "--session", "ses_2"],
         &[],
     );
-    assert_eq!(lease::harness_of(&tui), Some((Harness::Opencode, false)));
+    assert_eq!(lease::harness_of(&tui), Some(("opencode", false)));
     let ag = proc(
         16,
         "language_server",
@@ -599,7 +584,7 @@ fn the_nearest_harness_process_names_the_session_and_leaked_hints_are_ignored() 
     let s = lease::session_from(&[ag], &env(&[("ANTIGRAVITY_CONVERSATION_ID", "conv")]));
     assert_eq!(
         (s.harness, s.id.as_str(), s.daemon),
-        (Harness::Antigravity, "conv", true)
+        ("antigravity", "conv", true)
     );
     // Another product's language_server is not Antigravity.
     let other = proc(17, "language_server", &["/opt/other/language_server"], &[]);
@@ -612,7 +597,7 @@ fn the_nearest_harness_process_names_the_session_and_leaked_hints_are_ignored() 
             ("CLAUDE_CODE_SESSION_ID", "leak"),
         ]),
     );
-    assert_eq!((s.harness, s.id.as_str(), s.pid), (Harness::Shell, "me", 0));
+    assert_eq!((s.harness, s.id.as_str(), s.pid), ("shell", "me", 0));
 }
 
 /// Prints the session this process detects (`--ignored --nocapture`).
@@ -629,8 +614,7 @@ fn print_detected_session() {
         {
             eprintln!(
                 "harness process: pid {pid} {} daemon={daemon} comm={}",
-                h.name(),
-                p.comm
+                h, p.comm
             );
         }
     }
@@ -696,8 +680,16 @@ fn a_sign_condition_verifies_the_key_and_the_covered_hash() {
     let r = repo();
     let owner = key(&r, "owner");
     let stranger = key(&r, "stranger");
-    let mut signers = Signers::new();
-    signers.insert("owner".into(), vec![owner.public.clone()]);
+    let config: toml::Table = format!("[signers]\nowner = [{:?}]\n", owner.public)
+        .parse()
+        .unwrap();
+    let signers = sign::signers(&config);
+    assert_eq!(signers["owner"], std::slice::from_ref(&owner.public));
+    let bad: toml::Table = "[signers]\nowner = \"not a list\"\n".parse().unwrap();
+    assert!(
+        sign::signers(&bad).is_empty(),
+        "malformed: no signer configured"
+    );
     let id = "OW-AAAA";
     record::append(&r.git, id, &Event::new("created", id)).unwrap();
     let tree = r.git.tree_of("HEAD").unwrap();
@@ -842,11 +834,12 @@ fn state_is_derived_from_the_tree_the_record_and_live_leases() {
         derive(&Facts {
             events: &evs,
             superseded,
-            after_done: record::is_done(&r.git, "OW-BBBB").unwrap(),
+            after: record::after_blocker(&r.git, &["OW-BBBB"]).unwrap(),
             start: &pass,
             done,
             held: lease::held(&r.git, id).unwrap(),
         })
+        .state
     };
     // `after` reads the record: OW-BBBB is not done, so this is blocked.
     assert_eq!(state(None, false), State::Blocked);
@@ -863,16 +856,16 @@ fn state_is_derived_from_the_tree_the_record_and_live_leases() {
     let f = Facts {
         events: &evs,
         superseded: false,
-        after_done: true,
+        after: None,
         start: &unmet,
         done: None,
         held: false,
     };
-    assert_eq!(derive(&f), State::Blocked);
+    assert_eq!(derive(&f).state, State::Blocked);
     // Taken while a live session holds it; open again the moment it dies.
     let mut child = Command::new("sleep").arg("60").spawn().unwrap();
     let s = session(
-        Harness::Claude,
+        "claude",
         "x",
         child.id(),
         lease::proc_start(child.id()).unwrap(),
@@ -908,4 +901,53 @@ fn state_is_derived_from_the_tree_the_record_and_live_leases() {
         "the closing event decides"
     );
     assert_eq!(state(None, false).to_string(), "done");
+}
+
+/// §7.1's order: closing event, superseded, waiting, taken, blocked, open.
+/// Every fact is set at first; removing the one that decided reveals the next.
+#[test]
+fn derive_tests_the_states_in_the_documented_order() {
+    let closing = [Recorded {
+        oid: String::new(),
+        event: Event::new("dropped", "OW-AAAA"),
+    }];
+    let waiting = [cond("run", Outcome::Pass), cond("sign", Outcome::Unknown)];
+    let unmet = [cond("sign", Outcome::Unknown)];
+    let blocker = record::Blocker {
+        id: "OW-BBBB".into(),
+        dropped: true,
+    };
+    let mut f = Facts {
+        events: &closing,
+        superseded: true,
+        after: Some(blocker),
+        start: &unmet,
+        done: Some(&waiting),
+        held: true,
+    };
+    let mut seen = vec![derive(&f).to_string()];
+    f.events = &[];
+    seen.push(derive(&f).to_string());
+    f.superseded = false;
+    seen.push(derive(&f).to_string());
+    f.done = None;
+    seen.push(derive(&f).to_string());
+    f.held = false;
+    seen.push(derive(&f).to_string());
+    f.after = None;
+    seen.push(derive(&f).to_string());
+    f.start = &[];
+    seen.push(derive(&f).to_string());
+    assert_eq!(
+        seen,
+        [
+            "dropped",
+            "superseded",
+            "waiting",
+            "taken",
+            "blocked on OW-BBBB (dropped)",
+            "blocked",
+            "open"
+        ]
+    );
 }

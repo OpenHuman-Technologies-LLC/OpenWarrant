@@ -12,7 +12,8 @@
 //! language server, Codex's app-server) the process says nothing about one
 //! session, so liveness is UNKNOWN until #515's session-API hook lands, and
 //! UNKNOWN holds the work: live work is never stolen. A plain shell gets a
-//! timed lease that each call renews. A removed worktree ends its lease.
+//! timed lease that each call renews by taking again. A removed worktree ends
+//! its lease.
 //!
 //! Leases live under `<common git dir>/ow/leases/` and are never pushed. A
 //! take holds an advisory lock on `<id>.lock` for its few milliseconds; the
@@ -23,39 +24,28 @@ use crate::{Refusal, refuse};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-/// How long a plain shell's lease lasts without a renewing call.
+/// How long a plain shell's lease lasts until it takes the work again.
 pub const SHELL_LEASE_SECS: u64 = 30 * 60;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Harness {
-    Claude,
-    Opencode,
-    Codex,
-    Gemini,
-    Antigravity,
-    Shell,
-}
+/// The harnesses a lease may name; `shell` is none of the others.
+pub const HARNESSES: [&str; 6] = [
+    "claude",
+    "opencode",
+    "codex",
+    "gemini",
+    "antigravity",
+    "shell",
+];
 
-impl Harness {
-    pub fn name(self) -> &'static str {
-        match self {
-            Harness::Claude => "claude",
-            Harness::Opencode => "opencode",
-            Harness::Codex => "codex",
-            Harness::Gemini => "gemini",
-            Harness::Antigravity => "antigravity",
-            Harness::Shell => "shell",
-        }
-    }
-    fn session_vars(self) -> &'static [&'static str] {
-        match self {
-            Harness::Claude => &["CLAUDE_CODE_SESSION_ID"],
-            Harness::Opencode => &["OPENCODE_SESSION_ID"],
-            Harness::Codex => &["CODEX_THREAD_ID", "CODEX_SESSION_ID"],
-            Harness::Gemini => &["GEMINI_SESSION_ID"],
-            Harness::Antigravity => &["ANTIGRAVITY_CONVERSATION_ID"],
-            Harness::Shell => &["OPENWARRANT_SESSION_ID"],
-        }
+/// The variables that hint at a harness's session id.
+fn hints(harness: &str) -> &'static [&'static str] {
+    match harness {
+        "claude" => &["CLAUDE_CODE_SESSION_ID"],
+        "opencode" => &["OPENCODE_SESSION_ID"],
+        "codex" => &["CODEX_THREAD_ID", "CODEX_SESSION_ID"],
+        "gemini" => &["GEMINI_SESSION_ID"],
+        "antigravity" => &["ANTIGRAVITY_CONVERSATION_ID"],
+        _ => &["OPENWARRANT_SESSION_ID"],
     }
 }
 
@@ -80,40 +70,36 @@ fn base(s: &str) -> &str {
 
 /// The harness a process is, and whether it is a shared daemon serving many
 /// sessions. Patterns are from the #515 spike's process chains.
-pub fn harness_of(p: &Proc) -> Option<(Harness, bool)> {
-    let a0 = p.argv.first().map_or("", |a| base(a));
+pub fn harness_of(p: &Proc) -> Option<(&'static str, bool)> {
+    let a0 = p.argv.first().map_or("", String::as_str);
     let a1 = p.argv.get(1).map_or("", |a| base(a));
+    let is = |n: &str| {
+        base(&p.comm) == n || base(a0) == n || (matches!(base(a0), "node" | "bun") && a1 == n)
+    };
     let has = |w: &str| p.argv.iter().any(|a| a == w);
-    let comm = base(&p.comm);
-    if comm == "claude" || a0 == "claude" {
-        return Some((Harness::Claude, false));
-    }
-    if comm == "codex" || a0 == "codex" {
-        return Some((Harness::Codex, has("app-server") || has("exec-server")));
-    }
-    if comm == "opencode" || a0 == "opencode" || a1 == "opencode" {
-        return Some((Harness::Opencode, has("serve")));
-    }
-    if comm == "gemini" || a0 == "gemini" || (a0 == "node" && a1 == "gemini") {
-        return Some((Harness::Gemini, false));
-    }
-    let antigravity = p
-        .argv
-        .first()
-        .is_some_and(|a| a.to_ascii_lowercase().contains("antigravity"));
-    if a0.starts_with("language_server") && antigravity {
-        return Some((Harness::Antigravity, true));
-    }
-    if a0 == "agy" {
-        return Some((Harness::Antigravity, false));
-    }
-    None
+    let antigravity = a0.to_ascii_lowercase().contains("antigravity");
+    Some(if is("claude") {
+        ("claude", false)
+    } else if is("codex") {
+        ("codex", has("app-server") || has("exec-server"))
+    } else if is("opencode") {
+        ("opencode", has("serve"))
+    } else if is("gemini") {
+        ("gemini", false)
+    } else if base(a0).starts_with("language_server") && antigravity {
+        ("antigravity", true)
+    } else if is("agy") {
+        ("antigravity", false)
+    } else {
+        return None;
+    })
 }
 
 /// The session a call belongs to (the lease key, §10.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
-    pub harness: Harness,
+    /// One of [`HARNESSES`].
+    pub harness: &'static str,
     pub id: String,
     /// The nearest harness process; 0 for a shell.
     pub pid: u32,
@@ -149,8 +135,7 @@ pub fn session_from(chain: &[Proc], env: &dyn Fn(&str) -> Option<String>) -> Ses
                 .iter()
                 .find_map(|e| e.strip_prefix(&pre).map(str::to_owned))
         };
-        let id = harness
-            .session_vars()
+        let id = hints(harness)
             .iter()
             .find_map(|k| env(k).filter(|v| own(k).as_ref() != Some(v)))
             .unwrap_or_else(|| format!("pid-{}-{}", p.pid, p.start));
@@ -162,11 +147,14 @@ pub fn session_from(chain: &[Proc], env: &dyn Fn(&str) -> Option<String>) -> Ses
             daemon,
         };
     }
-    let id = env("OPENWARRANT_SESSION_ID")
-        .or_else(|| kernel_session().map(|s| format!("sid-{s}")))
+    let id = env(hints("shell")[0])
+        .or_else(|| {
+            let sid = stat_fields(std::process::id())?.get(3)?.parse::<u32>().ok();
+            sid.filter(|s| *s > 0).map(|s| format!("sid-{s}"))
+        })
         .unwrap_or_else(|| "sid-UNKNOWN".into());
     Session {
-        harness: Harness::Shell,
+        harness: "shell",
         id,
         pid: 0,
         start: 0,
@@ -185,14 +173,6 @@ fn stat_fields(pid: u32) -> Option<Vec<String>> {
 /// A process's start time, or None when it does not exist.
 pub fn proc_start(pid: u32) -> Option<u64> {
     stat_fields(pid)?.get(19)?.parse().ok()
-}
-
-fn kernel_session() -> Option<u32> {
-    stat_fields(std::process::id())?
-        .get(3)?
-        .parse()
-        .ok()
-        .filter(|s| *s > 0)
 }
 
 /// One process from `/proc`, or None when it does not exist.
@@ -221,28 +201,33 @@ pub fn read_proc(pid: u32) -> Option<Proc> {
     })
 }
 
-/// A held lease: who took the work, where.
+/// A held lease: the session that took the work, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lease {
-    pub harness: String,
-    pub session: String,
-    pub pid: u32,
-    pub start: u64,
-    pub daemon: bool,
+    pub session: Session,
     pub worktree: PathBuf,
     /// Unix seconds; a shell's lease ends here. 0 for a harness lease.
     pub expires: u64,
 }
 
 impl Lease {
+    fn of(session: &Session, worktree: &Path, now: u64) -> Lease {
+        let shell = session.harness == "shell";
+        Lease {
+            session: session.clone(),
+            worktree: worktree.to_path_buf(),
+            expires: if shell { now + SHELL_LEASE_SECS } else { 0 },
+        }
+    }
     fn render(&self) -> String {
+        let s = &self.session;
         format!(
             "harness={}\nsession={}\npid={}\nstart={}\ndaemon={}\nworktree={}\nexpires={}\n",
-            self.harness,
-            self.session,
-            self.pid,
-            self.start,
-            self.daemon,
+            s.harness,
+            s.id,
+            s.pid,
+            s.start,
+            s.daemon,
             self.worktree.display(),
             self.expires
         )
@@ -252,33 +237,21 @@ impl Lease {
             text.lines()
                 .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
         };
-        Some(Lease {
-            harness: get("harness")?.into(),
-            session: get("session")?.into(),
+        let session = Session {
+            harness: HARNESSES.into_iter().find(|h| Some(*h) == get("harness"))?,
+            id: get("session")?.into(),
             pid: get("pid")?.parse().ok()?,
             start: get("start")?.parse().ok()?,
             daemon: get("daemon")? == "true",
+        };
+        Some(Lease {
+            session,
             worktree: get("worktree")?.into(),
             expires: get("expires")?.parse().ok()?,
         })
     }
-    fn is(&self, s: &Session) -> bool {
-        self.harness == s.harness.name() && self.session == s.id
-    }
-    fn of(s: &Session, worktree: &Path, now: u64) -> Lease {
-        Lease {
-            harness: s.harness.name().into(),
-            session: s.id.clone(),
-            pid: s.pid,
-            start: s.start,
-            daemon: s.daemon,
-            worktree: worktree.to_path_buf(),
-            expires: if s.harness == Harness::Shell {
-                now + SHELL_LEASE_SECS
-            } else {
-                0
-            },
-        }
+    fn is(&self, me: &Session) -> bool {
+        self.session.harness == me.harness && self.session.id == me.id
     }
 }
 
@@ -299,22 +272,17 @@ pub fn now() -> u64 {
 /// §10.1. A removed worktree ends a lease; a shell lease ends at `expires`;
 /// a daemon's is UNKNOWN; otherwise the process must exist with its start time.
 pub fn liveness(lease: &Lease, now: u64) -> Liveness {
-    if !lease.worktree.exists() {
-        return Liveness::Dead;
-    }
-    if lease.harness == Harness::Shell.name() {
-        return if now < lease.expires {
-            Liveness::Live
-        } else {
-            Liveness::Dead
-        };
-    }
-    if lease.daemon {
-        return daemon_liveness(lease);
-    }
-    match proc_start(lease.pid) {
-        Some(s) if s == lease.start => Liveness::Live,
-        _ => Liveness::Dead,
+    let s = &lease.session;
+    if !lease.worktree.exists() || (s.harness == "shell" && now >= lease.expires) {
+        Liveness::Dead
+    } else if s.harness == "shell" {
+        Liveness::Live
+    } else if s.daemon {
+        daemon_liveness(lease)
+    } else if proc_start(s.pid) == Some(s.start) {
+        Liveness::Live
+    } else {
+        Liveness::Dead
     }
 }
 
@@ -331,18 +299,19 @@ fn lease_path(git: &Git, id: &str) -> Result<PathBuf, Refusal> {
     Ok(git.local_dir("leases")?.join(id))
 }
 
-/// The lease on `id`, if any. An unreadable lease file is UNKNOWN.
-pub fn lease(git: &Git, id: &str) -> Result<Option<(Option<Lease>, Liveness)>, Refusal> {
+/// The lease on `id` and its liveness, if any. A lease file that does not
+/// parse is refused (`lease.unreadable`): it is never taken over.
+pub fn lease(git: &Git, id: &str) -> Result<Option<(Lease, Liveness)>, Refusal> {
     let Ok(text) = std::fs::read_to_string(lease_path(git, id)?) else {
         return Ok(None);
     };
-    Ok(Some(match Lease::parse(&text) {
-        Some(l) => {
-            let live = liveness(&l, now());
-            (Some(l), live)
-        }
-        None => (None, Liveness::Unknown),
-    }))
+    match Lease::parse(&text) {
+        Some(l) => Ok(Some((l.clone(), liveness(&l, now())))),
+        None => refuse(
+            "lease.unreadable",
+            format!("the lease on {id} does not parse"),
+        ),
+    }
 }
 
 /// Whether a session holds `id` now (the `taken` state, §7.1).
@@ -405,13 +374,11 @@ pub fn take(
         Took::New
     } else {
         match lease(git, id)? {
-            Some((Some(l), _)) if l.is(me) => Took::Already,
-            Some((l, Liveness::Dead)) => Took::Ended(l),
+            Some((l, _)) if l.is(me) => Took::Already,
+            Some((l, Liveness::Dead)) => Took::Ended(Some(l)),
             None => Took::Ended(None),
             Some((l, live)) => {
-                let who = l.map_or("an unreadable lease".into(), |l| {
-                    format!("{} session {}", l.harness, l.session)
-                });
+                let who = format!("{} session {}", l.session.harness, l.session.id);
                 let mut r = Refusal::new("take.held", format!("{id} is held by {who} ({live:?})"));
                 r.other = Some(id.to_owned());
                 return Err(r);
@@ -420,19 +387,6 @@ pub fn take(
     };
     write_lease(git, id, &Lease::of(me, worktree, now()))?;
     Ok(took)
-}
-
-/// Renew `me`'s lease on `id` (each call of a shell session). False when
-/// `me` does not hold it.
-pub fn renew(git: &Git, id: &str, me: &Session) -> Result<bool, Refusal> {
-    let _lock = locked(git, id)?;
-    match lease(git, id)? {
-        Some((Some(l), _)) if l.is(me) => {
-            write_lease(git, id, &Lease::of(me, &l.worktree, now()))?;
-            Ok(true)
-        }
-        _ => Ok(false),
-    }
 }
 
 /// End the lease on `id` (the work closed). Nothing reads it afterwards.
