@@ -284,10 +284,10 @@ impl Evaluator<'_> {
         let Some(g) = &self.ground else {
             return Some(unknown(verify::NONE));
         };
-        if let (Some(cache), Some(tree)) = (g.cache, g.tree) {
-            if cache.hit(&claim.cache_key(), tree) {
-                return Some((Outcome::Pass, format!("{}: cached", claim.key), None));
-            }
+        if let (Some(cache), Some(tree)) = (g.cache, g.tree)
+            && cache.hit(&claim.cache_key(), tree)
+        {
+            return Some((Outcome::Pass, format!("{}: cached", claim.key), None));
         }
         match g.verify.map(|v| &v.config) {
             None => Some(unknown(verify::NONE)),
@@ -342,10 +342,10 @@ impl Evaluator<'_> {
                 program: run.program.clone(),
                 usage: usage.take(),
             });
-            if verdict.outcome == Outcome::Pass {
-                if let Some(cache) = g.cache {
-                    cache.store(&c.cache_key(), tree);
-                }
+            if verdict.outcome == Outcome::Pass
+                && let Some(cache) = g.cache
+            {
+                cache.store(&c.cache_key(), tree);
             }
         }
     }
