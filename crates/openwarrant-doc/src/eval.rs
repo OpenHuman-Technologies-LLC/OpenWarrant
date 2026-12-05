@@ -60,10 +60,25 @@ impl fmt::Display for Outcome {
 pub struct CondResult {
     pub key: String,
     pub kind: String,
+    /// What the condition names: a command, a claim, a signer entry.
+    pub subject: String,
     pub outcome: Outcome,
     pub detail: String,
     pub refusal: Option<&'static str>,
+    /// A command that ran: how long, and the tail of its stdout and stderr
+    /// interleaved. None for a reused PASS or a condition that runs nothing.
+    pub ran: Option<Ran>,
 }
+
+/// A command's run: its duration and the last [`KEEP`] bytes of its output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ran {
+    pub took: Duration,
+    pub output: Vec<u8>,
+}
+
+/// One evaluation before it is keyed: outcome, why, and the run if any.
+type Eval = (Outcome, String, Option<Ran>);
 
 /// Who evaluates, where, and for how long each command may run.
 pub struct Evaluator<'a> {
@@ -110,14 +125,21 @@ impl Evaluator<'_> {
                 Some(i) => format!("{}.{kind}[{i}]", phase.key()),
                 None => format!("{}.{kind}", phase.key()),
             };
-            let mut push = |key: String, (outcome, detail): (Outcome, String), refusal| {
+            let mut push = |key: String, subject: String, (outcome, detail, ran): Eval, refusal| {
                 out.push(CondResult {
                     key,
                     kind: kind.clone(),
+                    subject,
                     outcome,
                     detail,
                     refusal,
+                    ran,
                 })
+            };
+            let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+            let field = |v: &Value, k: &str| {
+                let t = v.as_table().and_then(|t| t.get(k));
+                t.and_then(Value::as_str).unwrap_or("").to_owned()
             };
             let items = value
                 .as_array()
@@ -128,15 +150,15 @@ impl Evaluator<'_> {
                 "run" => items
                     .iter()
                     .enumerate()
-                    .for_each(|(i, v)| push(at(Some(i)), self.run(v.as_str()), None)),
+                    .for_each(|(i, v)| push(at(Some(i)), text(v), self.run(v.as_str()), None)),
                 "bench" => items
                     .iter()
                     .enumerate()
-                    .for_each(|(i, v)| push(at(Some(i)), self.bench(v), None)),
+                    .for_each(|(i, v)| push(at(Some(i)), field(v, "metric"), self.bench(v), None)),
                 "prove" => {
                     for (i, v) in items.iter().enumerate() {
                         let (result, refusal) = self.prove(v);
-                        push(at(Some(i)), result, refusal);
+                        push(at(Some(i)), field(v, "claim"), result, refusal);
                     }
                 }
                 "sign" if self.ground.is_some() => {
@@ -150,7 +172,7 @@ impl Evaluator<'_> {
                         let entry = v.as_str().unwrap_or("");
                         let (o, why, refusal) =
                             sign::evaluate(g.git, g.events, g.signers, entry, phase, current);
-                        push(at(Some(i)), (o, why), refusal);
+                        push(at(Some(i)), entry.into(), (o, why, None), refusal);
                     }
                 }
                 "ci" | "sign" => {
@@ -159,10 +181,13 @@ impl Evaluator<'_> {
                     } else {
                         "no signer is configured and no record is read in this stage"
                     };
-                    (0..items.len()).for_each(|i| push(at(Some(i)), unknown(why), None));
+                    for (i, v) in items.iter().enumerate() {
+                        push(at(Some(i)), text(v), unknown(why), None);
+                    }
                 }
                 "review" => push(
                     at(None),
+                    field(value, "by"),
                     unknown("review verdicts live in the record, not read in this stage"),
                     None,
                 ),
@@ -170,6 +195,7 @@ impl Evaluator<'_> {
                     for name in value.as_table().into_iter().flat_map(|t| t.keys()) {
                         push(
                             format!("{}.{name}", at(None)),
+                            name.clone(),
                             unknown("extension condition unknown to this reader"),
                             None,
                         );
@@ -177,6 +203,7 @@ impl Evaluator<'_> {
                 }
                 _ => push(
                     at(None),
+                    kind.clone(),
                     unknown("condition key unknown to this reader (§4.7)"),
                     None,
                 ),
@@ -185,7 +212,7 @@ impl Evaluator<'_> {
         out
     }
 
-    fn run(&self, cmd: Option<&str>) -> (Outcome, String) {
+    fn run(&self, cmd: Option<&str>) -> Eval {
         let Some(cmd) = cmd else {
             return unknown("not a command");
         };
@@ -195,25 +222,33 @@ impl Evaluator<'_> {
             .and_then(|g| Some((g.cache?, g.tree?, g.rerun)));
         if let Some((cache, tree, rerun)) = reuse {
             if cache.hit(cmd, tree) {
-                return (Outcome::Pass, format!("{cmd}: cached"));
+                return (Outcome::Pass, format!("{cmd}: cached"), None);
             }
             if !rerun {
                 return unknown(&format!("{cmd}: no PASS for this tree, not rerun"));
             }
         }
-        match sh(cmd, self.root, self.timeout) {
-            Ok((true, _)) => {
+        let started = Instant::now();
+        let ran = |output: String| {
+            let took = started.elapsed();
+            Some(Ran {
+                took,
+                output: output.into_bytes(),
+            })
+        };
+        match sh(cmd, self.root, self.timeout, true) {
+            Ok((true, out)) => {
                 if let Some((cache, tree, _)) = reuse {
                     cache.store(cmd, tree);
                 }
-                (Outcome::Pass, format!("{cmd}: exit 0"))
+                (Outcome::Pass, format!("{cmd}: exit 0"), ran(out))
             }
-            Ok((false, _)) => (Outcome::Fail, format!("{cmd}: nonzero exit")),
+            Ok((false, out)) => (Outcome::Fail, format!("{cmd}: nonzero exit"), ran(out)),
             Err(e) => unknown(&format!("{cmd}: {e}")),
         }
     }
 
-    fn prove(&self, v: &Value) -> ((Outcome, String), Option<&'static str>) {
+    fn prove(&self, v: &Value) -> (Eval, Option<&'static str>) {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k)).and_then(Value::as_str);
         match (field("cmd"), field("agent")) {
@@ -230,7 +265,7 @@ impl Evaluator<'_> {
         }
     }
 
-    fn bench(&self, v: &Value) -> (Outcome, String) {
+    fn bench(&self, v: &Value) -> Eval {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k));
         let (Some(cmd), Some(metric), Some(target), Some(dir)) = (
@@ -241,27 +276,32 @@ impl Evaluator<'_> {
         ) else {
             return unknown("bench needs cmd, metric, target and direction");
         };
-        let stdout = match sh(cmd, self.root, self.timeout) {
+        let stdout = match sh(cmd, self.root, self.timeout, false) {
             Ok((true, out)) => out,
-            Ok((false, _)) => return (Outcome::Fail, format!("{cmd}: nonzero exit")),
+            Ok((false, _)) => return (Outcome::Fail, format!("{cmd}: nonzero exit"), None),
             Err(e) => return unknown(&format!("{cmd}: {e}")),
         };
         let Some(value) = metric_value(&stdout, metric) else {
             return unknown(&format!("{cmd}: no {metric} on the last line"));
         };
         match compare(dir, value, target) {
-            Some(true) => (Outcome::Pass, format!("{metric} = {value} {dir} {target}")),
+            Some(true) => (
+                Outcome::Pass,
+                format!("{metric} = {value} {dir} {target}"),
+                None,
+            ),
             Some(false) => (
                 Outcome::Fail,
                 format!("{metric} = {value}, not {dir} {target}"),
+                None,
             ),
             None => unknown(&format!("direction {dir:?} unknown")),
         }
     }
 }
 
-fn unknown(why: &str) -> (Outcome, String) {
-    (Outcome::Unknown, why.to_owned())
+fn unknown(why: &str) -> Eval {
+    (Outcome::Unknown, why.to_owned(), None)
 }
 
 /// `value <dir> target`, or None for a direction that is not one of
@@ -294,21 +334,36 @@ fn metric_value(stdout: &str, metric: &str) -> Option<f64> {
 /// Keep at most this much of a command's stdout: enough for a metric line.
 const KEEP: usize = 64 * 1024;
 
-/// Run `sh -c cmd` in `root`. Ok((success, stdout tail)), or Err when it could
-/// not start or did not finish in time. On timeout its process group is
-/// killed, so a command's own children do not outlive it.
-fn sh(cmd: &str, root: &Path, timeout: Duration) -> Result<(bool, String), String> {
-    let mut child = Command::new("sh")
+/// Run `sh -c cmd` in `root`. Ok((success, output tail)), or Err when it could
+/// not start or did not finish in time. With `merge` the tail is stdout and
+/// stderr interleaved, as a terminal shows them (what `war done` prints on a
+/// FAIL); without it, stdout alone (a bench's metric line). On timeout its
+/// process group is killed, so a command's own children do not outlive it.
+fn sh(cmd: &str, root: &Path, timeout: Duration, merge: bool) -> Result<(bool, String), String> {
+    let (reader, writer) = std::io::pipe().map_err(|e| format!("could not start: {e}"))?;
+    let err: Stdio = if merge {
+        writer
+            .try_clone()
+            .map_err(|e| format!("could not start: {e}"))?
+            .into()
+    } else {
+        Stdio::null()
+    };
+    let mut command = Command::new("sh");
+    command
         .arg("-c")
         .arg(cmd)
         .current_dir(root)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("could not start: {e}"))?;
-    let mut stdout = child.stdout.take().expect("piped");
+        .stdout(writer)
+        .stderr(err)
+        .process_group(0);
+    let spawned = command.spawn();
+    // The parent's copies of the write end must close, or the reader never
+    // sees end of file.
+    drop(command);
+    let mut child = spawned.map_err(|e| format!("could not start: {e}"))?;
+    let mut stdout = reader;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let (mut tail, mut buf) = (Vec::new(), [0u8; 8192]);
@@ -593,9 +648,11 @@ mod tests {
         let r = |kind: &str, outcome| CondResult {
             key: String::new(),
             kind: kind.into(),
+            subject: String::new(),
             outcome,
             detail: String::new(),
             refusal: None,
+            ran: None,
         };
         assert_eq!(state_to_take(&[]), State::Open);
         assert_eq!(

@@ -141,7 +141,10 @@ pub mod telemetry;
 pub mod ticket;
 pub mod timeline;
 pub mod tui;
+// Format 2.0's front end (#517): a 2.0 repository never reaches the 1.x
+// parser below.
 pub mod types;
+pub mod v2;
 pub mod verify;
 pub mod vfs;
 pub mod views;
@@ -3518,6 +3521,9 @@ enum Command {
 
 pub fn entrypoint() -> ExitCode {
     use clap::FromArgMatches;
+    if let Some(code) = v2::intercept() {
+        return code;
+    }
     let parsed = command()
         .try_get_matches()
         .and_then(|matches| Ok((Cli::from_arg_matches(&matches)?, matches)));

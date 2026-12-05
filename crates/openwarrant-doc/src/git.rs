@@ -129,6 +129,78 @@ impl Git {
         self.run(&args, Some(message.as_bytes()))
     }
 
+    /// The text of each blob, in order, through one `cat-file --batch`.
+    pub(crate) fn blobs<'a>(
+        &self,
+        oids: impl Iterator<Item = &'a str>,
+    ) -> Result<Vec<String>, Refusal> {
+        let input: String = oids.map(|o| format!("{o}\n")).collect();
+        let out = self.output(&["cat-file", "--batch"], Some(input.as_bytes()))?;
+        let (mut texts, mut rest) = (Vec::new(), &out.stdout[..]);
+        while let Some(nl) = rest.iter().position(|b| *b == b'\n') {
+            let head = String::from_utf8_lossy(&rest[..nl]).into_owned();
+            rest = &rest[nl + 1..];
+            let size = head.rsplit(' ').next().and_then(|s| s.parse().ok());
+            match size {
+                Some(size) if !head.ends_with(" missing") && size <= rest.len() => {
+                    texts.push(String::from_utf8_lossy(&rest[..size]).into_owned());
+                    rest = rest.get(size + 1..).unwrap_or_default();
+                }
+                _ => texts.push(String::new()),
+            }
+        }
+        Ok(texts)
+    }
+
+    /// Commit exactly `paths` as they are on disk (added, changed or
+    /// removed), leaving anything else staged as it was: `git commit --only`.
+    /// The commit is the user's (their identity when one is configured or in
+    /// the environment) and never signed. The repository's own hooks run: a
+    /// tool must not route around a guard the repository put there. False
+    /// when there was nothing to commit or git refused (a merge in progress,
+    /// a hook said no): the work goes on without the commit.
+    pub fn commit_paths(&self, paths: &[&str], message: &str) -> Result<bool, Refusal> {
+        let mut add = vec!["add", "-A", "--"];
+        add.extend(paths);
+        if !self.ok(&add)? {
+            return Ok(false);
+        }
+        let named = self.ok(&["config", "user.email"])?;
+        let mut args = vec![
+            "commit",
+            "-q",
+            "--no-gpg-sign",
+            "--only",
+            "-m",
+            message,
+            "--",
+        ];
+        args.extend(paths);
+        let mut c = self.cmd(&args);
+        for k in [
+            "GIT_AUTHOR_NAME",
+            "GIT_COMMITTER_NAME",
+            "GIT_AUTHOR_EMAIL",
+            "GIT_COMMITTER_EMAIL",
+        ] {
+            match std::env::var_os(k) {
+                Some(v) => {
+                    c.env(k, v);
+                }
+                None if named => {
+                    c.env_remove(k);
+                }
+                None => {}
+            }
+        }
+        let out = c
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| fail("git commit", e))?;
+        Ok(out.status.success())
+    }
+
     /// The tree of a commit.
     pub fn tree_of(&self, rev: &str) -> Result<String, Refusal> {
         self.run(&["rev-parse", &format!("{rev}^{{tree}}")], None)

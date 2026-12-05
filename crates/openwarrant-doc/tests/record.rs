@@ -815,9 +815,11 @@ fn cond(kind: &str, outcome: Outcome) -> CondResult {
     CondResult {
         key: kind.into(),
         kind: kind.into(),
+        subject: String::new(),
         outcome,
         detail: String::new(),
         refusal: None,
+        ran: None,
     }
 }
 

@@ -137,6 +137,21 @@ pub fn globs_overlap(a: &str, b: &str) -> bool {
     }
 }
 
+/// Whether `path` is inside `pattern` (§11.1): a glob matches by the rules
+/// above; a pattern with no glob character names that file or everything
+/// under that directory.
+pub fn path_in(pattern: &str, path: &str) -> bool {
+    let pattern = pattern.trim_end_matches('/');
+    if is_glob(pattern) {
+        glob_match(pattern.as_bytes(), path.as_bytes())
+    } else {
+        path == pattern
+            || path
+                .strip_prefix(pattern)
+                .is_some_and(|rest| rest.starts_with('/'))
+    }
+}
+
 fn glob_match(p: &[u8], s: &[u8]) -> bool {
     match p {
         [] => s.is_empty(),

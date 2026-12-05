@@ -1,0 +1,69 @@
+# shellcheck shell=bash
+# Helpers for the Format 2.0 plants (400-403), sourced by each.
+#
+# A 2.0 session is found by walking /proc parents to the nearest harness
+# process (lease.rs). A plant run from inside an agent harness would make
+# every call that harness's session, so `f2` runs `war` orphaned: its parent
+# exits first, and no harness process is its ancestor. The session is then
+# the plant's shell, or OPENWARRANT_SESSION_ID when one is given.
+
+F2_WAR="$REPO_ROOT/${WAR#./}"
+f2_ok()   { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
+f2_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
+F2_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE
+    -u OPENCODE_SESSION_ID -u OPENCODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID
+    -u GEMINI_SESSION_ID -u ANTIGRAVITY_CONVERSATION_ID -u OPENWARRANT_SESSION_ID
+    GIT_CONFIG_NOSYSTEM=1
+    GIT_AUTHOR_NAME=plant GIT_AUTHOR_EMAIL=plant@invalid GIT_COMMITTER_NAME=plant
+    GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1)
+
+# f2_scratch VAR: VAR set to a fresh scratch directory, removed with the
+# battery's scratch.
+f2_scratch() {
+    local d
+    d=$(mktemp -d) || { printf 'PLANT SETUP FAILED: mktemp\n' >&2; exit 9; }
+    SCRATCH_CORPORA+=("$d")
+    printf -v "$1" '%s' "$d"
+}
+
+# f2run DIR SESSION CMD...: CMD in DIR, orphaned, with OPENWARRANT_SESSION_ID
+# set to SESSION unless it is empty. Sets F2_OUT (the output),
+# F2_RAW (a file holding its exact bytes), F2_BYTES and F2_RC.
+F2_N=0
+f2run() {
+    local d=$1 s=$2; shift 2
+    F2_N=$((F2_N + 1))
+    local f="$F2_T/out.$F2_N"
+    /usr/bin/rm -f "$f" "$f.rc"
+    (cd "$d" && "${F2_ENV[@]}" ${s:+OPENWARRANT_SESSION_ID=$s} \
+        bash -c '"$@" >"$0" 2>&1 </dev/null; echo $? >"$0.rc"' "$f" "$@" &)
+    local i=0
+    while [[ ! -s "$f.rc" && $i -lt 1800 ]]; do sleep 0.05; i=$((i + 1)); done
+    F2_RC=$(cat "$f.rc" 2>/dev/null || echo timeout)
+    F2_RAW=$f
+    F2_OUT=$(cat "$f")
+    F2_BYTES=$(wc -c <"$f")
+}
+f2() { local d=$1 s=$2; shift 2; f2run "$d" "$s" "$F2_WAR" "$@"; }
+
+# f2_repo DIR: a git repository with one commit, set up by `war init --format 2`.
+f2_repo() {
+    local d=$1
+    mkdir -p "$d/src" && echo a >"$d/src/a.txt" && printf '# Demo\n' >"$d/README.md"
+    (cd "$d" && "${F2_ENV[@]}" git init -q -b main && "${F2_ENV[@]}" git add -A \
+        && "${F2_ENV[@]}" git -c commit.gpgsign=false commit -qm seed) >/dev/null 2>&1 \
+        || { printf 'PLANT SETUP FAILED: git init in %s\n' "$d" >&2; exit 9; }
+    f2 "$d" "" init --format 2
+    [[ $F2_RC == 0 ]] || { printf 'PLANT SETUP FAILED: war init --format 2: %s\n' "$F2_OUT" >&2; exit 9; }
+}
+
+# f2_git DIR ARGS...: git in DIR with the plant's identity, never signing.
+f2_git() { local d=$1; shift; (cd "$d" && "${F2_ENV[@]}" git -c commit.gpgsign=false "$@"); }
+
+# f2_budget FILE LIMIT: true when FILE holds at most LIMIT bytes.
+f2_budget() { [[ $(wc -c <"$1") -le $2 ]]; }
+
+# f2_id TEXT: the first id in TEXT.
+f2_id() { grep -oE '[A-Z][A-Z0-9]*-[0-9A-HJKMNP-TV-Z]{4,}' <<<"$1" | head -1; }
+
+f2_scratch F2_T

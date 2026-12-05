@@ -389,6 +389,30 @@ pub fn take(
     Ok(took)
 }
 
+/// The ids whose live lease `me` holds, sorted: what `war done` with no id
+/// finishes.
+pub fn held_by(git: &Git, me: &Session) -> Result<Vec<String>, Refusal> {
+    let mut ids = Vec::new();
+    for e in std::fs::read_dir(git.local_dir("leases")?)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.contains('.') {
+            continue;
+        }
+        if let Ok(Some((l, live))) = lease(git, &name)
+            && l.is(me)
+            && live != Liveness::Dead
+        {
+            ids.push(name);
+        }
+    }
+    ids.sort();
+    Ok(ids)
+}
+
 /// End the lease on `id` (the work closed). Nothing reads it afterwards.
 pub fn release(git: &Git, id: &str) -> Result<(), Refusal> {
     let _lock = locked(git, id)?;

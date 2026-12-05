@@ -616,6 +616,18 @@ paths = [".claude/hooks/stop-check.sh"]
 plants = ["73-plugin.sh", "144-notify.sh", "352-resources-cleanup.sh"]
 
 [[rule]]
+name = "format 2.0 verbs"
+paths = [
+    "crates/openwarrant-doc/src/**", "crates/openwarrant-doc/Cargo.toml",
+    "crates/openwarrant-cli/src/v2.rs", "crates/openwarrant-cli/src/mcp/v2.rs",
+    "conformance/format-2/**",
+]
+plants = [
+    "400-format2-loop.sh", "401-format2-repeat.sh", "402-format2-stale-refs.sh",
+    "403-format2-v1-untouched.sh",
+]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]
