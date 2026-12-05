@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The record (§8): one chain of empty-tree event commits per open document
+//! at `refs/ow/<id>`, folded into `refs/ow/archive` when it closes. Appends
+//! are compare-and-swap; a lost swap re-reads the chain and retries, so two
+//! racing writers both land. Nothing else is the record.
+
+use crate::{Outcome, Refusal, State, git::Git, refuse};
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+
+pub const ARCHIVE: &str = "refs/ow/archive";
+/// Lost swaps tolerated before an append or fold gives up.
+const RETRIES: usize = 256;
+/// Output lines a result keeps (§8.2).
+pub const TAIL: usize = 20;
+
+/// One event: its type and every line after the first, in order and
+/// verbatim, so lines this reader does not know survive (§8.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    pub kind: String,
+    pub lines: Vec<String>,
+}
+
+/// An event with the commit that carries it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recorded {
+    pub oid: String,
+    pub event: Event,
+}
+
+/// A value on one line: control characters become spaces (Appendix A).
+fn clean(v: &str) -> String {
+    v.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+impl Event {
+    /// `ow-event: <kind>` with `id:`.
+    pub fn new(kind: &str, id: &str) -> Event {
+        Event {
+            kind: kind.into(),
+            lines: vec![format!("id: {id}")],
+        }
+    }
+
+    /// Add `key: value`.
+    pub fn with(mut self, key: &str, value: &str) -> Event {
+        self.lines.push(format!("{key}: {}", clean(value)));
+        self
+    }
+
+    /// The first value of `key`.
+    pub fn field(&self, key: &str) -> Option<&str> {
+        self.lines
+            .iter()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix(": "))
+    }
+
+    /// A commit message. One not starting `ow-event: ` keeps every line,
+    /// with an empty kind.
+    pub fn parse(msg: &str) -> Event {
+        let msg = msg.strip_suffix('\n').unwrap_or(msg);
+        let mut lines = msg.split('\n').map(str::to_owned);
+        let first = lines.next().unwrap_or_default();
+        match first.strip_prefix("ow-event: ") {
+            Some(kind) => Event {
+                kind: kind.to_owned(),
+                lines: lines.collect(),
+            },
+            None => Event {
+                kind: String::new(),
+                lines: std::iter::once(first).chain(lines).collect(),
+            },
+        }
+    }
+
+    pub fn render(&self) -> String {
+        let mut s = format!("ow-event: {}\n", self.kind);
+        for l in &self.lines {
+            s.push_str(l);
+            s.push('\n');
+        }
+        s
+    }
+}
+
+/// The lines recording one result (§8.2): `<kind>: <subject> | <outcome> |
+/// <seconds>s | sha256:<digest of the whole output>` then at most [`TAIL`]
+/// `tail:` lines. `ran = None` is a reused PASS: `| PASS | cached` (§8.4).
+pub fn result_lines(
+    kind: &str,
+    subject: &str,
+    outcome: Outcome,
+    ran: Option<(std::time::Duration, &[u8])>,
+) -> Vec<String> {
+    let subject = clean(subject);
+    let Some((took, output)) = ran else {
+        return vec![format!("{kind}: {subject} | {outcome} | cached")];
+    };
+    let digest = hex(&Sha256::digest(output));
+    let mut v = vec![format!(
+        "{kind}: {subject} | {outcome} | {:.1}s | sha256:{digest}",
+        took.as_secs_f64()
+    )];
+    let text = String::from_utf8_lossy(output);
+    let all: Vec<&str> = text.lines().collect();
+    let tail = &all[all.len().saturating_sub(TAIL)..];
+    v.extend(tail.iter().map(|l| format!("tail: {}", clean(l))));
+    v
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub(crate) fn nanos() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos())
+}
+
+fn chain_ref(id: &str) -> String {
+    format!("refs/ow/{id}")
+}
+
+/// Append an event to `refs/ow/<id>`; the new event commit's id. Refused
+/// for a document whose chain is already in the archive (`record.closed`).
+pub fn append(git: &Git, id: &str, event: &Event) -> Result<String, Refusal> {
+    let r = chain_ref(id);
+    let msg = event.render();
+    for _ in 0..RETRIES {
+        let old = git.resolve(&r)?;
+        if old.is_none() && archived(git, id)?.is_some() {
+            return refuse(
+                "record.closed",
+                format!("{id} is closed; its chain is archived"),
+            );
+        }
+        let parents: Vec<&str> = old.iter().map(String::as_str).collect();
+        let new = git.commit(&parents, &msg)?;
+        if git.swap(&r, &new, old.as_deref())? {
+            return Ok(new);
+        }
+    }
+    refuse("record.contended", format!("{r}: {RETRIES} swaps lost"))
+}
+
+/// The head of `id`'s chain in the archive, if it was folded.
+pub fn archived(git: &Git, id: &str) -> Result<Option<String>, Refusal> {
+    if git.resolve(ARCHIVE)?.is_none() {
+        return Ok(None);
+    }
+    let log = git.run(
+        &[
+            "log",
+            "--first-parent",
+            "--merges",
+            "--format=%P%x09%s",
+            ARCHIVE,
+        ],
+        None,
+    )?;
+    let want = format!("ow-archive: {id}");
+    Ok(log.lines().find_map(|l| {
+        let (parents, subject) = l.split_once('\t')?;
+        (subject == want).then(|| parents.split(' ').nth(1).map(str::to_owned))?
+    }))
+}
+
+/// Every event of `id`, oldest first, from its chain or else the archive.
+/// A document with neither has no record here: `record.not-fetched` (§8.5),
+/// never an empty history.
+pub fn events(git: &Git, id: &str) -> Result<Vec<Recorded>, Refusal> {
+    let head = match git.resolve(&chain_ref(id))? {
+        Some(h) => h,
+        None => archived(git, id)?
+            .ok_or_else(|| Refusal::new("record.not-fetched", format!("no record of {id} here")))?,
+    };
+    let out = git.output(&["log", "--reverse", "-z", "--format=%H%n%B", &head], None)?;
+    if !out.status.success() {
+        return refuse(
+            "git",
+            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        );
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(text
+        .split('\0')
+        .filter(|c| !c.is_empty())
+        .filter_map(|c| {
+            let (oid, msg) = c.split_once('\n')?;
+            Some(Recorded {
+                oid: oid.to_owned(),
+                event: Event::parse(msg),
+            })
+        })
+        .collect())
+}
+
+/// Fold `id`'s chain into the archive (§8.3): a merge of the archive head
+/// and the chain head, swapped in, then the chain ref deleted only if it
+/// still names that head. An event appended meanwhile is folded on the
+/// next turn, so none is lost.
+pub fn fold(git: &Git, id: &str) -> Result<(), Refusal> {
+    let r = chain_ref(id);
+    for _ in 0..RETRIES {
+        let Some(head) = git.resolve(&r)? else {
+            return match archived(git, id)? {
+                Some(_) => Ok(()),
+                None => refuse("record.not-fetched", format!("no record of {id} here")),
+            };
+        };
+        let Some(arch) = git.resolve(ARCHIVE)? else {
+            let root = git.commit(&[], "ow-archive: root\n")?;
+            git.swap(ARCHIVE, &root, None)?;
+            continue;
+        };
+        if !git.test(&["merge-base", "--is-ancestor", &head, &arch])? {
+            let merge = git.commit(&[&arch, &head], &format!("ow-archive: {id}\n"))?;
+            if !git.swap(ARCHIVE, &merge, Some(&arch))? {
+                continue;
+            }
+        }
+        if git.delete(&r, &head)? {
+            return Ok(());
+        }
+    }
+    refuse(
+        "record.contended",
+        format!("{ARCHIVE}: {RETRIES} swaps lost"),
+    )
+}
+
+/// The state a closing event gives (§7.3): the last `done`, `dropped` or
+/// `superseded`.
+pub fn closing(events: &[Recorded]) -> Option<State> {
+    events
+        .iter()
+        .rev()
+        .find_map(|r| match r.event.kind.as_str() {
+            "done" => Some(State::Done),
+            "dropped" => Some(State::Dropped),
+            "superseded" => Some(State::Superseded),
+            _ => None,
+        })
+}
+
+/// Whether `id` is done, read from the record (an `after` id, §7.1).
+pub fn is_done(git: &Git, id: &str) -> Result<bool, Refusal> {
+    Ok(closing(&events(git, id)?) == Some(State::Done))
+}
+
+/// Reused PASS results keyed by (command, tree), local under the common git
+/// dir (§8.4). A record write changes no tree, so it stales nothing; a
+/// source change does.
+pub struct PassCache {
+    dir: PathBuf,
+}
+
+impl PassCache {
+    pub fn open(git: &Git) -> Result<PassCache, Refusal> {
+        Ok(PassCache {
+            dir: git.local_dir("pass")?,
+        })
+    }
+    fn path(&self, cmd: &str, tree: &str) -> PathBuf {
+        let key = Sha256::digest(format!("{cmd}\0{tree}"));
+        self.dir.join(hex(&key))
+    }
+    pub fn hit(&self, cmd: &str, tree: &str) -> bool {
+        self.path(cmd, tree).exists()
+    }
+    pub fn store(&self, cmd: &str, tree: &str) {
+        let _ = std::fs::write(self.path(cmd, tree), format!("{cmd}\n{tree}\n"));
+    }
+}

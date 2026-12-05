@@ -1,0 +1,4 @@
+{
+  "derived": "blocked",
+  "note": "OW-BBBB has results but no closing done event, so OW-AAAA may not be taken"
+}

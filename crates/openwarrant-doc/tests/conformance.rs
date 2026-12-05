@@ -3,7 +3,10 @@
 //! A key in `expected.json` this runner does not know fails the case, so an
 //! expectation can never be silently skipped.
 
-use openwarrant_doc::{Doc, Evaluator, Phase, check_new, state_after_done, state_to_take};
+use openwarrant_doc::record::{self, Event};
+use openwarrant_doc::{
+    Doc, Evaluator, Facts, Git, Phase, check_new, derive, state_after_done, state_to_take,
+};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -50,6 +53,7 @@ fn run(case: &Path) -> Vec<String> {
         timeout: Duration::from_secs(30),
         session,
         performer: "performer",
+        ground: None,
     };
     let doc = &docs[0];
 
@@ -63,6 +67,7 @@ fn run(case: &Path) -> Vec<String> {
             "evaluated_by_performer",
             "new_refused",
             "names",
+            "derived",
             "note",
         ];
         if !known.contains(&key.as_str()) {
@@ -108,6 +113,10 @@ fn run(case: &Path) -> Vec<String> {
         return bad;
     }
 
+    if let Some(want) = exp.get("derived") {
+        check(&mut bad, "derived", s(&derived(case, &docs)), want);
+        return bad;
+    }
     assert_eq!(
         docs.len(),
         1,
@@ -178,10 +187,84 @@ fn run(case: &Path) -> Vec<String> {
     bad
 }
 
+/// The first document's state (§7.1), derived from the case's `work/` and a
+/// throwaway git repository holding `record/<id>/*` as event chains, in file
+/// order. A chain whose last event closes it is folded into the archive, so
+/// the state is read back from there. No lease is held.
+fn derived(case: &Path, docs: &[Doc]) -> String {
+    let dir = std::env::temp_dir().join(format!(
+        "ow-doc-conformance-{}-{}",
+        std::process::id(),
+        case.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = Git::new(&dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .arg(&dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(init.success());
+    let mut chains: Vec<_> = std::fs::read_dir(case.join("record"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    chains.sort();
+    for chain in chains {
+        let id = chain.file_name().unwrap().to_string_lossy().into_owned();
+        let mut files: Vec<_> = std::fs::read_dir(&chain)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        files.sort();
+        for f in files {
+            let event = Event::parse(&std::fs::read_to_string(f).unwrap());
+            record::append(&git, &id, &event).unwrap();
+        }
+        if record::closing(&record::events(&git, &id).unwrap()).is_some() {
+            record::fold(&git, &id).unwrap();
+        }
+    }
+    let doc = &docs[0];
+    let id = doc.id().unwrap();
+    let events = record::events(&git, id).unwrap();
+    let after = doc.header.get("after").and_then(|v| v.as_array());
+    let after_done = after
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .all(|a| record::is_done(&git, a).unwrap_or(false));
+    let superseded = docs
+        .iter()
+        .any(|d| d.header.get("supersedes").and_then(|v| v.as_str()) == Some(id));
+    let start = Evaluator {
+        root: case,
+        timeout: Duration::from_secs(30),
+        session: "verifier",
+        performer: "performer",
+        ground: None,
+    }
+    .evaluate(doc, Phase::Start);
+    let state = derive(&Facts {
+        events: &events,
+        superseded,
+        after_done,
+        start: &start,
+        done: None,
+        held: false,
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+    state.to_string()
+}
+
 #[test]
 fn every_format_2_case_conforms() {
     let cases = cases();
-    assert!(cases.len() >= 9, "found {} cases", cases.len());
+    assert!(cases.len() >= 13, "found {} cases", cases.len());
     let failures: Vec<String> = cases
         .iter()
         .flat_map(|c| {
