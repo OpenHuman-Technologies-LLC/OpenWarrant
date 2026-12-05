@@ -205,7 +205,7 @@ pub fn run(root: &Path, opts: Opts) -> Reply {
         }
     }
     if openwarrant_doc::work::is_format2_text(&text) {
-        return Reply::ok(None, "already on format 2\n");
+        return refresh(root, &text, &dirty, opts);
     }
     if !dirty.is_empty() {
         return refuse_dirty(&dirty);
@@ -220,6 +220,85 @@ pub fn run(root: &Path, opts: Opts) -> Reply {
         return Reply::ok(None, out);
     }
     apply(root, &plan, pending.as_deref())
+}
+
+/// The question capture files (#515) planned in: installed when `on`, else
+/// taken out. A file that does not parse, or is someone else's under the
+/// same name, is kept and named.
+fn capture(root: &Path, on: bool, p: &mut Plan) {
+    let (changes, kept) = openwarrant_doc::capture::plan(root, on);
+    for (rel, text) in changes {
+        let verb = match (&text, root.join(&rel).exists()) {
+            (None, _) => "remove",
+            (Some(_), true) => "edit",
+            (Some(_), false) => "add",
+        };
+        p.lines.push(format!("{verb} {rel}: question capture"));
+        p.writes.push((rel, text));
+    }
+    for k in kept {
+        p.lines.push(format!("keep {k}"));
+    }
+}
+
+/// `war upgrade` in a 2.0 repository: bring the question capture files up
+/// to date (or take them out when `[questions] capture = false`), in one
+/// commit of those files only. Nothing to do: `already on format 2`.
+fn refresh(root: &Path, text: &str, dirty: &[String], opts: Opts) -> Reply {
+    let on = text
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|t| t.get("questions")?.get("capture")?.as_bool())
+        != Some(false);
+    let mut p = Plan::default();
+    capture(root, on, &mut p);
+    if p.writes.is_empty() {
+        let kept: String = p.lines.iter().map(|l| format!("{l}\n")).collect();
+        return Reply::ok(None, format!("{kept}already on format 2\n"));
+    }
+    let lines: String = p.lines.iter().map(|l| format!("{l}\n")).collect();
+    if opts.dry_run {
+        return Reply::ok(
+            None,
+            format!("{lines}dry run: {} changes; nothing written\n", p.changes()),
+        );
+    }
+    let mine: Vec<&String> = dirty
+        .iter()
+        .filter(|d| p.writes.iter().any(|(w, _)| w == *d))
+        .collect();
+    if !mine.is_empty() {
+        let mine: Vec<String> = mine.into_iter().cloned().collect();
+        return refuse_dirty(&mine);
+    }
+    if let Err(r) = openwarrant_doc::capture::apply(root, &p.writes) {
+        return fail(1, "upgrade.io", r.detail);
+    }
+    let paths: Vec<&str> = p.writes.iter().map(|(w, _)| w.as_str()).collect();
+    let git = openwarrant_doc::Git::new(root);
+    match git.commit_paths(&paths, "war upgrade: question capture files") {
+        Ok(true) => {
+            let sha = git_out(root, &["rev-parse", "--short", "HEAD"])
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            Reply::ok(
+                None,
+                format!(
+                    "{lines}question capture updated: {} changes in commit {sha}; undo: git revert {sha}\n",
+                    p.changes()
+                ),
+            )
+        }
+        _ => Reply::not(
+            1,
+            "upgrade.commit",
+            None,
+            format!(
+                "{lines}upgrade.commit: git commit refused; the changes are in the tree. \
+                 Commit them, or run war upgrade again\n"
+            ),
+        ),
+    }
 }
 
 /// `upgrade.dirty`, naming up to [`SHOWN`] paths.
@@ -493,6 +572,9 @@ fn plan(root: &Path, text: &str, head: &str, opts: Opts) -> Result<Plan, Reply> 
 
     // 4. Retired files.
     retired(root, &mut p);
+
+    // 5. Native question capture (#515), into this repository only.
+    capture(root, true, &mut p);
 
     // The configuration is written last, so an interrupted run still reads 1.x.
     p.writes

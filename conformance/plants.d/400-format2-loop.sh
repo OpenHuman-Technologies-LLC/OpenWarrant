@@ -16,7 +16,8 @@
 # - Every successful reply is at most 200 bytes (take's body aside), the
 #   agent block at most 6 lines, help lists only the 2.0 verbs. The budget
 #   reader refuses a planted 201-byte reply, a 7-line block and an extra verb.
-# - war mcp serves the six verbs and its text is the CLI's bytes.
+# - war mcp serves the six verbs and the question tools (#515), and its
+#   text is the CLI's bytes.
 
 echo "== format 2.0: the loop, its refusals and budgets (#517) =="
 source "$REPO_ROOT/conformance/format-2/lib.sh"
@@ -41,7 +42,7 @@ else
 fi
 
 l4_section() { awk '$0 == "Commands:" {f=1; next} /^[^ ]/ || /^$/ {f=0} f && /^  [a-z]/ {print $1}' <<<"$1" | tr '\n' ' ' | sed 's/ $//'; }
-L4_WANT="new take done ls log drop check init upgrade"
+L4_WANT="new take done ls log drop ask questions answer check init upgrade"
 f2 "$R" "" --help
 L4_HELP=$F2_OUT
 L4_PLANTED=$(sed 's/^  check /  frob     A planted verb\n  check /' <<<"$L4_HELP")
@@ -225,9 +226,9 @@ p.stdin.close(); p.wait(timeout=10)
 PY
 f2run "$R" "" timeout 60 python3 "$F2_T/mcp.py" "$F2_WAR" "$F2_T/mcp-ls.txt"
 L4_MCP=$F2_OUT
-if [[ $F2_RC == 0 && "$(head -1 <<<"$L4_MCP")" == "war_done war_drop war_log war_ls war_new war_take" \
+if [[ $F2_RC == 0 && "$(head -1 <<<"$L4_MCP")" == "war_answer war_ask war_done war_drop war_log war_ls war_new war_prompt war_questions war_take" \
     && "$(sed -n 2p <<<"$L4_MCP")" == "oh.war/report/v1 True" ]] && cmp -s "$L4_CLI_LS" "$F2_T/mcp-ls.txt"; then
-    f2_ok "war mcp serves the verbs, same bytes" "six tools, no signing tool; war_ls text = CLI ls bytes; json gives the envelope"
+    f2_ok "war mcp serves the verbs, same bytes" "six verbs and four question tools, no signing tool; war_ls text = CLI ls bytes; json gives the envelope"
 else
     f2_fail "war mcp serves the verbs, same bytes" "exit $F2_RC: $L4_MCP; cmp $(cmp "$L4_CLI_LS" "$F2_T/mcp-ls.txt" 2>&1)"
 fi

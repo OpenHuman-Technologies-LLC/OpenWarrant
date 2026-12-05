@@ -640,6 +640,19 @@ plants = [
 ]
 
 [[rule]]
+name = "question routing (#515)"
+paths = [
+    "crates/openwarrant-doc/src/ask.rs", "crates/openwarrant-doc/src/capture.rs",
+    "crates/openwarrant-doc/src/capture/**", "crates/openwarrant-doc/src/lease.rs",
+    "crates/openwarrant-cli/src/v2.rs", "crates/openwarrant-cli/src/mcp/v2.rs",
+    "crates/openwarrant-cli/src/upgrade.rs",
+]
+plants = [
+    "415-questions-mcp.sh", "416-questions-who-answers.sh", "417-questions-capture.sh",
+    "418-questions-install.sh",
+]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]

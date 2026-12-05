@@ -91,6 +91,55 @@ enum Cmd {
     },
     /// Close work as dropped, with the reason.
     Drop { id: String, why: String },
+    /// Ask the orchestrator a question and wait for its answer.
+    Ask {
+        /// The question (omit with --wait).
+        #[arg(required_unless_present = "wait")]
+        question: Option<String>,
+        /// An option, `Label` or `Label: description` (repeat).
+        #[arg(long = "option", value_name = "OPTION")]
+        options: Vec<String>,
+        /// The option you recommend.
+        #[arg(long, value_name = "LABEL")]
+        recommended: Option<String>,
+        /// `human`: only the owner may answer.
+        #[arg(long = "for", value_name = "any|human", default_value = "any")]
+        for_: String,
+        /// A short tag shown before the question.
+        #[arg(long, value_name = "TAG", default_value = "")]
+        header: String,
+        /// Several options may be chosen.
+        #[arg(long)]
+        multi: bool,
+        /// The work item it is about (default: the one this session holds).
+        #[arg(long, value_name = "ID")]
+        work: Option<String>,
+        /// Wait again for a question already asked.
+        #[arg(long, value_name = "QID", conflicts_with = "question")]
+        wait: Option<String>,
+        /// Seconds to wait before saying no answer yet.
+        #[arg(long, value_name = "SECS", default_value_t = openwarrant_doc::ask::WAIT_SECS)]
+        timeout: u64,
+    },
+    /// Pending questions from every live worker, and who answers them.
+    Questions {
+        /// Wait up to SECS for a question when none is pending.
+        #[arg(long, value_name = "SECS")]
+        wait: Option<u64>,
+    },
+    /// Answer a question: an option's number or label, or free text.
+    Answer {
+        id: String,
+        #[arg(required = true, num_args = 1..)]
+        choice: Vec<String>,
+        /// The owner chose this (needed for a "for human" question when an
+        /// agent answers in orchestrator mode).
+        #[arg(long)]
+        owner: bool,
+    },
+    /// A harness hook: `war hook ask <harness>` reads its payload on stdin.
+    #[command(hide = true)]
+    Hook { kind: String, harness: String },
     /// Validate every document and every path reference.
     Check {
         /// Skip the stale-reference check.
@@ -191,6 +240,73 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
         },
         _ => reply,
     }
+}
+
+/// `Label` or `Label: description`.
+pub fn option(s: &str) -> openwarrant_doc::ask::Opt {
+    let (label, description) = s.split_once(": ").unwrap_or((s, ""));
+    openwarrant_doc::ask::Opt {
+        label: label.trim().to_owned(),
+        description: description.trim().to_owned(),
+    }
+}
+
+/// `war ask` / `war_ask` (#515): ask and wait, or wait again for `resume`.
+pub fn ask_exec(
+    root: &Path,
+    a: Option<&openwarrant_doc::ask::Ask>,
+    resume: Option<&str>,
+    secs: u64,
+) -> Reply {
+    match Repo::open(root) {
+        Ok(repo) => openwarrant_doc::ask::ask(&repo, &lease::detect(), a, resume, secs),
+        Err(r) => verbs::refused(r),
+    }
+}
+
+/// `war questions` / `war_questions`.
+pub fn questions_exec(root: &Path, wait: Option<u64>) -> Reply {
+    let wait =
+        wait.map(|s| std::time::Duration::from_secs(s.min(openwarrant_doc::ask::MAX_WAIT_SECS)));
+    match Repo::open(root) {
+        Ok(repo) => openwarrant_doc::ask::questions(&repo, &lease::detect(), wait),
+        Err(r) => verbs::refused(r),
+    }
+}
+
+/// `war answer` / `war_answer`.
+pub fn answer_exec(root: &Path, id: &str, choice: &str, owner: bool) -> Reply {
+    match Repo::open(root) {
+        Ok(repo) => openwarrant_doc::ask::answer(&repo, &lease::detect(), id, choice, owner),
+        Err(r) => verbs::refused(r),
+    }
+}
+
+/// `war hook ask <harness>`: a harness's question payload on stdin, the
+/// harness's reply on stdout. Never fails the harness: anything wrong
+/// prints nothing (the harness asks as usual) and exits 0.
+fn hook(root: &Path, kind: &str, harness: &str) -> ExitCode {
+    use std::io::Read as _;
+    let Some(budget) = openwarrant_doc::capture::wait_for(harness).filter(|_| kind == "ask") else {
+        eprintln!("war hook: want ask, then one of claude, opencode, codex, gemini, antigravity");
+        return ExitCode::from(2);
+    };
+    let mut raw = String::new();
+    let _ = std::io::stdin().take(1 << 20).read_to_string(&mut raw);
+    let payload: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    let Ok(repo) = Repo::open(root) else {
+        if harness == "opencode" {
+            println!("{{\"passthrough\":true}}");
+        }
+        return ExitCode::SUCCESS;
+    };
+    let out = openwarrant_doc::capture::capture(&repo, harness, &payload, lease::detect(), budget)
+        .unwrap_or(openwarrant_doc::capture::Outcome::Pass);
+    print!(
+        "{}",
+        openwarrant_doc::capture::render(harness, &payload, &out)
+    );
+    ExitCode::SUCCESS
 }
 
 /// The `oh.war/report/v1` envelope for a reply (`docs`: output.rs). The
@@ -437,6 +553,37 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             }
             _ => ("init", verbs::init(&root, namespace.as_deref())),
         },
+        Cmd::Ask {
+            question,
+            options,
+            recommended,
+            for_,
+            header,
+            multi,
+            work,
+            wait,
+            timeout,
+        } => {
+            let a = question.map(|text| openwarrant_doc::ask::Ask {
+                header,
+                text,
+                options: options.iter().map(|o| option(o)).collect(),
+                recommended,
+                multi,
+                human: for_ == "human",
+                work,
+            });
+            if for_ != "any" && for_ != "human" {
+                let r = Reply::not(1, "ask.for", None, "ask.for: --for is any or human\n");
+                return print("ask", &r, cli.json);
+            }
+            ("ask", ask_exec(&root, a.as_ref(), wait.as_deref(), timeout))
+        }
+        Cmd::Questions { wait } => ("questions", questions_exec(&root, wait)),
+        Cmd::Answer { id, choice, owner } => {
+            ("answer", answer_exec(&root, &id, &choice.join(" "), owner))
+        }
+        Cmd::Hook { kind, harness } => return hook(&root, &kind, &harness),
         Cmd::Sign => ("sign", later("sign")),
         Cmd::Upgrade {
             dry_run,
