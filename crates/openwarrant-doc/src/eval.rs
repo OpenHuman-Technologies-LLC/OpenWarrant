@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Condition evaluation (§4): every condition is PASS, FAIL or UNKNOWN.
 //!
-//! This stage reads no record and no signers, so `ci`, `sign` and `review`
-//! are UNKNOWN and say why. An `agent` claim needs a verifier session that is
-//! not the performer; none runs in this stage, so it is UNKNOWN too, and when
-//! the evaluating session *is* the performer it carries `prove.self-evaluation`.
+//! Without a [`Ground`] nothing is read beyond the document, so `ci`, `sign`
+//! and `review` are UNKNOWN and say why. With one, `sign` is verified against
+//! the record and `[signers]` (§9.3), and a command's PASS is reused for the
+//! same command over the same tree (§8.4). `ci` and `review` stay UNKNOWN
+//! until their stages. An `agent` claim needs a verifier session that is not
+//! the performer; none runs here, so it is UNKNOWN too, and when the
+//! evaluating session *is* the performer it carries `prove.self-evaluation`.
 
+use crate::git::Git;
+use crate::record::{Blocker, PassCache, Recorded};
+use crate::sign::{self, Signers};
 use crate::{Doc, number};
 use std::fmt;
 use std::io::Read;
@@ -70,6 +76,25 @@ pub struct Evaluator<'a> {
     pub session: &'a str,
     /// The session that holds the work.
     pub performer: &'a str,
+    /// What the record and repository say; None evaluates the document alone.
+    pub ground: Option<Ground<'a>>,
+}
+
+/// The record and repository a document is evaluated against.
+pub struct Ground<'a> {
+    pub git: &'a Git,
+    /// This document's events (§8).
+    pub events: &'a [Recorded],
+    pub signers: &'a Signers,
+    /// The work tree evaluated: the pass-reuse key and what a `done`
+    /// signature covers.
+    pub tree: Option<&'a str>,
+    /// The document's current blob: what a `start` signature covers.
+    pub blob: Option<&'a str>,
+    pub cache: Option<&'a PassCache>,
+    /// False derives state without running anything: a command with no
+    /// reusable PASS is UNKNOWN.
+    pub rerun: bool,
 }
 
 impl Evaluator<'_> {
@@ -114,6 +139,20 @@ impl Evaluator<'_> {
                         push(at(Some(i)), result, refusal);
                     }
                 }
+                "sign" if self.ground.is_some() => {
+                    let g = self.ground.as_ref().expect("checked");
+                    let current = if phase == Phase::Start {
+                        g.blob
+                    } else {
+                        g.tree
+                    };
+                    for (i, v) in items.iter().enumerate() {
+                        let entry = v.as_str().unwrap_or("");
+                        let (o, why, refusal) =
+                            sign::evaluate(g.git, g.events, g.signers, entry, phase, current);
+                        push(at(Some(i)), (o, why), refusal);
+                    }
+                }
                 "ci" | "sign" => {
                     let why = if kind == "ci" {
                         "no CI query or [ci] mapping is read in this stage"
@@ -150,8 +189,25 @@ impl Evaluator<'_> {
         let Some(cmd) = cmd else {
             return unknown("not a command");
         };
+        let reuse = self
+            .ground
+            .as_ref()
+            .and_then(|g| Some((g.cache?, g.tree?, g.rerun)));
+        if let Some((cache, tree, rerun)) = reuse {
+            if cache.hit(cmd, tree) {
+                return (Outcome::Pass, format!("{cmd}: cached"));
+            }
+            if !rerun {
+                return unknown(&format!("{cmd}: no PASS for this tree, not rerun"));
+            }
+        }
         match sh(cmd, self.root, self.timeout) {
-            Ok((true, _)) => (Outcome::Pass, format!("{cmd}: exit 0")),
+            Ok((true, _)) => {
+                if let Some((cache, tree, _)) = reuse {
+                    cache.store(cmd, tree);
+                }
+                (Outcome::Pass, format!("{cmd}: exit 0"))
+            }
             Ok((false, _)) => (Outcome::Fail, format!("{cmd}: nonzero exit")),
             Err(e) => unknown(&format!("{cmd}: {e}")),
         }
@@ -291,9 +347,7 @@ fn sh(cmd: &str, root: &Path, timeout: Duration) -> Result<(bool, String), Strin
     Ok((status.success(), rx.recv_timeout(wait).unwrap_or_default()))
 }
 
-/// A derived state (§7.1), as far as this stage can derive one: without the
-/// record and leases it answers only "may this be taken" and "what follows a
-/// `done` attempt by the session holding it".
+/// A derived state (§7.1). [`derive`] computes it; nothing stores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Open,
@@ -301,6 +355,8 @@ pub enum State {
     Taken,
     Waiting,
     Done,
+    Dropped,
+    Superseded,
 }
 
 impl fmt::Display for State {
@@ -311,12 +367,14 @@ impl fmt::Display for State {
             State::Taken => "taken",
             State::Waiting => "waiting",
             State::Done => "done",
+            State::Dropped => "dropped",
+            State::Superseded => "superseded",
         })
     }
 }
 
 /// Open when every `[start]` condition is PASS, otherwise blocked. Unmet
-/// `after` ids also block; the caller knows them, this stage does not.
+/// `after` ids also block: [`derive`] reads them from the record.
 pub fn state_to_take(start: &[CondResult]) -> State {
     if start.iter().all(|r| r.outcome == Outcome::Pass) {
         State::Open
@@ -341,6 +399,75 @@ pub fn state_after_done(done: &[CondResult]) -> State {
     }
 }
 
+/// What §7.1 derives a state from, gathered by the caller from the tree, the
+/// record and live leases. Nothing here is stored.
+pub struct Facts<'a> {
+    /// This document's events.
+    pub events: &'a [Recorded],
+    /// An open document's `supersedes` names this one.
+    pub superseded: bool,
+    /// The `after` id still to be done ([`crate::record::after_blocker`]).
+    pub after: Option<Blocker>,
+    /// `[start]`, evaluated.
+    pub start: &'a [CondResult],
+    /// `[done]` over the work tree with `rerun: false`, when it is taken or
+    /// has been; None when no work tree exists.
+    pub done: Option<&'a [CondResult]>,
+    /// A live (or UNKNOWN) lease holds it ([`crate::lease::held`]).
+    pub held: bool,
+}
+
+/// A derived state, and for `blocked` by an `after` id, that id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Derived {
+    pub state: State,
+    pub on: Option<Blocker>,
+}
+
+impl fmt::Display for Derived {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.state)?;
+        match &self.on {
+            Some(b) if b.dropped => write!(f, " on {} (dropped)", b.id),
+            Some(b) => write!(f, " on {}", b.id),
+            None => Ok(()),
+        }
+    }
+}
+
+/// §7.1, tested in its order: a closing event; superseded; waiting (complete
+/// but for `sign`, `review` or `ci`, whether or not its session is still
+/// live); taken; blocked; open.
+pub fn derive(f: &Facts) -> Derived {
+    let state = |state| Derived { state, on: None };
+    if let Some(e) = crate::record::closing(f.events) {
+        return state(match e.kind.as_str() {
+            "done" => State::Done,
+            "dropped" => State::Dropped,
+            _ => State::Superseded,
+        });
+    }
+    if f.superseded {
+        return state(State::Superseded);
+    }
+    if f.done
+        .is_some_and(|d| state_after_done(d) == State::Waiting)
+    {
+        return state(State::Waiting);
+    }
+    if f.held {
+        return state(State::Taken);
+    }
+    if let Some(b) = &f.after {
+        let on = Some(b.clone());
+        return Derived {
+            state: State::Blocked,
+            on,
+        };
+    }
+    state(state_to_take(f.start))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,6 +479,7 @@ mod tests {
             timeout: Duration::from_secs(5),
             session,
             performer: "p",
+            ground: None,
         };
         ev.evaluate(&doc, Phase::Done)
             .into_iter()
@@ -372,6 +500,7 @@ mod tests {
             timeout: Duration::from_secs(5),
             session: "v",
             performer: "p",
+            ground: None,
         };
         assert_eq!(
             ev.evaluate(&doc, Phase::Done)[0].outcome,
@@ -388,6 +517,7 @@ mod tests {
             timeout: Duration::from_millis(200),
             session: "v",
             performer: "p",
+            ground: None,
         };
         let t = Instant::now();
         assert_eq!(ev.evaluate(&doc, Phase::Done)[0].outcome, Outcome::Unknown);
@@ -443,6 +573,7 @@ mod tests {
             timeout: Duration::from_secs(5),
             session,
             performer: "p",
+            ground: None,
         };
         let own = ev("p").evaluate(&doc, Phase::Done);
         assert_eq!(

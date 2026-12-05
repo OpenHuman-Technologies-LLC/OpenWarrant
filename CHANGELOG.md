@@ -14,6 +14,17 @@ Notable changes to OpenWarrant. Format loosely follows
   own `agent` claim is refused with `prove.self-evaluation`); mints Crockford ids; refuses id, slug and `owns`
   collisions and similar intent (Jaccard over normalized tokens, above 0.6) unless `distinct` is set. The nine
   cases in `conformance/format-2/` now run in the workspace tests.
+- The record, leases and derived state (#517, stage 2): `refs/ow/<id>` event chains of empty-tree commits,
+  appended by compare-and-swap with retry and folded into `refs/ow/archive` on close (every event kept
+  byte for byte; unknown lines kept); results keep a digest and at most 20 tail lines; PASS reuse keyed by
+  (command, tree) under the common git dir; `work/<id>` taken atomically, under a lease keyed by harness and
+  session and held by the nearest harness process found in `/proc` (Claude Code, opencode, Codex, Gemini CLI,
+  Antigravity; daemon-hosted sessions are UNKNOWN and hold until #515; a plain shell gets a timed lease; a
+  removed worktree ends one); `sign` conditions verified with `git verify-commit` against `[signers]` and the
+  covered blob or tree; the seven §7.1 states derived in the documented order, never stored. An `after`
+  dependency that was superseded follows its successor (`superseded-by:`); a dropped one keeps its dependents
+  blocked, and the derived state names it (`blocked on OW-BBBB (dropped)`). Git is driven by subprocess. Seven new
+  conformance cases derive states from a record.
 
 ## [1.0.0-alpha.11] — 2026-12-05
 

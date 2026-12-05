@@ -3,17 +3,28 @@
 //!
 //! A document is a `+++` TOML header and a markdown body (§3). This crate
 //! parses and validates one, evaluates its conditions (§4), mints ids (§5.1)
-//! and refuses duplicates (§6). The record, leases and verbs are later stages.
+//! and refuses duplicates (§6). It keeps the record (§8, [`record`]), takes
+//! work under session leases (§7.2, §10.1, [`lease`]), verifies signatures
+//! (§9.3, [`sign`]) and derives state (§7.1, [`derive`]). Git is driven by
+//! subprocess ([`Git`]). The verbs are a later stage.
 //!
 //! Every refusal carries a stable code (`header.done-missing`, …): the
 //! conformance cases in `conformance/format-2/` name them.
 
 mod dup;
 mod eval;
+mod git;
 mod id;
+pub mod lease;
+pub mod record;
+pub mod sign;
 
 pub use dup::{SIMILAR_ABOVE, check_new, globs_overlap, similarity};
-pub use eval::{CondResult, Evaluator, Outcome, Phase, State, state_after_done, state_to_take};
+pub use eval::{
+    CondResult, Derived, Evaluator, Facts, Ground, Outcome, Phase, State, derive, state_after_done,
+    state_to_take,
+};
+pub use git::Git;
 pub use id::{CROCKFORD, mint_id, valid_id};
 
 use std::fmt;
