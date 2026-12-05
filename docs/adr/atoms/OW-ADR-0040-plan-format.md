@@ -6,12 +6,14 @@ role: adr
 jurisdiction: bound
 order: 30
 classification: internal
-status: proposed
+status: superseded
 ---
 
 # ADR OW-0040: The plan format: lanes, items, and checks that carry their tests
 
 ## Status
+
+Superseded 2026-12-05 by OW-ADR-0042 (Format 2.0), before acceptance: its decision is folded into 2.0's conditions, requirements module and `owns`/`after`. The 1.x tool keeps the behaviour until 2.0 ships.
 
 Proposed 2026-12-03 for alpha.11 (issue #495, tracker #499). From round 1 of the
 Argos pair (`keep/argos-pair/v0.7/`, VERDICT.md and cache-attribution.md): the

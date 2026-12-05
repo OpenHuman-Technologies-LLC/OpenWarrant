@@ -1,6 +1,6 @@
 # OpenWarrant Format 2.0 (draft)
 
-`format = "openwarrant/2"` · status: **proposed** (OW-ADR-0042) · 2.0.0-draft.1
+`format = "openwarrant/2"` · status: **draft**, direction accepted 2026-12-05 (OW-ADR-0042) · 2.0.0-draft.1
 
 One document standard for work. A document says what the work is and what it takes to be done. Its TOML header is the only machine surface besides the tool's commands. Strictness is data in the header: a document that asks for no human signature never involves a human. Git is the record.
 

@@ -6,14 +6,16 @@ role: adr
 jurisdiction: bound
 order: 30
 classification: internal
-status: proposed
+status: accepted
 ---
 
 # ADR OW-0042: One document standard: strictness in the header, git as the record (Format 2.0)
 
 ## Status
 
-Proposed. The owner decided the direction in a design discussion on 2026-12-05 (issues #513, #515; tracker #514). A performer drafted this text and `docs/format/FORMAT-2.0.md`. Acceptance is the editor's act under `docs/format/GOVERNANCE.md`. This is a **major** version: `format = "openwarrant/2"`, and every 1.0 document stays readable forever.
+Accepted 2026-12-05 by the repository owner, as editor and decider, as written. The editor waived the 7-day review of `docs/format/GOVERNANCE.md`. Format 2.0's text stays a draft (`2.0.0-draft.1`) until a conforming reader exists and the conformance cases run; corrections until then are revisions in place, as with FORMAT-1.0.
+
+The owner decided the direction in a design discussion on 2026-12-05 (issues #513, #515; tracker #514). A performer drafted this text and `docs/format/FORMAT-2.0.md`. Acceptance is the editor's act under `docs/format/GOVERNANCE.md`. This is a **major** version: `format = "openwarrant/2"`, and every 1.0 document stays readable forever.
 
 ## Context
 

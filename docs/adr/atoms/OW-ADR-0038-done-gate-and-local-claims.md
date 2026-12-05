@@ -6,12 +6,14 @@ role: adr
 jurisdiction: bound
 order: 30
 classification: internal
-status: proposed
+status: superseded
 ---
 
 # ADR OW-0038: The done gate runs per ticket, and claims stay local
 
 ## Status
+
+Superseded 2026-12-05 by OW-ADR-0042 (Format 2.0), before acceptance: its decision is folded into 2.0's conditions, requirements module and `owns`/`after`. The 1.x tool keeps the behaviour until 2.0 ships.
 
 Proposed 2026-12-02, for alpha.10. From the Argos v0.7.0 pair round, where the `war`
 arm lost to a plain arm by 25% of tokens and 51 minutes: 22 item ticks each ran
