@@ -6,7 +6,8 @@
 //! and refuses duplicates (§6). It keeps the record (§8, [`record`]), takes
 //! work under session leases (§7.2, §10.1, [`lease`]), verifies signatures
 //! (§9.3, [`sign`]) and derives state (§7.1, [`derive`]). Git is driven by
-//! subprocess ([`Git`]). The verbs are a later stage.
+//! subprocess ([`Git`]). The verbs an agent uses (§14) are [`verbs`], over
+//! a 2.0 repository ([`work`]); `war check`'s references are [`refs`].
 //!
 //! Every refusal carries a stable code (`header.done-missing`, …): the
 //! conformance cases in `conformance/format-2/` name them.
@@ -17,12 +18,15 @@ mod git;
 mod id;
 pub mod lease;
 pub mod record;
+pub mod refs;
 pub mod sign;
+pub mod verbs;
+pub mod work;
 
-pub use dup::{SIMILAR_ABOVE, check_new, globs_overlap, similarity};
+pub use dup::{SIMILAR_ABOVE, check_new, globs_overlap, path_in, similarity};
 pub use eval::{
-    CondResult, Derived, Evaluator, Facts, Ground, Outcome, Phase, State, derive, state_after_done,
-    state_to_take,
+    CondResult, Derived, Evaluator, Facts, Ground, Outcome, Phase, Ran, State, derive,
+    state_after_done, state_to_take,
 };
 pub use git::Git;
 pub use id::{CROCKFORD, mint_id, valid_id};
