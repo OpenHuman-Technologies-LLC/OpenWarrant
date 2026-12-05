@@ -1,0 +1,20 @@
+[package]
+name = "openwarrant-doc"
+description = "Format 2.0 reader: one work document, its conditions, ids and duplicate checks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Stage 1 of the 2.0 core (#517); published with the verbs that use it.
+publish = false
+
+[dependencies]
+toml = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

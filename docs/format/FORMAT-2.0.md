@@ -33,7 +33,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections m
 
 - A document is a UTF-8 file `work/<slug>.md` under the repository root. A repository MAY configure another directory (`[project] work_dir`).
 - `<slug>` is lowercase ASCII letters, digits and `-`. It names the file for humans, and MAY change.
-- The file starts with a header between two lines that read exactly `+++`. The header is TOML 1.0. Everything after the closing `+++` is the **body**: free markdown.
+- The file starts with a header between two lines that read exactly `+++`. The header is TOML (1.0, or a later version the reader supports). Everything after the closing `+++` is the **body**: free markdown.
 - A document is open while its file exists on the default branch, or on a work branch (§7). Finished documents are removed from the tree (§7.3). Their content stays in git history and in the record.
 
 ### 3.2 Minimal document
@@ -70,7 +70,7 @@ Why, decisions, notes.
 
 Module keys: `satisfies` (§12.1) and `budget` (§12.4).
 
-A reader MUST keep unknown keys when it rewrites a header. It MUST NOT reject a document only because of an unknown key outside `[start]` and `[done]`.
+A reader MUST keep unknown keys when it rewrites a header, and SHOULD keep comments and key order. It MUST NOT reject a document only because of an unknown key outside `[start]` and `[done]`.
 
 ## 4. Conditions
 
@@ -105,9 +105,8 @@ claim = "the refusal names the duplicate and its line"
 agent = "Run `war check` on fixture 111; confirm the message names ordinal 3 and line 14."
 ```
 - `claim` is free text stating what is proven and over what scope. It is REQUIRED.
-- Exactly one of `cmd` (deterministic, as in §4.2) or `agent` (an instruction an agent carries out and judges) MUST be present.
+- Exactly one of `cmd` (deterministic, as in §4.2) or `agent` (an instruction an agent carries out and judges) MUST be present. A header with a claim that has both or neither is refused when it is read; it never reaches evaluation.
 - An `agent` claim is evaluated by a session other than the one that holds the work. The performer MUST NOT evaluate its own `agent` claims.
-- A claim with neither `cmd` nor `agent` is UNKNOWN.
 - A `prove` entry MAY set `refuses = true`, meaning it shows the control rejecting bad input. A tool SHOULD warn when a document's `prove` entries include no refusal.
 
 ### 4.4 `review`: independent judgement

@@ -1050,6 +1050,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openwarrant-doc"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
 name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

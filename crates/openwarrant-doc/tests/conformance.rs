@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Runs every case in `conformance/format-2/` against its `expected.json`.
+//! A key in `expected.json` this runner does not know fails the case, so an
+//! expectation can never be silently skipped.
+
+use openwarrant_doc::{Doc, Evaluator, Phase, check_new, state_after_done, state_to_take};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+fn cases() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/format-2");
+    let mut dirs: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+fn work(case: &Path) -> Vec<Doc> {
+    let mut paths: Vec<_> = std::fs::read_dir(case.join("work"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .map(|p| Doc::read(p).unwrap_or_else(|e| panic!("{}: {e}", p.display())))
+        .collect()
+}
+
+fn check(bad: &mut Vec<String>, what: &str, got: Value, want: &Value) {
+    if &got != want {
+        bad.push(format!("{what}: got {got}, expected {want}"));
+    }
+}
+
+/// Every mismatch in one case, empty when it conforms.
+fn run(case: &Path) -> Vec<String> {
+    let exp: Map<String, Value> =
+        serde_json::from_str(&std::fs::read_to_string(case.join("expected.json")).unwrap())
+            .unwrap();
+    let docs = work(case);
+    let mut bad = Vec::new();
+    let s = |v: &str| Value::String(v.to_owned());
+    let ev = |session| Evaluator {
+        root: case,
+        timeout: Duration::from_secs(30),
+        session,
+        performer: "performer",
+    };
+    let doc = &docs[0];
+
+    for key in exp.keys() {
+        let known = [
+            "valid",
+            "refusal",
+            "conditions",
+            "state",
+            "state_after_done",
+            "evaluated_by_performer",
+            "new_refused",
+            "names",
+            "note",
+        ];
+        if !known.contains(&key.as_str()) {
+            bad.push(format!("unknown expectation {key}"));
+        }
+    }
+    if exp.contains_key("new_refused") {
+        for d in &docs {
+            if let Err(e) = d.validate(true) {
+                bad.push(format!("work document {} invalid: {e}", d.slug));
+            }
+        }
+        let new = Doc::parse(&std::fs::read_to_string(case.join("new.md")).unwrap()).unwrap();
+        let outcome = new
+            .validate(false)
+            .and_then(|()| check_new(&new, &docs, &[]));
+        check(
+            &mut bad,
+            "new_refused",
+            Value::Bool(outcome.is_err()),
+            &exp["new_refused"],
+        );
+        if let Some(want) = exp.get("refusal") {
+            check(
+                &mut bad,
+                "refusal",
+                outcome.as_ref().err().map_or(Value::Null, |r| s(r.code)),
+                want,
+            );
+        }
+        if let Some(want) = exp.get("names") {
+            check(
+                &mut bad,
+                "names",
+                outcome
+                    .as_ref()
+                    .err()
+                    .and_then(|r| r.other.as_deref())
+                    .map_or(Value::Null, s),
+                want,
+            );
+        }
+        return bad;
+    }
+
+    assert_eq!(
+        docs.len(),
+        1,
+        "{}: a header case holds one document",
+        case.display()
+    );
+    let valid = doc.validate(true);
+    if let Some(want) = exp.get("valid") {
+        check(&mut bad, "valid", Value::Bool(valid.is_ok()), want);
+    }
+    if exp.get("valid") == Some(&Value::Bool(false)) {
+        check(
+            &mut bad,
+            "refusal",
+            valid.err().map_or(Value::Null, |r| s(r.code)),
+            &exp["refusal"],
+        );
+        return bad;
+    }
+    if exp.contains_key("refusal") && !exp.contains_key("evaluated_by_performer") {
+        bad.push("a refusal is expected but the header is valid and nothing else refuses".into());
+    }
+    let start = ev("verifier").evaluate(doc, Phase::Start);
+    let done = ev("verifier").evaluate(doc, Phase::Done);
+    if let Some(want) = exp.get("conditions") {
+        let got = start
+            .iter()
+            .chain(&done)
+            .map(|r| (r.key.clone(), s(&r.outcome.to_string())))
+            .collect();
+        check(&mut bad, "conditions", Value::Object(got), want);
+    }
+    if let Some(want) = exp.get("state") {
+        check(
+            &mut bad,
+            "state",
+            s(&state_to_take(&start).to_string()),
+            want,
+        );
+    }
+    if let Some(want) = exp.get("state_after_done") {
+        check(
+            &mut bad,
+            "state_after_done",
+            s(&state_after_done(&done).to_string()),
+            want,
+        );
+    }
+    if let Some(want) = exp.get("evaluated_by_performer") {
+        let own = ev("performer").evaluate(doc, Phase::Done);
+        let agent = own
+            .iter()
+            .find(|r| r.kind == "prove" && r.refusal.is_some())
+            .or(own.first());
+        check(
+            &mut bad,
+            "evaluated_by_performer",
+            agent.map_or(Value::Null, |r| s(&r.outcome.to_string())),
+            want,
+        );
+        check(
+            &mut bad,
+            "refusal",
+            agent.and_then(|r| r.refusal).map_or(Value::Null, s),
+            &exp["refusal"],
+        );
+    }
+    bad
+}
+
+#[test]
+fn every_format_2_case_conforms() {
+    let cases = cases();
+    assert!(cases.len() >= 9, "found {} cases", cases.len());
+    let failures: Vec<String> = cases
+        .iter()
+        .flat_map(|c| {
+            run(c)
+                .into_iter()
+                .map(move |m| format!("{}: {m}", c.file_name().unwrap().to_string_lossy()))
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "nonconforming:\n{}",
+        failures.join("\n")
+    );
+}
