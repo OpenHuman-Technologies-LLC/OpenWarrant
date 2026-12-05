@@ -229,6 +229,10 @@ const WRITTEN_INTO_FILES: &[(&str, &str)] = &[
     // The meaning `war sign` drafts for a standing authorization: the words
     // a person signs.
     ("openwarrant-cli/src/sign.rs", "war standing apply"),
+    // The `.gitattributes` comment an earlier `war init` wrote, matched byte
+    // for byte so `war upgrade` can remove it: an old file's words.
+    ("openwarrant-cli/src/upgrade.rs", "war merge-ticket"),
+    ("openwarrant-cli/src/upgrade.rs", "war merge-ticket --install"),
 ];
 
 /// The files a resolved Warrant pins and no later Warrant governs: their
@@ -376,6 +380,9 @@ fn every_suggested_command_in_the_source_parses_as_printed() {
             .into_iter()
             // `war {command}`: a command built at run time, not a suggestion.
             .filter(|(_, span, _)| !span["war ".len()..].starts_with('{'))
+            // `war init --format 2` is answered by the 2.0 front end
+            // (`v2::intercept`) before this parser sees it.
+            .filter(|(_, span, _)| span != "war init --format 2")
             // `war schemas` exists only in a build with the `schema` feature.
             .filter(|(_, span, _)| {
                 cfg!(feature = "schema")
