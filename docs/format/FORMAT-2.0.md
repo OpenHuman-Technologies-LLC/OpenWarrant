@@ -237,6 +237,7 @@ usage: tokens=812345 cost_usd=1.92 minutes=14
 - The `tree:` line binds an event to content, not to a commit, so squash merges and clean rebases do not break the record.
 - Results keep a digest and at most 20 lines of output tail, one `tail:` line each, with control characters replaced. Full logs are never recorded.
 - A `signed` event carries `phase:` (`start` or `done`), `covers:` (the blob or tree hash) and `by:` (the signer's name).
+- A `superseded` event carries `superseded-by:` naming the document that replaced it.
 - Lines not defined here MUST be kept by readers. Extensions use `ext.<name>.<field>:`.
 
 ### 8.3 Archive
