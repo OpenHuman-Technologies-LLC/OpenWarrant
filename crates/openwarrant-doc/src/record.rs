@@ -144,10 +144,11 @@ pub fn append(git: &Git, id: &str, event: &Event) -> Result<String, Refusal> {
     refuse("record.contended", format!("{r}: {RETRIES} swaps lost"))
 }
 
-/// The head of `id`'s chain in the archive, if it was folded.
-pub fn archived(git: &Git, id: &str) -> Result<Option<String>, Refusal> {
+/// What the archive holds, newest first: each folded id and the head of
+/// its chain, from the archive's first-parent merges (§8.3).
+pub fn archive(git: &Git) -> Result<Vec<(String, String)>, Refusal> {
     if git.resolve(ARCHIVE)?.is_none() {
-        return Ok(None);
+        return Ok(vec![]);
     }
     let log = git.run(
         &[
@@ -159,11 +160,20 @@ pub fn archived(git: &Git, id: &str) -> Result<Option<String>, Refusal> {
         ],
         None,
     )?;
-    let want = format!("ow-archive: {id}");
-    Ok(log.lines().find_map(|l| {
-        let (parents, subject) = l.split_once('\t')?;
-        (subject == want).then(|| parents.split(' ').nth(1).map(str::to_owned))?
-    }))
+    Ok(log
+        .lines()
+        .filter_map(|l| {
+            let (parents, subject) = l.split_once('\t')?;
+            let id = subject.strip_prefix("ow-archive: ")?;
+            Some((id.to_owned(), parents.split(' ').nth(1)?.to_owned()))
+        })
+        .collect())
+}
+
+/// The head of `id`'s chain in the archive, if it was folded.
+pub fn archived(git: &Git, id: &str) -> Result<Option<String>, Refusal> {
+    let mut folds = archive(git)?.into_iter();
+    Ok(folds.find(|(i, _)| i == id).map(|(_, head)| head))
 }
 
 /// Every event of `id`, oldest first, from its chain or else the archive.
@@ -245,12 +255,18 @@ pub struct Blocker {
 
 /// The first of `after` that is not done, read from the record (§7.1). A
 /// superseded id follows its successor, named by the `superseded` event's
-/// `superseded-by:` line; a dropped one blocks and is named.
+/// `superseded-by:` line; a dropped one blocks and is named. So does an id
+/// with no record here (§8.5): it blocks by name, never fails the reading.
 pub fn after_blocker(git: &Git, after: &[&str]) -> Result<Option<Blocker>, Refusal> {
     'ids: for first in after {
         let mut id = (*first).to_owned();
         for _ in 0..64 {
-            let events = events(git, &id)?;
+            let events = match events(git, &id) {
+                Err(r) if r.code == "record.not-fetched" => {
+                    return Ok(Some(Blocker { id, dropped: false }));
+                }
+                read => read?,
+            };
             let last = closing(&events);
             match last.map(|e| (e.kind.as_str(), e.field("superseded-by"))) {
                 Some(("done", _)) => continue 'ids,

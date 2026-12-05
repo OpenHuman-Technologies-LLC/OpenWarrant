@@ -79,29 +79,17 @@ impl Doc {
     /// Parse a document's text. The slug defaults to one made from the title
     /// (§5.2); [`Doc::read`] takes it from the file name instead.
     pub fn parse(text: &str) -> Result<Doc, Refusal> {
-        let Some(rest) = text
-            .strip_prefix("+++\n")
-            .or_else(|| text.strip_prefix("+++\r\n"))
-        else {
-            return refuse("doc.no-header", "the first line must read exactly +++");
+        let (header, body) = split_header(text)?;
+        let header: Table = header
+            .parse()
+            .or_else(|e| refuse("header.toml", format!("{e}")))?;
+        let mut doc = Doc {
+            slug: String::new(),
+            header,
+            body: body.to_owned(),
         };
-        let mut off = 0;
-        for line in rest.split_inclusive('\n') {
-            if line.trim_end_matches(['\n', '\r']) == "+++" {
-                let header: Table = rest[..off]
-                    .parse()
-                    .or_else(|e| refuse("header.toml", format!("{e}")))?;
-                let mut doc = Doc {
-                    slug: String::new(),
-                    header,
-                    body: rest[off + line.len()..].to_owned(),
-                };
-                doc.slug = slug_from_title(doc.title().unwrap_or(""));
-                return Ok(doc);
-            }
-            off += line.len();
-        }
-        refuse("doc.no-header", "no closing +++ line")
+        doc.slug = slug_from_title(doc.title().unwrap_or(""));
+        Ok(doc)
     }
 
     /// Read `work/<slug>.md`. The file stem is the slug (§3.1).
@@ -149,11 +137,7 @@ impl Doc {
         self.id().unwrap_or(&self.slug)
     }
     pub fn owns(&self) -> Vec<&str> {
-        let owns = self.header.get("owns").and_then(Value::as_array);
-        owns.into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect()
+        str_list(self.header.get("owns"))
     }
     /// The `[start]` or `[done]` table.
     pub fn phase(&self, phase: Phase) -> Option<&Table> {
@@ -221,6 +205,32 @@ impl Doc {
         }
         Ok(())
     }
+}
+
+/// A document's text split at its `+++` lines: the TOML header, and the
+/// body after the closing line (§3).
+pub(crate) fn split_header(text: &str) -> Result<(&str, &str), Refusal> {
+    let Some(rest) = text
+        .strip_prefix("+++\n")
+        .or_else(|| text.strip_prefix("+++\r\n"))
+    else {
+        return refuse("doc.no-header", "the first line must read exactly +++");
+    };
+    let mut off = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.trim_end_matches(['\n', '\r']) == "+++" {
+            return Ok((&rest[..off], &rest[off + line.len()..]));
+        }
+        off += line.len();
+    }
+    refuse("doc.no-header", "no closing +++ line")
+}
+
+/// The strings of an array, ignoring anything else: for reading a value
+/// that [`Doc::validate`] or the configuration's reader already checked.
+pub(crate) fn str_list(v: Option<&Value>) -> Vec<&str> {
+    let items = v.and_then(Value::as_array).into_iter().flatten();
+    items.filter_map(Value::as_str).collect()
 }
 
 /// The strings of an optional array-of-strings key.
