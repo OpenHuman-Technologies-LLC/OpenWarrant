@@ -4,14 +4,20 @@
 //! Without a [`Ground`] nothing is read beyond the document, so `ci`, `sign`
 //! and `review` are UNKNOWN and say why. With one, `sign` is verified against
 //! the record and `[signers]` (§9.3), and a command's PASS is reused for the
-//! same command over the same tree (§8.4). `ci` and `review` stay UNKNOWN
-//! until their stages. An `agent` claim needs a verifier session that is not
-//! the performer; none runs here, so it is UNKNOWN too, and when the
-//! evaluating session *is* the performer it carries `prove.self-evaluation`.
+//! same command over the same tree (§8.4). `ci` stays UNKNOWN until its stage.
+//!
+//! An `agent` claim and `[done.review] by = "agent"` are judged by the blind
+//! verifier ([`crate::verify`]): when the ground carries one and commands
+//! run, every such condition not already PASS on this tree goes to it in one
+//! run, after the deterministic conditions, and only when those all hold.
+//! With no verifier configured they are UNKNOWN ([`crate::verify::NONE`]),
+//! and an `agent` claim evaluated by its own performer carries
+//! `prove.self-evaluation`: nobody in the room may judge it.
 
 use crate::git::Git;
 use crate::record::{Blocker, PassCache, Recorded};
 use crate::sign::{self, Signers};
+use crate::verify::{self, Claim};
 use crate::{Doc, number};
 use std::fmt;
 use std::io::Read;
@@ -68,6 +74,16 @@ pub struct CondResult {
     /// A command that ran: how long, and the tail of its stdout and stderr
     /// interleaved. None for a reused PASS or a condition that runs nothing.
     pub ran: Option<Ran>,
+    /// The blind verifier that judged it, when one did.
+    pub judged: Option<Judged>,
+}
+
+/// Who judged an `agent` claim or review: the verifier's program, and on the
+/// first verdict of a run, what the run cost when the verifier said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    pub program: String,
+    pub usage: Option<String>,
 }
 
 /// A command's run: its duration and the last [`KEEP`] bytes of its output.
@@ -110,6 +126,23 @@ pub struct Ground<'a> {
     /// False derives state without running anything: a command with no
     /// reusable PASS is UNKNOWN.
     pub rerun: bool,
+    /// The blind verifier and what its packet carries; None when
+    /// `[verify]` is not configured.
+    pub verify: Option<&'a Verify>,
+}
+
+/// What a verifier run needs beside the ground: `[verify]` as read, and the
+/// document's text and take base for the packet.
+pub struct Verify {
+    /// `[verify]`, or why it cannot be used.
+    pub config: Result<verify::Config, String>,
+    pub id: String,
+    /// The document's path, relative to the root.
+    pub rel: String,
+    /// The document's text as it stands in the tree.
+    pub text: String,
+    /// What the diff starts from: the take's base tree or commit.
+    pub base: String,
 }
 
 impl Evaluator<'_> {
@@ -117,6 +150,7 @@ impl Evaluator<'_> {
     /// `pin` is not evaluated: it constrains later documents (§4.6).
     pub fn evaluate(&self, doc: &Doc, phase: Phase) -> Vec<CondResult> {
         let mut out = Vec::new();
+        let mut pending: Vec<Claim> = Vec::new();
         let Some(table) = doc.phase(phase) else {
             return out;
         };
@@ -134,6 +168,7 @@ impl Evaluator<'_> {
                     detail,
                     refusal,
                     ran,
+                    judged: None,
                 })
             };
             let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
@@ -157,7 +192,16 @@ impl Evaluator<'_> {
                     .for_each(|(i, v)| push(at(Some(i)), field(v, "metric"), self.bench(v), None)),
                 "prove" => {
                     for (i, v) in items.iter().enumerate() {
-                        let (result, refusal) = self.prove(v);
+                        let claim = Claim {
+                            key: at(Some(i)),
+                            kind: "prove",
+                            text: field(v, "claim"),
+                            instruction: field(v, "agent"),
+                        };
+                        let (result, refusal) = self.prove(v, &claim);
+                        if result.1 == PENDING {
+                            pending.push(claim);
+                        }
                         push(at(Some(i)), field(v, "claim"), result, refusal);
                     }
                 }
@@ -185,10 +229,28 @@ impl Evaluator<'_> {
                         push(at(Some(i)), text(v), unknown(why), None);
                     }
                 }
+                "review" if field(value, "by") == "agent" => {
+                    let focus = field(value, "focus");
+                    let claim = Claim {
+                        key: at(None),
+                        kind: "review",
+                        text: if focus.is_empty() {
+                            verify::DEFAULT_FOCUS.into()
+                        } else {
+                            focus
+                        },
+                        instruction: String::new(),
+                    };
+                    let result = self.agent(&claim).unwrap_or_else(|| unknown(PENDING));
+                    if result.1 == PENDING {
+                        pending.push(claim);
+                    }
+                    push(at(None), "agent".into(), result, None);
+                }
                 "review" => push(
                     at(None),
                     field(value, "by"),
-                    unknown("review verdicts live in the record, not read in this stage"),
+                    unknown("a human review is a signed verdict (§9), not read in this stage"),
                     None,
                 ),
                 "ext" => {
@@ -209,7 +271,83 @@ impl Evaluator<'_> {
                 ),
             }
         }
+        if !pending.is_empty() {
+            self.judge(&pending, &mut out);
+        }
         out
+    }
+
+    /// An `agent` claim or agent review before any verifier runs: a PASS
+    /// reused for this claim over this tree (§8.4), or why it cannot be
+    /// judged here. None when the verifier will judge it ([`PENDING`]).
+    fn agent(&self, claim: &Claim) -> Option<Eval> {
+        let Some(g) = &self.ground else {
+            return Some(unknown(verify::NONE));
+        };
+        if let (Some(cache), Some(tree)) = (g.cache, g.tree)
+            && cache.hit(&claim.cache_key(), tree)
+        {
+            return Some((Outcome::Pass, format!("{}: cached", claim.key), None));
+        }
+        match g.verify.map(|v| &v.config) {
+            None => Some(unknown(verify::NONE)),
+            Some(Err(why)) => Some(unknown(why)),
+            Some(Ok(_)) if !g.rerun || g.cache.is_none() || g.tree.is_none() => Some(unknown(
+                "no verdict for this tree yet; war done runs the verifier",
+            )),
+            Some(Ok(_)) => None,
+        }
+    }
+
+    /// One verifier run for every pending claim, after the deterministic
+    /// conditions: the claims are judged only when every `run`, `bench` and
+    /// `cmd` claim is PASS, so a model is never asked about a tree that
+    /// already fails. A PASS is cached by (claim, tree).
+    fn judge(&self, pending: &[Claim], out: &mut [CondResult]) {
+        let g = self.ground.as_ref().expect("pending needs a ground");
+        let (Some(v), Some(tree)) = (g.verify, g.tree) else {
+            return;
+        };
+        let Ok(cfg) = &v.config else {
+            return;
+        };
+        let is_pending = |r: &CondResult| pending.iter().any(|c| c.key == r.key);
+        let blocking = out.iter().find(|r| {
+            !is_pending(r)
+                && r.outcome != Outcome::Pass
+                && matches!(r.kind.as_str(), "run" | "bench" | "prove")
+        });
+        if let Some(b) = blocking {
+            let why = format!(
+                "not judged: {} is {}; the verifier runs once commands pass",
+                b.key, b.outcome
+            );
+            for r in out.iter_mut().filter(|r| is_pending(r)) {
+                r.detail = why.clone();
+            }
+            return;
+        }
+        let results: Vec<CondResult> = out.iter().filter(|r| !is_pending(r)).cloned().collect();
+        let diff = verify::diff(g.git, &v.base, tree);
+        let packet = verify::packet(&v.id, &v.rel, &v.text, &diff, &results, pending);
+        let run = verify::judge(g.git, cfg, tree, &packet, pending.len());
+        let mut usage = run.usage.clone();
+        for (c, verdict) in pending.iter().zip(&run.verdicts) {
+            let Some(r) = out.iter_mut().find(|r| r.key == c.key) else {
+                continue;
+            };
+            r.outcome = verdict.outcome;
+            r.detail = format!("verifier: {}", verdict.reason);
+            r.judged = Some(Judged {
+                program: run.program.clone(),
+                usage: usage.take(),
+            });
+            if verdict.outcome == Outcome::Pass
+                && let Some(cache) = g.cache
+            {
+                cache.store(&c.cache_key(), tree);
+            }
+        }
     }
 
     fn run(&self, cmd: Option<&str>) -> Eval {
@@ -248,19 +386,25 @@ impl Evaluator<'_> {
         }
     }
 
-    fn prove(&self, v: &Value) -> (Eval, Option<&'static str>) {
+    fn prove(&self, v: &Value, claim: &Claim) -> (Eval, Option<&'static str>) {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k)).and_then(Value::as_str);
         match (field("cmd"), field("agent")) {
             (Some(cmd), None) => (self.run(Some(cmd)), None),
-            (None, Some(_)) if self.session == self.performer => (
-                unknown("the performer cannot evaluate its own agent claim (§4.3)"),
-                Some("prove.self-evaluation"),
-            ),
-            (None, Some(_)) => (
-                unknown("agent claims need a blind verifier, which this stage does not run"),
-                None,
-            ),
+            (None, Some(_)) => match self.agent(claim) {
+                None => (unknown(PENDING), None),
+                // No verifier: the session at hand is all there is, and the
+                // performer may not judge its own claim (§4.3).
+                Some((o, why, ran)) if why == verify::NONE && self.session == self.performer => (
+                    (
+                        o,
+                        format!("the performer cannot judge its own agent claim; {why}"),
+                        ran,
+                    ),
+                    Some("prove.self-evaluation"),
+                ),
+                Some(e) => (e, None),
+            },
             _ => (unknown("a claim needs exactly one of cmd or agent"), None),
         }
     }
@@ -299,6 +443,10 @@ impl Evaluator<'_> {
         }
     }
 }
+
+/// The detail of an `agent` claim or review the verifier is about to judge;
+/// [`Evaluator::judge`] replaces it.
+const PENDING: &str = "awaiting the blind verifier";
 
 fn unknown(why: &str) -> Eval {
     (Outcome::Unknown, why.to_owned(), None)
@@ -439,15 +587,22 @@ pub fn state_to_take(start: &[CondResult]) -> State {
 }
 
 /// After a `done` attempt: done when every condition is PASS; waiting when
-/// the rest are UNKNOWN only because someone else must act (`sign`, `review`,
-/// `ci`); otherwise the work stays taken. UNKNOWN never counts as PASS.
+/// the rest are UNKNOWN only because someone else must act (`sign`, a human
+/// `review`, `ci`); otherwise the work stays taken. An agent review waits on
+/// nobody: `war done` runs its verifier. UNKNOWN never counts as PASS.
 pub fn state_after_done(done: &[CondResult]) -> State {
     let open: Vec<_> = done.iter().filter(|r| r.outcome != Outcome::Pass).collect();
+    let elsewhere = |r: &CondResult| match r.kind.as_str() {
+        "sign" | "ci" => true,
+        "review" => r.subject != "agent",
+        _ => false,
+    };
     if open.is_empty() {
         State::Done
-    } else if open.iter().all(|r| {
-        r.outcome == Outcome::Unknown && matches!(r.kind.as_str(), "sign" | "review" | "ci")
-    }) {
+    } else if open
+        .iter()
+        .all(|r| r.outcome == Outcome::Unknown && elsewhere(r))
+    {
         State::Waiting
     } else {
         State::Taken
@@ -653,6 +808,7 @@ mod tests {
             detail: String::new(),
             refusal: None,
             ran: None,
+            judged: None,
         };
         assert_eq!(state_to_take(&[]), State::Open);
         assert_eq!(

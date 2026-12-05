@@ -285,6 +285,7 @@ fn pass_reuse_is_keyed_by_command_and_tree() {
                 blob: None,
                 cache: Some(&cache),
                 rerun,
+                verify: None,
             }),
         };
         ev.evaluate(&doc, Phase::Done).remove(0)
@@ -790,6 +791,7 @@ fn a_sign_condition_verifies_the_key_and_the_covered_hash() {
             blob: Some(&blob),
             cache: None,
             rerun: true,
+            verify: None,
         }),
     };
     let start = ev.evaluate(&doc, Phase::Start);
@@ -820,6 +822,7 @@ fn cond(kind: &str, outcome: Outcome) -> CondResult {
         detail: String::new(),
         refusal: None,
         ran: None,
+        judged: None,
     }
 }
 
