@@ -15,7 +15,8 @@ F2_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDE_CODE_SESSION_ID -u CLAUD
     -u GEMINI_SESSION_ID -u ANTIGRAVITY_CONVERSATION_ID -u OPENWARRANT_SESSION_ID
     GIT_CONFIG_NOSYSTEM=1
     GIT_AUTHOR_NAME=plant GIT_AUTHOR_EMAIL=plant@invalid GIT_COMMITTER_NAME=plant
-    GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1)
+    GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1
+    OPENWARRANT_VERIFY_DETECT=off)
 
 # f2_scratch VAR: VAR set to a fresh scratch directory, removed with the
 # battery's scratch.
@@ -90,4 +91,66 @@ f2_treehash() {
     idx=$(mktemp) && /usr/bin/rm -f "$idx"
     (cd "$1" && GIT_INDEX_FILE="$idx" git add -A >/dev/null 2>&1 && GIT_INDEX_FILE="$idx" git write-tree)
     /usr/bin/rm -f "$idx"
+}
+
+# ── the blind verifier (409-412) ───────────────────────────────────────────
+# A fake verifier stands in for a model in every plant: no plant reaches one.
+# Its control directory CTL holds what it does: `reply` (printed verbatim;
+# absent: PASS each claim, FAIL one whose text says "(false)"), `rc`, `sleep`,
+# `marker` (fixed strings, one a line: it writes those found in its
+# working directory) and `also` (a
+# script it runs). It writes back `calls`, and per call N `packet.N`,
+# `env.N`, `cwd.N`, `found.N`, `also.N`.
+f2_fake() {
+    [[ -x "$F2_T/fake-verifier" ]] && return 0
+    cat >"$F2_T/fake-verifier" <<'SH'
+#!/bin/sh
+d=$1
+n=$(( $(cat "$d/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$d/calls"
+cat >"$d/packet.$n"
+env >"$d/env.$n"
+pwd >"$d/cwd.$n"
+[ -f "$d/marker" ] && { grep -rhoF -f "$d/marker" . 2>/dev/null | sort -u >"$d/found.$n"; true; }
+[ -f "$d/also" ] && sh "$d/also" >"$d/also.$n" 2>&1
+[ -f "$d/sleep" ] && sleep "$(cat "$d/sleep")"
+if [ -f "$d/reply" ]; then cat "$d/reply"; else
+  awk 'BEGIN{printf "{\"claims\":["; s=""}
+       /^\[[0-9]+\] /{i=substr($1,2,length($1)-2); getline t; v=(t ~ /\(false\)/)?"FAIL":"PASS";
+         printf "%s{\"index\":%s,\"verdict\":\"%s\",\"reason\":\"fake %s for claim %s\"}", s, i, v, v, i; s=","}
+       /^## Results/{exit}
+       END{print "]}"}' "$d/packet.$n"
+fi
+exit "$(cat "$d/rc" 2>/dev/null || echo 0)"
+SH
+    chmod +x "$F2_T/fake-verifier"
+}
+
+# f2_verify REPO CTL [TIMEOUT]: REPO's openwarrant.toml names the fake verifier
+# with control directory CTL, committed.
+f2_verify() {
+    f2_fake; mkdir -p "$2"
+    printf '\n[verify]\nargv = ["%s", "%s"]\ntimeout = %s\n' "$F2_T/fake-verifier" "$2" "${3:-20}" >>"$1/openwarrant.toml"
+    f2_git "$1" commit -qam "verify: the fake verifier" >/dev/null
+}
+
+# f2_claim FILE KIND TEXT [INSTRUCTION]: add `[[done.prove]] agent` (KIND
+# prove) or `[done.review] by = "agent"` (KIND review, TEXT its focus) to the
+# header of the document FILE.
+f2_claim() {
+    local f=$1 kind=$2 text=$3 instr=${4:-Read the change.} add
+    if [[ $kind == review ]]; then
+        add=$(printf '[done.review]\nby = "agent"\nfocus = "%s"' "$text")
+    else
+        add=$(printf '[[done.prove]]\nclaim = "%s"\nagent = "%s"' "$text" "$instr")
+    fi
+    awk -v add="$add" 'BEGIN{n=0} /^\+\+\+$/{n++; if(n==2) print add} {print}' "$f" >"$f.tmp" && /usr/bin/mv -f "$f.tmp" "$f"
+}
+
+# f2_wts REPO: throwaway verifier worktrees left: under ow/verify and in
+# `git worktree list`.
+f2_wts() {
+    local a b
+    a=$(find "$1/.git/ow/verify" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
+    b=$(f2_git "$1" worktree list --porcelain | grep -c '/ow/verify/')
+    echo $((a + b))
 }

@@ -164,6 +164,20 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
         Err(r) => return verbs::refused(r),
     };
     let me = lease::detect();
+    // A blind verifier reads and judges; it never changes the work it judges
+    // (FORMAT-2.0 §4.4). `war done` sets this in the verifier's environment.
+    if std::env::var_os(openwarrant_doc::verify::MARK).is_some()
+        && matches!(
+            verb,
+            Verb::New(_) | Verb::Take { .. } | Verb::Done(_) | Verb::Drop { .. }
+        )
+    {
+        let line = format!(
+            "verify.read-only: war {} refused inside a blind verifier; judge, do not change the work",
+            verb.name()
+        );
+        return Reply::not(1, "verify.read-only", None, line);
+    }
     let (reply, key, full) = match verb {
         Verb::New(a) => (verbs::new(&repo, a, &me), None, false),
         Verb::Take { id, worktree, full } => (
@@ -435,7 +449,14 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 );
                 ("init", r)
             }
-            _ => ("init", verbs::init(&root, namespace.as_deref())),
+            _ => (
+                "init",
+                verbs::init_with(
+                    &root,
+                    namespace.as_deref(),
+                    openwarrant_doc::verify::detect(),
+                ),
+            ),
         },
         Cmd::Sign => ("sign", later("sign")),
         Cmd::Upgrade {

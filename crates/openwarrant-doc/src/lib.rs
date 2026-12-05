@@ -7,7 +7,8 @@
 //! work under session leases (§7.2, §10.1, [`lease`]), verifies signatures
 //! (§9.3, [`sign`]) and derives state (§7.1, [`derive`]). Git is driven by
 //! subprocess ([`Git`]). The verbs an agent uses (§14) are [`verbs`], over
-//! a 2.0 repository ([`work`]); `war check`'s references are [`refs`].
+//! a 2.0 repository ([`work`]); `war check`'s references are [`refs`]. The
+//! blind verifier `war done` spawns for `agent` claims is [`verify`].
 //!
 //! Every refusal carries a stable code (`header.done-missing`, …): the
 //! conformance cases in `conformance/format-2/` name them.
@@ -21,12 +22,13 @@ pub mod record;
 pub mod refs;
 pub mod sign;
 pub mod verbs;
+pub mod verify;
 pub mod work;
 
 pub use dup::{SIMILAR_ABOVE, check_new, globs_overlap, path_in, similarity};
 pub use eval::{
-    CondResult, Derived, Evaluator, Facts, Ground, Outcome, Phase, Ran, State, derive,
-    state_after_done, state_to_take,
+    CondResult, Derived, Evaluator, Facts, Ground, Judged, Outcome, Phase, Ran, State, Verify,
+    derive, state_after_done, state_to_take,
 };
 pub use git::Git;
 pub use id::{CROCKFORD, mint_id, valid_id};

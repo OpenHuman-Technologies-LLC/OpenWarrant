@@ -17,8 +17,8 @@ use crate::record::{self, Event, PassCache, Recorded};
 use crate::sign::Signers;
 use crate::work::{Index, Open, Repo, utc};
 use crate::{
-    CondResult, Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, check_new,
-    derive, mint_id, path_in, split_header, state_after_done, str_list,
+    CondResult, Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, Verify,
+    check_new, derive, mint_id, path_in, split_header, state_after_done, str_list,
 };
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -370,6 +370,9 @@ impl<'a> Subject<'a> {
     /// `phase` evaluated in `root` over `tree`, by session `me`. With a pass
     /// cache commands run, and a PASS is reused or stored (§8.4); without
     /// one nothing runs, and a command with no reusable PASS is UNKNOWN.
+    /// With `verify`, `agent` claims and an agent review go to the blind
+    /// verifier (`war done` only).
+    #[allow(clippy::too_many_arguments)]
     fn evaluate(
         &self,
         phase: Phase,
@@ -378,6 +381,7 @@ impl<'a> Subject<'a> {
         me: &str,
         performer: &str,
         cache: Option<&PassCache>,
+        verify: Option<&Verify>,
     ) -> Vec<CondResult> {
         let ground = Ground {
             git: &self.repo.git,
@@ -387,6 +391,7 @@ impl<'a> Subject<'a> {
             blob: self.blob.as_deref(),
             cache,
             rerun: cache.is_some(),
+            verify,
         };
         let evaluator = Evaluator {
             root,
@@ -413,7 +418,15 @@ fn state_of(open: &[Open], s: &Subject, me: &Session) -> Result<Derived, Refusal
     let at = root.as_deref().unwrap_or(&repo.root);
     let (me, performer) = (who(me), s.performer().unwrap_or(""));
     let head_tree = repo.git.tree_of("HEAD").ok();
-    let start = s.evaluate(Phase::Start, at, head_tree.as_deref(), &me, performer, None);
+    let start = s.evaluate(
+        Phase::Start,
+        at,
+        head_tree.as_deref(),
+        &me,
+        performer,
+        None,
+        None,
+    );
     // [done] is read only when it waits on someone else, and the work was
     // taken: it is what tells `waiting` from `taken`.
     let waits = o
@@ -426,7 +439,7 @@ fn state_of(open: &[Open], s: &Subject, me: &Session) -> Result<Derived, Refusal
     };
     let done = done_tree
         .as_deref()
-        .map(|t| s.evaluate(Phase::Done, at, Some(t), &me, performer, None));
+        .map(|t| s.evaluate(Phase::Done, at, Some(t), &me, performer, None, None));
     Ok(derive(&Facts {
         events: &s.events,
         superseded,
@@ -478,6 +491,7 @@ fn take_inner(
         &me_s,
         &me_s,
         Some(&cache),
+        None,
     );
     if let Some(r) = start.iter().find(|r| r.outcome != Outcome::Pass) {
         let code = if r.outcome == Outcome::Fail { 1 } else { 2 };
@@ -570,6 +584,15 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         return Ok(r);
     }
     let cache = PassCache::open(&repo.git)?;
+    // The blind verifier (§4.3, §4.4): spawned here, by the tool, never
+    // answered by the caller.
+    let verify = crate::verify::config(&repo.config).map(|config| Verify {
+        config,
+        id: id.clone(),
+        rel: o.rel.clone(),
+        text: std::fs::read_to_string(repo.root.join(&o.rel)).unwrap_or_default(),
+        base: base.clone(),
+    });
     let results = s.evaluate(
         Phase::Done,
         &repo.root,
@@ -577,12 +600,32 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         &who(me),
         performer,
         Some(&cache),
+        verify.as_ref(),
     );
     for r in &results {
         let mut e = stamp(Event::new("result", &id).with("tree", &tree), me).with("key", &r.key);
         let cached =
             r.ran.is_none() && r.outcome == Outcome::Pass && r.detail.ends_with(": cached");
-        if r.ran.is_some() || cached {
+        if let Some(j) = &r.judged {
+            // The verifier's verdict, in its name: the reason's first line.
+            e = Event::new("result", &id)
+                .with("tree", &tree)
+                .with("by", "verifier")
+                .with("at", &utc(lease::now()))
+                .with("key", &r.key)
+                .with("verifier", &j.program)
+                .with(&r.kind, &format!("{} | {}", r.subject, r.outcome))
+                .with(
+                    "why",
+                    &cap(
+                        r.detail.strip_prefix("verifier: ").unwrap_or(&r.detail),
+                        crate::verify::REASON_CAP,
+                    ),
+                );
+            if let Some(u) = &j.usage {
+                e = e.with("usage", u);
+            }
+        } else if r.ran.is_some() || cached {
             let ran = r.ran.as_ref().map(|x| (x.took, x.output.as_slice()));
             e.lines
                 .extend(record::result_lines(&r.kind, &r.subject, r.outcome, ran));
@@ -1069,6 +1112,17 @@ pub fn namespace_from(name: &str) -> String {
 /// `war init --format 2`: a minimal `openwarrant.toml` and the agent block.
 /// Refused in a 1.x repository, which `war upgrade` migrates.
 pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
+    init_with(root, namespace, None)
+}
+
+/// [`init`], and with `verifier` (a harness and its default argv,
+/// [`crate::verify::detect`]) a `[verify]` table when the configuration has
+/// none, new or existing.
+pub fn init_with(
+    root: &Path,
+    namespace: Option<&str>,
+    verifier: Option<(&str, Vec<String>)>,
+) -> Reply {
     let run = || -> Result<Reply, Refusal> {
         let git = crate::Git::new(root);
         if !git.ok(&["rev-parse", "--git-dir"])? {
@@ -1090,8 +1144,33 @@ pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
             ));
         }
         let mut wrote = vec![];
+        let verified = std::cell::Cell::new(None);
+        let with_verify = |text: &str| match &verifier {
+            Some((h, argv))
+                if !text
+                    .parse::<Table>()
+                    .is_ok_and(|t| t.contains_key("verify")) =>
+            {
+                verified.set(Some(*h));
+                let sep = if text.ends_with('\n') || text.is_empty() {
+                    ""
+                } else {
+                    "\n"
+                };
+                Some(format!("{text}{sep}{}", crate::verify::table_text(h, argv)))
+            }
+            _ => None,
+        };
+        let write_config = |text: &str| {
+            std::fs::write(&config, text).map_err(|e| Refusal::new("init.io", e.to_string()))
+        };
         match std::fs::read_to_string(&config) {
-            Ok(t) if crate::work::is_format2_text(&t) => {}
+            Ok(t) if crate::work::is_format2_text(&t) => {
+                if let Some(new) = with_verify(&t) {
+                    write_config(&new)?;
+                    wrote.push(crate::work::CONFIG);
+                }
+            }
             Ok(_) => {
                 return Err(Refusal::new(
                     "init.format-1",
@@ -1105,8 +1184,8 @@ pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
                 p["namespace"] = toml_edit::value(ns.as_str());
                 p["format"] = toml_edit::value(2);
                 d["project"] = toml_edit::Item::Table(p);
-                std::fs::write(&config, d.to_string())
-                    .map_err(|e| Refusal::new("init.io", e.to_string()))?;
+                let text = d.to_string();
+                write_config(&with_verify(&text).unwrap_or(text))?;
                 wrote.push(crate::work::CONFIG);
             }
         }
@@ -1139,7 +1218,13 @@ pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
             None,
             match wrote.as_slice() {
                 [] => format!("format 2 ({ns}): already set up"),
-                w => format!("format 2 ({ns}): wrote {}", w.join(", ")),
+                w => {
+                    let mut line = format!("format 2 ({ns}): wrote {}", w.join(", "));
+                    if let Some(h) = verified.get() {
+                        let _ = write!(line, "; verifier: {h}");
+                    }
+                    line
+                }
             },
         ))
     };

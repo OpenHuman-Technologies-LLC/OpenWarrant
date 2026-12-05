@@ -107,6 +107,7 @@ agent = "Run `war check` on fixture 111; confirm the message names ordinal 3 and
 - `claim` is free text stating what is proven and over what scope. It is REQUIRED.
 - Exactly one of `cmd` (deterministic, as in §4.2) or `agent` (an instruction an agent carries out and judges) MUST be present. A header with a claim that has both or neither is refused when it is read; it never reaches evaluation.
 - An `agent` claim is evaluated by a session other than the one that holds the work. The performer MUST NOT evaluate its own `agent` claims.
+  - The reference tool evaluates it with the blind verifier of §4.4: `war done` spawns it, so finishing stays one call and the performer never supplies the verdict.
 - A `prove` entry MAY set `refuses = true`, meaning it shows the control rejecting bad input. A tool SHOULD warn when a document's `prove` entries include no refusal.
 
 ### 4.4 `review`: independent judgement
@@ -119,6 +120,22 @@ focus = "Does the change match the title and claims? Look for untested paths."
 - `by = "agent"`: a blind verifier. It is a fresh session that receives the document, the diff and the condition results, never the performer's transcript or reasoning. It returns PASS or FAIL with reasons, and the verdict is recorded (§8).
 - `by = "human"`: a person's verdict, recorded as a signed event (§9).
 - The performer can never satisfy `review`.
+
+### 4.4.1 The blind verifier
+
+`agent` claims (§4.3) and `review` with `by = "agent"` are judged by the verifier configured in `openwarrant.toml` `[verify]` (§11).
+- **When.** The tool that evaluates `[done]` spawns it, after the deterministic conditions, and only when every `run`, `bench` and `cmd` claim is PASS. One run covers all of a document's `agent` claims and its review.
+- **Where.** In a throwaway checkout of the tree under evaluation, removed afterwards, whatever happened. Its environment carries no harness session variables and no signing agent (`SSH_AUTH_SOCK`, `SSH_AGENT_PID`), so it is a fresh session and cannot sign.
+- **What it gets,** on stdin, and nothing else:
+  - the document, header and body;
+  - the diff from the take's base to the tree, capped, with a note when capped;
+  - the results of the deterministic conditions;
+  - the claims to judge, each with an index.
+- **What it returns** is one JSON object: `{"claims":[{"index":0,"verdict":"PASS","reason":"…"}]}`. `verdict` is `PASS`, `FAIL` or `UNKNOWN`, the last for a claim it could not establish either way.
+- **No verdict is UNKNOWN.** Output that is not that object, a nonzero exit, no exit within `timeout`, or a claim with no entry (or with disagreeing entries) is UNKNOWN for that claim, never PASS and never FAIL (§4.1).
+- **Unconfigured.** With no `[verify]`, each such condition is UNKNOWN, with the one line `no verifier: set [verify] argv in openwarrant.toml`. A `review` with `by = "agent"` is then not `waiting` (§7.1): nobody else will act on it.
+- **Read-only.** Inside the verifier the verbs that change work (`new`, `take`, `done`, `drop`) refuse.
+- No verb, tool or flag lets a performer supply a verdict.
 
 ### 4.5 `bench`: metrics
 
@@ -234,6 +251,7 @@ bench: p95_ms | 37.2 | <= 40 | PASS
 usage: tokens=812345 cost_usd=1.92 minutes=14
 ```
 - **Event types:** `created`, `edited`, `started`, `result` (one condition), `review`, `signed`, `question-decision`, `done`, `dropped`, `superseded`, `reopened`.
+- A verifier's verdict (§4.4.1) is a `result` event with `by: verifier`, `verifier:` naming the argv's program, the condition (`prove: <claim> | FAIL`), and `why:` the reason's first line, capped. The first verdict of a run MAY carry `usage:` when the verifier reports it.
 - The `tree:` line binds an event to content, not to a commit, so squash merges and clean rebases do not break the record.
 - Results keep a digest and at most 20 lines of output tail, one `tail:` line each, with control characters replaced. Full logs are never recorded.
 - A `signed` event carries `phase:` (`start` or `done`), `covers:` (the blob or tree hash) and `by:` (the signer's name).
@@ -253,6 +271,8 @@ The archive is append-only and MUST NOT be rewritten. The number of refs stays a
 ### 8.4 Pass reuse
 
 A tool MAY keep a local cache of PASS results keyed by (command, tree). The tree excludes files git ignores, so a change to an ignored file does not invalidate a cached PASS. It MAY report a cached PASS instead of rerunning; the recorded event says so (`run: … | PASS | cached`).
+
+A verifier's PASS is reused the same way, keyed by (claim text, or review focus, and tree): the same claim on the same tree never runs the verifier again, and a changed tree does. FAIL and UNKNOWN are never reused.
 
 ### 8.5 Remotes
 
@@ -329,6 +349,7 @@ A reader verifies a `sign` condition by checking that:
 | `[signers]` | §9.1 |
 | `[ci]` | local commands standing in for named CI checks |
 | `[questions]` | §10.2 |
+| `[verify]` | the blind verifier (§4.4.1): `argv`, the command, and `timeout` in seconds (default 300). `war init` and `war upgrade` write a default when a harness CLI is on PATH. |
 | `[defaults]` | header defaults by path or `kind` (`[defaults."releases/**"] done.sign = ["owner"]`). A document's own header wins. |
 | `[standing]` | conditions waived for paths or kinds (`[standing."docs/**"] start = {}`). Changing it requires a signature. |
 | `[resources]` | §12.3 |
