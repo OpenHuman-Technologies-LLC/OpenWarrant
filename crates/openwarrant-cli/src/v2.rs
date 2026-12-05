@@ -265,14 +265,21 @@ const NEW_FLAGS_2: &[&str] = &[
 pub fn intercept() -> Option<ExitCode> {
     let args: Vec<OsString> = std::env::args_os().collect();
     let (root_arg, words) = scan(args.get(1..).unwrap_or_default());
-    let here = std::env::current_dir().ok()?;
-    let start = root_arg.clone().unwrap_or(here);
-    let root = work::find_root(&start);
-    let v2 = root.as_deref().is_some_and(work::is_format2);
     let first = words
         .iter()
         .find(|w| !w.starts_with('-'))
         .map(String::as_str);
+    // `war host` and `war --version` serve no repository, so they never look
+    // for one: not even the working directory is asked for (plant 79).
+    if first == Some("host")
+        || (first.is_none() && words.iter().any(|w| w == "--version" || w == "-V"))
+    {
+        return None;
+    }
+    let here = std::env::current_dir().ok()?;
+    let start = root_arg.clone().unwrap_or(here);
+    let root = work::find_root(&start);
+    let v2 = root.as_deref().is_some_and(work::is_format2);
     let has = |f: &str| {
         words
             .iter()
