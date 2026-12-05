@@ -271,7 +271,9 @@ pub fn intercept() -> Option<ExitCode> {
         .map(String::as_str);
     // `war host` and `war --version` serve no repository, so they never look
     // for one: not even the working directory is asked for (plant 79).
-    if first == Some("host") || (first.is_none() && words.iter().any(|w| w == "--version" || w == "-V")) {
+    if first == Some("host")
+        || (first.is_none() && words.iter().any(|w| w == "--version" || w == "-V"))
+    {
         return None;
     }
     let here = std::env::current_dir().ok()?;
