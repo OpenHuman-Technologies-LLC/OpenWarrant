@@ -24,11 +24,10 @@
 
 use crate::verbs::Reply;
 use crate::work::Repo;
-use crate::{Doc, Refusal, valid_id};
+use crate::{Doc, Refusal, str_list, valid_id};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
-use toml::Value;
 
 /// Problems a report names before it points at the full list.
 pub const SHOWN: usize = 10;
@@ -274,8 +273,7 @@ pub fn stale(root: &Path, files: &[String]) -> (Vec<Stale>, usize) {
         };
         let mut refs = scan(&text);
         if let Ok(doc) = Doc::parse(&text) {
-            let ctx = doc.header.get("context").and_then(Value::as_array);
-            for c in ctx.into_iter().flatten().filter_map(Value::as_str) {
+            for c in str_list(doc.header.get("context")) {
                 if !valid_id(c) {
                     refs.push((1, c.to_owned(), From::Root));
                 }
@@ -353,11 +351,7 @@ pub fn check(repo: &Repo, refs: bool) -> Reply {
         for s in &stale_refs {
             let _ = writeln!(report, "{}:{}\t{}\t{}", s.file, s.line, s.target, s.why);
         }
-        let file = repo.git.local_dir("reports")?.join("check.txt");
-        std::fs::write(&file, &report).map_err(|e| Refusal::new("check.io", e.to_string()))?;
-        let shown = file
-            .strip_prefix(&repo.root)
-            .map_or_else(|_| file.display().to_string(), |p| p.display().to_string());
+        let shown = repo.report("check.txt", &report)?;
         let mut text = String::new();
         let mut rule = "check.document";
         if !problems.is_empty() {

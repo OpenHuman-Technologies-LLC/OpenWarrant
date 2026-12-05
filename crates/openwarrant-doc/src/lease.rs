@@ -270,7 +270,12 @@ pub fn now() -> u64 {
 }
 
 /// §10.1. A removed worktree ends a lease; a shell lease ends at `expires`;
-/// a daemon's is UNKNOWN; otherwise the process must exist with its start time.
+/// otherwise the process must exist with its start time. A daemon's is
+/// UNKNOWN until #515's stage asks its session API (opencode's server,
+/// Antigravity's language server, Codex's app-server) whether this session
+/// is live. UNKNOWN holds the work, so nothing live is stolen; the cost is
+/// that a dead session under a daemon holds its work until its worktree is
+/// removed.
 pub fn liveness(lease: &Lease, now: u64) -> Liveness {
     let s = &lease.session;
     if !lease.worktree.exists() || (s.harness == "shell" && now >= lease.expires) {
@@ -278,21 +283,12 @@ pub fn liveness(lease: &Lease, now: u64) -> Liveness {
     } else if s.harness == "shell" {
         Liveness::Live
     } else if s.daemon {
-        daemon_liveness(lease)
+        Liveness::Unknown
     } else if proc_start(s.pid) == Some(s.start) {
         Liveness::Live
     } else {
         Liveness::Dead
     }
-}
-
-/// UNKNOWN until #515's stage asks the daemon's session API (opencode's
-/// server, Antigravity's language server, Codex's app-server) whether this
-/// session is live. UNKNOWN holds the work, so nothing live is stolen; the
-/// cost is that a dead session under a daemon holds its work until its
-/// worktree is removed.
-fn daemon_liveness(_lease: &Lease) -> Liveness {
-    Liveness::Unknown
 }
 
 fn lease_path(git: &Git, id: &str) -> Result<PathBuf, Refusal> {

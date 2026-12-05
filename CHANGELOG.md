@@ -41,6 +41,13 @@ Notable changes to OpenWarrant. Format loosely follows
   signing tool. A 1.x repository is unchanged: `war take`, `log` and `drop`, and `new` or `ls` with a 2.0-only
   flag, refuse there naming `war upgrade`. Plants 400 to 403.
 
+### Changed
+
+- `crates/openwarrant-doc` reads each open document's record once per verb (`war ls` and `war take` read
+  it twice before), parses `war new`'s header once, and shares one `+++` header split between the reader and the
+  header rewrite. An `after` id with no record here blocks by its own name, also when it is the successor of
+  a superseded id. Replies and exit statuses are unchanged; an unwritable report is `report.io`.
+
 ## [1.0.0-alpha.11] — 2026-12-05
 
 ### Changed

@@ -94,18 +94,14 @@ impl Git {
         self.ok(&["update-ref", r, new, old.unwrap_or("")])
     }
 
-    /// The common git dir, shared by every worktree (§10.1).
-    pub fn common_dir(&self) -> Result<PathBuf, Refusal> {
-        let p = self.run(
+    /// `<common dir>/ow/<sub>`, created: local state every worktree shares
+    /// and nothing pushes (§10.1).
+    pub fn local_dir(&self, sub: &str) -> Result<PathBuf, Refusal> {
+        let common = self.run(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             None,
         )?;
-        Ok(PathBuf::from(p))
-    }
-
-    /// `<common dir>/ow/<sub>`, created.
-    pub fn local_dir(&self, sub: &str) -> Result<PathBuf, Refusal> {
-        let d = self.common_dir()?.join("ow").join(sub);
+        let d = PathBuf::from(common).join("ow").join(sub);
         std::fs::create_dir_all(&d).map_err(|e| fail(&d.display().to_string(), e))?;
         Ok(d)
     }

@@ -13,11 +13,12 @@
 //! ready because something is UNKNOWN (§4.1).
 
 use crate::lease::{self, Session, Took};
-use crate::record::{self, Blocker, Event, PassCache, Recorded};
+use crate::record::{self, Event, PassCache, Recorded};
+use crate::sign::Signers;
 use crate::work::{Index, Open, Repo, utc};
 use crate::{
-    Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, check_new, derive,
-    mint_id, path_in, slug_from_title, state_after_done,
+    CondResult, Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, check_new,
+    derive, mint_id, path_in, split_header, state_after_done, str_list,
 };
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -67,19 +68,6 @@ impl Reply {
             ..Reply::ok(id, text)
         }
     }
-    /// One line: the rule, what happened, and the remedy when there is one.
-    pub fn refused(r: &Refusal, remedy: &str) -> Reply {
-        let mut line = format!("{}: {}", r.code, r.detail);
-        if !remedy.is_empty() {
-            line.push_str("; ");
-            line.push_str(remedy);
-        }
-        Reply::not(1, r.code, r.other.as_deref(), line)
-    }
-}
-
-fn refusal(code: &'static str, detail: impl Into<String>) -> Refusal {
-    Refusal::new(code, detail)
 }
 
 /// The remedy for a refusal from the reader or the record, by its rule.
@@ -96,10 +84,16 @@ fn remedy_for(code: &str, other: Option<&str>) -> String {
     }
 }
 
-/// A refusal as a reply, with its remedy.
+/// A refusal as a reply: one line, the rule, what happened, and the remedy
+/// when there is one.
 pub fn refused(r: Refusal) -> Reply {
+    let mut line = format!("{}: {}", r.code, r.detail);
     let remedy = remedy_for(r.code, r.other.as_deref());
-    Reply::refused(&r, &remedy)
+    if !remedy.is_empty() {
+        line.push_str("; ");
+        line.push_str(&remedy);
+    }
+    Reply::not(1, r.code, r.other.as_deref(), line)
 }
 
 /// How a session is named in events and leases: `<harness>:<id>`.
@@ -107,12 +101,8 @@ pub fn who(s: &Session) -> String {
     format!("{}:{}", s.harness, s.id)
 }
 
-fn now() -> String {
-    utc(lease::now())
-}
-
 fn stamp(e: Event, me: &Session) -> Event {
-    e.with("by", &who(me)).with("at", &now())
+    e.with("by", &who(me)).with("at", &utc(lease::now()))
 }
 
 // ── new ────────────────────────────────────────────────────────────────────
@@ -160,23 +150,16 @@ pub fn edit_header(
     text: &str,
     f: impl FnOnce(&mut toml_edit::DocumentMut),
 ) -> Result<String, Refusal> {
-    let rest = text
-        .strip_prefix("+++\n")
-        .ok_or_else(|| refusal("doc.no-header", "the first line must read exactly +++"))?;
-    let end = rest
-        .find("\n+++\n")
-        .map(|i| i + 1)
-        .or_else(|| rest.starts_with("+++\n").then_some(0))
-        .ok_or_else(|| refusal("doc.no-header", "no closing +++ line"))?;
-    let mut doc: toml_edit::DocumentMut = rest[..end]
+    let (header, body) = split_header(text)?;
+    let mut doc: toml_edit::DocumentMut = header
         .parse()
-        .map_err(|e| refusal("header.toml", format!("{e}")))?;
+        .map_err(|e| Refusal::new("header.toml", format!("{e}")))?;
     f(&mut doc);
     let mut header = doc.to_string();
     if !header.is_empty() && !header.ends_with('\n') {
         header.push('\n');
     }
-    Ok(format!("+++\n{header}{}", &rest[end..]))
+    Ok(format!("+++\n{header}+++\n{body}"))
 }
 
 /// Recently finished documents as the similarity check reads them: id and title.
@@ -199,92 +182,81 @@ fn finished_docs(repo: &Repo, idx: &Index) -> Result<Vec<Doc>, Refusal> {
 }
 
 pub fn new(repo: &Repo, a: &NewArgs, me: &Session) -> Reply {
-    match new_inner(repo, a, me) {
-        Ok(r) => r,
-        Err(r) => refused(r),
-    }
+    new_inner(repo, a, me).unwrap_or_else(refused)
 }
 
 fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
     if a.done.is_empty() {
-        return Err(refusal(
+        return Err(Refusal::new(
             "header.done-missing",
             "a document needs at least one [done] condition (§3.3)",
         ));
     }
     let idx = repo.index()?;
     let (open, _) = repo.open_docs(&idx)?;
-    let probe = format!("+++\n{}+++\n", header_text("WK-0000", a));
-    let mut candidate = Doc::parse(&probe)?;
-    candidate.header.remove("id");
-    candidate.slug = slug_from_title(&a.title);
-    candidate.validate(false)?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let title = a.title.trim();
+    let taken = repo.taken_ids(&idx, &open);
+    let id = mint_id(repo.ns(), title, &nanos.to_string(), &who(me), &taken);
+    let text = format!("+++\n{}+++\n", header_text(&id, a));
+    let candidate = Doc::parse(&text)?;
+    candidate.validate(true)?;
     let docs: Vec<Doc> = open.iter().map(|o| o.doc.clone()).collect();
     check_new(&candidate, &docs, &finished_docs(repo, &idx)?)?;
     let rel = format!("{}/{}.md", repo.work_dir(), candidate.slug);
     if repo.root.join(&rel).exists() {
-        return Err(refusal(
+        return Err(Refusal::new(
             "new.slug-collision",
             format!("{rel} exists; change the title"),
         ));
     }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let taken = repo.taken_ids(&idx, &open);
-    let id = mint_id(
-        repo.ns(),
-        a.title.trim(),
-        &nanos.to_string(),
-        &who(me),
-        &taken,
-    );
-    let text = format!("+++\n{}+++\n", header_text(&id, a));
-    Doc::parse(&text)?.validate(true)?;
-    let title = a.title.trim();
     let write = |root: &Path| -> Result<(), Refusal> {
         let path = root.join(&rel);
+        let io = |e: std::io::Error| Refusal::new("new.io", e.to_string());
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| refusal("new.io", e.to_string()))?;
+            std::fs::create_dir_all(dir).map_err(io)?;
         }
-        std::fs::write(&path, &text).map_err(|e| refusal("new.io", e.to_string()))?;
+        std::fs::write(&path, &text).map_err(io)?;
         crate::Git::new(root).commit_paths(&[&rel], &format!("{id}: new {title}"))?;
         Ok(())
     };
     let created = stamp(Event::new("created", &id), me)
         .with("title", title)
         .with("slug", &candidate.slug);
-    let tail = match (&a.worktree, a.open) {
-        (_, true) => {
-            write(&repo.root)?;
-            record::append(&repo.git, &id, &created)?;
-            return Ok(Reply::ok(Some(&id), format!("{id} open")));
-        }
-        (Some(path), false) => {
-            let path = path.clone().unwrap_or_else(|| default_worktree(repo, &id));
-            record::append(&repo.git, &id, &created)?;
-            let (_, base) = take_into(repo, &id, me, Some(&path))?;
-            write(&path)?;
-            started(repo, &id, me, &base)?;
-            format!(" {}", path.display())
-        }
-        (None, false) => {
-            write(&repo.root)?;
-            record::append(&repo.git, &id, &created)?;
-            let (_, base) = take_into(repo, &id, me, None)?;
-            started(repo, &id, me, &base)?;
-            String::new()
-        }
+    // In a new worktree the file is written there, after the take makes it;
+    // otherwise here, before the take, so the take's base holds it.
+    let worktree = match (&a.worktree, a.open) {
+        (Some(path), false) => Some(path.clone().unwrap_or_else(|| default_worktree(repo, &id))),
+        _ => None,
     };
-    Ok(Reply::ok(Some(&id), format!("{id} taken{tail}")))
+    if worktree.is_none() {
+        write(&repo.root)?;
+    }
+    record::append(&repo.git, &id, &created)?;
+    if a.open {
+        return Ok(Reply::ok(Some(&id), format!("{id} open")));
+    }
+    let (_, base) = take_into(repo, &id, me, worktree.as_deref())?;
+    let mut text = format!("{id} taken");
+    if let Some(path) = &worktree {
+        write(path)?;
+        let _ = write!(text, " {}", path.display());
+    }
+    started(repo, &id, me, &base)?;
+    Ok(Reply::ok(Some(&id), text))
+}
+
+/// A directory's name, for a default worktree and a namespace.
+fn dir_name(root: &Path) -> String {
+    root.file_name()
+        .map_or_else(|| "work".into(), |n| n.to_string_lossy().into_owned())
 }
 
 fn default_worktree(repo: &Repo, id: &str) -> PathBuf {
-    let name = repo
-        .root
-        .file_name()
-        .map_or_else(|| "work".into(), |n| n.to_string_lossy().into_owned());
     let parent = repo.root.parent().unwrap_or(&repo.root);
+    let name = dir_name(&repo.root);
     parent.join(format!("{name}-{}", id.to_ascii_lowercase()))
 }
 
@@ -307,7 +279,7 @@ fn take_into(
     let head = repo
         .git
         .resolve("HEAD")?
-        .ok_or_else(|| refusal("take.no-commit", "this repository has no commit yet"))?;
+        .ok_or_else(|| Refusal::new("take.no-commit", "this repository has no commit yet"))?;
     let place = worktree.unwrap_or(&repo.root);
     let took = lease::take(&repo.git, id, &head, me, place)?;
     if let Some(path) = worktree.filter(|p| !p.exists()) {
@@ -315,7 +287,7 @@ fn take_into(
         let branch = format!("work/{id}");
         if !repo.git.ok(&["worktree", "add", "-q", &p, &branch])? {
             lease::release(&repo.git, id)?;
-            return Err(refusal(
+            return Err(Refusal::new(
                 "take.worktree",
                 format!("git could not add a worktree at {p}"),
             ));
@@ -329,32 +301,23 @@ fn take_into(
 
 /// The open document `id`, which must validate (§3.3, §4): a header the
 /// reader refuses is never taken or evaluated.
-fn find<'a>(repo: &Repo, idx: &Index, open: &'a [Open], id: &str) -> Result<&'a Open, Refusal> {
+fn find<'a>(idx: &Index, open: &'a [Open], id: &str) -> Result<&'a Open, Refusal> {
     if let Some(o) = open.iter().find(|o| o.doc.id() == Some(id)) {
         o.doc
             .validate(true)
-            .map_err(|r| refusal(r.code, format!("{}: {}; war check", o.rel, r.detail)))?;
+            .map_err(|r| Refusal::new(r.code, format!("{}: {}; war check", o.rel, r.detail)))?;
         return Ok(o);
     }
     if idx.archived.contains_key(id) || idx.chains.contains(id) {
-        return Err(refusal(
+        return Err(Refusal::new(
             "work.closed",
             format!("{id} is closed; war log {id}"),
         ));
     }
-    let _ = repo;
-    Err(refusal(
+    Err(Refusal::new(
         "work.unknown-id",
         format!("no open document {id}; war ls"),
     ))
-}
-
-fn events_of(repo: &Repo, idx: &Index, id: &str) -> Result<Vec<Recorded>, Refusal> {
-    if idx.chains.contains(id) {
-        record::events(&repo.git, id)
-    } else {
-        Ok(vec![])
-    }
 }
 
 fn last_field<'a>(events: &'a [Recorded], kind: &str, key: &str) -> Option<&'a str> {
@@ -366,91 +329,108 @@ fn last_field<'a>(events: &'a [Recorded], kind: &str, key: &str) -> Option<&'a s
 }
 
 fn strings<'a>(doc: &'a Doc, key: &str) -> Vec<&'a str> {
-    let v = doc.header.get(key).and_then(Value::as_array);
-    v.into_iter().flatten().filter_map(Value::as_str).collect()
+    str_list(doc.header.get(key))
 }
 
-/// The first `after` id not done, one id at a time so an id with no record
-/// here blocks by name rather than failing the listing.
-fn after_of(repo: &Repo, doc: &Doc) -> Result<Option<Blocker>, Refusal> {
-    for id in strings(doc, "after") {
-        match record::after_blocker(&repo.git, &[id]) {
-            Ok(Some(b)) => return Ok(Some(b)),
-            Ok(None) => {}
-            Err(r) if r.code == "record.not-fetched" => {
-                return Ok(Some(Blocker {
-                    id: id.to_owned(),
-                    dropped: false,
-                }));
-            }
-            Err(r) => return Err(r),
-        }
+/// One open document with what evaluating it reads, read once: its record,
+/// the configured signers, and the blob of its file here (§4, §9.3).
+struct Subject<'a> {
+    repo: &'a Repo,
+    o: &'a Open,
+    id: &'a str,
+    events: Vec<Recorded>,
+    signers: Signers,
+    blob: Option<String>,
+}
+
+impl<'a> Subject<'a> {
+    fn new(repo: &'a Repo, idx: &Index, o: &'a Open) -> Result<Subject<'a>, Refusal> {
+        let id = o.doc.id().unwrap_or(&o.doc.slug);
+        let events = if idx.chains.contains(id) {
+            record::events(&repo.git, id)?
+        } else {
+            vec![]
+        };
+        let file = repo.root.join(&o.rel);
+        Ok(Subject {
+            repo,
+            o,
+            id,
+            events,
+            signers: repo.signers(),
+            blob: o.here.then(|| repo.git.blob_of(&file).ok()).flatten(),
+        })
     }
-    Ok(None)
+
+    /// The session that took the work: its last `started` event's `by:`.
+    fn performer(&self) -> Option<&str> {
+        last_field(&self.events, "started", "by")
+    }
+
+    /// `phase` evaluated in `root` over `tree`, by session `me`. With a pass
+    /// cache commands run, and a PASS is reused or stored (§8.4); without
+    /// one nothing runs, and a command with no reusable PASS is UNKNOWN.
+    fn evaluate(
+        &self,
+        phase: Phase,
+        root: &Path,
+        tree: Option<&str>,
+        me: &str,
+        performer: &str,
+        cache: Option<&PassCache>,
+    ) -> Vec<CondResult> {
+        let ground = Ground {
+            git: &self.repo.git,
+            events: &self.events,
+            signers: &self.signers,
+            tree,
+            blob: self.blob.as_deref(),
+            cache,
+            rerun: cache.is_some(),
+        };
+        let evaluator = Evaluator {
+            root,
+            timeout: RUN_TIMEOUT,
+            session: me,
+            performer,
+            ground: Some(ground),
+        };
+        evaluator.evaluate(&self.o.doc, phase)
+    }
 }
 
 /// §7.1 for one open document, without running anything.
-fn state_of(
-    repo: &Repo,
-    idx: &Index,
-    open: &[Open],
-    o: &Open,
-    me: &Session,
-) -> Result<Derived, Refusal> {
-    let id = o.doc.id().unwrap_or("");
-    let events = events_of(repo, idx, id)?;
+fn state_of(open: &[Open], s: &Subject, me: &Session) -> Result<Derived, Refusal> {
+    let (repo, o) = (s.repo, s.o);
     let superseded = open
         .iter()
-        .any(|x| x.doc.header.get("supersedes").and_then(Value::as_str) == Some(id));
-    let signers = repo.signers();
-    let held = lease::held(&repo.git, id)?;
-    let lease_root = lease::lease(&repo.git, id)?
+        .any(|x| x.doc.header.get("supersedes").and_then(Value::as_str) == Some(s.id));
+    let held = lease::held(&repo.git, s.id)?;
+    let lease_root = lease::lease(&repo.git, s.id)?
         .map(|(l, _)| l.worktree)
         .filter(|w| w.exists());
-    let root = lease_root
-        .clone()
-        .or_else(|| o.here.then(|| repo.root.clone()));
+    let root = lease_root.or_else(|| o.here.then(|| repo.root.clone()));
+    let at = root.as_deref().unwrap_or(&repo.root);
+    let (me, performer) = (who(me), s.performer().unwrap_or(""));
     let head_tree = repo.git.tree_of("HEAD").ok();
-    let blob = o
-        .here
-        .then(|| repo.git.blob_of(&repo.root.join(&o.rel)).ok())
-        .flatten();
-    let me_s = who(me);
-    let ev = |tree: Option<&str>, phase| {
-        Evaluator {
-            root: root.as_deref().unwrap_or(&repo.root),
-            timeout: RUN_TIMEOUT,
-            session: &me_s,
-            performer: last_field(&events, "started", "by").unwrap_or(""),
-            ground: Some(Ground {
-                git: &repo.git,
-                events: &events,
-                signers: &signers,
-                tree,
-                blob: blob.as_deref(),
-                cache: None,
-                rerun: false,
-            }),
-        }
-        .evaluate(&o.doc, phase)
-    };
-    let start = ev(head_tree.as_deref(), Phase::Start);
+    let start = s.evaluate(Phase::Start, at, head_tree.as_deref(), &me, performer, None);
+    // [done] is read only when it waits on someone else, and the work was
+    // taken: it is what tells `waiting` from `taken`.
     let waits = o
         .doc
         .phase(Phase::Done)
         .is_some_and(|t| ["sign", "review", "ci"].iter().any(|k| t.contains_key(*k)));
-    let done_tree = match (
-        &root,
-        waits && last_field(&events, "started", "by").is_some(),
-    ) {
+    let done_tree = match (&root, waits && s.performer().is_some()) {
         (Some(r), true) => crate::Git::new(r).work_tree().ok(),
         _ => None,
     };
-    let done = done_tree.as_deref().map(|t| ev(Some(t), Phase::Done));
+    let done = done_tree
+        .as_deref()
+        .map(|t| s.evaluate(Phase::Done, at, Some(t), &me, performer, None));
     Ok(derive(&Facts {
-        events: &events,
+        events: &s.events,
         superseded,
-        after: after_of(repo, &o.doc)?,
+        after: record::after_blocker(&repo.git, &strings(&o.doc, "after"))?,
         start: &start,
         done: done.as_deref(),
         held,
@@ -460,10 +440,7 @@ fn state_of(
 // ── take ───────────────────────────────────────────────────────────────────
 
 pub fn take(repo: &Repo, target: &str, me: &Session, worktree: Option<Option<PathBuf>>) -> Reply {
-    match take_inner(repo, target, me, worktree) {
-        Ok(r) => r,
-        Err(r) => refused(r),
-    }
+    take_inner(repo, target, me, worktree).unwrap_or_else(refused)
 }
 
 fn take_inner(
@@ -475,43 +452,33 @@ fn take_inner(
     let id = repo.full_id(target);
     let idx = repo.index()?;
     let (open, _) = repo.open_docs(&idx)?;
-    let o = find(repo, &idx, &open, &id)?;
-    let d = state_of(repo, &idx, &open, o, me)?;
+    let o = find(&idx, &open, &id)?;
+    let s = Subject::new(repo, &idx, o)?;
+    let d = state_of(&open, &s, me)?;
     match d.state {
         State::Superseded => {
-            return Err(refusal("take.superseded", format!("{id} is superseded")));
+            return Err(Refusal::new(
+                "take.superseded",
+                format!("{id} is superseded"),
+            ));
         }
         State::Blocked if d.on.is_some() => {
-            return Err(refusal("take.blocked", format!("{id} is {d}")));
+            return Err(Refusal::new("take.blocked", format!("{id} is {d}")));
         }
         _ => {}
     }
     // [start] is evaluated for real here: commands run (§4).
-    let events = events_of(repo, &idx, &id)?;
-    let signers = repo.signers();
     let tree = repo.git.tree_of("HEAD").ok();
-    let blob = o
-        .here
-        .then(|| repo.git.blob_of(&repo.root.join(&o.rel)).ok())
-        .flatten();
     let cache = PassCache::open(&repo.git)?;
     let me_s = who(me);
-    let start = Evaluator {
-        root: &repo.root,
-        timeout: RUN_TIMEOUT,
-        session: &me_s,
-        performer: &me_s,
-        ground: Some(Ground {
-            git: &repo.git,
-            events: &events,
-            signers: &signers,
-            tree: tree.as_deref(),
-            blob: blob.as_deref(),
-            cache: Some(&cache),
-            rerun: true,
-        }),
-    }
-    .evaluate(&o.doc, Phase::Start);
+    let start = s.evaluate(
+        Phase::Start,
+        &repo.root,
+        tree.as_deref(),
+        &me_s,
+        &me_s,
+        Some(&cache),
+    );
     if let Some(r) = start.iter().find(|r| r.outcome != Outcome::Pass) {
         let code = if r.outcome == Outcome::Fail { 1 } else { 2 };
         let line = format!("take.start: {id} {} {}: {}", r.key, r.outcome, r.detail);
@@ -549,11 +516,11 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
         .collect();
     match held.as_slice() {
         [one] => Ok(one.clone()),
-        [] => Err(refusal(
+        [] => Err(Refusal::new(
             "done.which",
             "this session holds no work here; war done <id>",
         )),
-        many => Err(refusal(
+        many => Err(Refusal::new(
             "done.which",
             format!("this session holds {}; name one", many.join(", ")),
         )),
@@ -561,10 +528,7 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
 }
 
 pub fn done(repo: &Repo, target: Option<&str>, me: &Session) -> Reply {
-    match done_inner(repo, target, me) {
-        Ok(r) => r,
-        Err(r) => refused(r),
-    }
+    done_inner(repo, target, me).unwrap_or_else(refused)
 }
 
 fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, Refusal> {
@@ -574,27 +538,27 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         Some(t) => repo.full_id(t),
         None => which(repo, &open, me)?,
     };
-    let o = find(repo, &idx, &open, &id)?;
+    let o = find(&idx, &open, &id)?;
     if !o.here {
         let place = lease::lease(&repo.git, &id)?.map_or_else(
             || o.branch.clone().unwrap_or_default(),
             |(l, _)| l.worktree.display().to_string(),
         );
-        return Err(refusal(
+        return Err(Refusal::new(
             "done.elsewhere",
             format!("{id} is not in this checkout; run war done in {place}"),
         ));
     }
-    let events = events_of(repo, &idx, &id)?;
-    let Some(performer) = last_field(&events, "started", "by").map(str::to_owned) else {
-        return Err(refusal(
+    let s = Subject::new(repo, &idx, o)?;
+    let Some(performer) = s.performer() else {
+        return Err(Refusal::new(
             "done.not-taken",
             format!("{id} is open, not taken; war take {id}"),
         ));
     };
     // `base:` is a tree written at take; if git has since pruned it, the
     // commit the branch was made at stands in.
-    let base = last_field(&events, "started", "base")
+    let base = last_field(&s.events, "started", "base")
         .filter(|b| {
             repo.git
                 .ok(&["cat-file", "-e", &format!("{b}^{{tree}}")])
@@ -605,26 +569,15 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     if let Some(r) = limits(repo, &o.doc, &o.rel, &base, &tree)? {
         return Ok(r);
     }
-    let signers = repo.signers();
-    let blob = repo.git.blob_of(&repo.root.join(&o.rel)).ok();
     let cache = PassCache::open(&repo.git)?;
-    let me_s = who(me);
-    let results = Evaluator {
-        root: &repo.root,
-        timeout: RUN_TIMEOUT,
-        session: &me_s,
-        performer: &performer,
-        ground: Some(Ground {
-            git: &repo.git,
-            events: &events,
-            signers: &signers,
-            tree: Some(&tree),
-            blob: blob.as_deref(),
-            cache: Some(&cache),
-            rerun: true,
-        }),
-    }
-    .evaluate(&o.doc, Phase::Done);
+    let results = s.evaluate(
+        Phase::Done,
+        &repo.root,
+        Some(&tree),
+        &who(me),
+        performer,
+        Some(&cache),
+    );
     for r in &results {
         let mut e = stamp(Event::new("result", &id).with("tree", &tree), me).with("key", &r.key);
         let cached =
@@ -641,6 +594,10 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         record::append(&repo.git, &id, &e)?;
     }
     let title = o.doc.title().unwrap_or("").to_owned();
+    let failing: Vec<&CondResult> = results
+        .iter()
+        .filter(|r| r.outcome != Outcome::Pass)
+        .collect();
     match state_after_done(&results) {
         State::Done => {
             let e = stamp(Event::new("done", &id).with("tree", &tree), me).with("title", &title);
@@ -648,9 +605,8 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             Ok(Reply::ok(Some(&id), format!("{id} done")))
         }
         State::Waiting => {
-            let on: Vec<String> = results
+            let on: Vec<String> = failing
                 .iter()
-                .filter(|r| r.outcome != Outcome::Pass)
                 .map(|r| format!("{} {}", r.kind, r.subject).trim_end().to_owned())
                 .collect();
             Ok(Reply::ok(
@@ -659,40 +615,32 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             ))
         }
         _ => {
-            let r = results
+            let r = failing
                 .iter()
                 .find(|r| r.outcome == Outcome::Fail)
-                .or_else(|| results.iter().find(|r| r.outcome != Outcome::Pass))
-                .expect("not done means a condition did not pass");
-            let rule = r.refusal.unwrap_or(if r.outcome == Outcome::Fail {
-                "done.fail"
-            } else {
-                "done.unknown"
-            });
-            let more = results
-                .iter()
-                .filter(|r| r.outcome != Outcome::Pass)
-                .count()
-                - 1;
+                .unwrap_or(&failing[0]);
+            let fail = r.outcome == Outcome::Fail;
+            let rule = r
+                .refusal
+                .unwrap_or(if fail { "done.fail" } else { "done.unknown" });
             let mut text = format!(
                 "{rule}: {id} {} {}: {}",
                 r.key,
                 r.outcome,
                 cap(&r.detail, 120)
             );
-            if more > 0 {
-                let _ = write!(text, " (+{more} more)");
+            if failing.len() > 1 {
+                let _ = write!(text, " (+{} more)", failing.len() - 1);
             }
             text.push('\n');
-            if let Some(ran) = r.ran.as_ref().filter(|_| r.outcome == Outcome::Fail) {
+            if let Some(ran) = r.ran.as_ref().filter(|_| fail) {
                 let out = String::from_utf8_lossy(&ran.output);
                 let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
                 for l in &lines[lines.len().saturating_sub(FAIL_TAIL)..] {
                     let _ = writeln!(text, "  {}", cap(l, 160));
                 }
             }
-            let code = if r.outcome == Outcome::Fail { 1 } else { 2 };
-            Ok(Reply::not(code, rule, Some(&id), text))
+            Ok(Reply::not(if fail { 1 } else { 2 }, rule, Some(&id), text))
         }
     }
 }
@@ -711,12 +659,13 @@ fn cap(s: &str, n: usize) -> String {
 
 /// §7.3 and §8.3: the closing event, the file removed in a commit, the chain
 /// folded, the lease ended, and a `work/<id>` branch that only marked the
-/// take (checked out nowhere, merged into HEAD) deleted.
+/// take (checked out nowhere, merged into HEAD) deleted. Pushing the branch
+/// and the record (§8.5) is a later stage.
 fn close(repo: &Repo, id: &str, rel: &str, e: &Event, message: &str) -> Result<(), Refusal> {
     record::append(&repo.git, id, e)?;
     let path = repo.root.join(rel);
     if !rel.is_empty() && path.is_file() {
-        std::fs::remove_file(&path).map_err(|e| refusal("close.io", e.to_string()))?;
+        std::fs::remove_file(&path).map_err(|e| Refusal::new("close.io", e.to_string()))?;
         repo.git.commit_paths(&[rel], message)?;
     }
     record::fold(&repo.git, id)?;
@@ -733,13 +682,8 @@ fn close(repo: &Repo, id: &str, rel: &str, e: &Event, message: &str) -> Result<(
             repo.git.ok(&["update-ref", "-d", &branch, &oid])?;
         }
     }
-    after_close(repo, id);
     Ok(())
 }
-
-/// Where pushing the work branch and the record, and opening a pull
-/// request, will go (§8.5). This stage pushes nothing.
-fn after_close(_repo: &Repo, _id: &str) {}
 
 // ── limits (§11.1) ─────────────────────────────────────────────────────────
 
@@ -776,31 +720,22 @@ fn limits(
         })
         .collect();
     let owns = doc.owns();
-    let mut deny: Vec<String> = repo.deny();
     let own_deny = doc.header.get("limits").and_then(|l| l.get("deny"));
-    deny.extend(
-        own_deny
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned),
-    );
-    deny.retain(|d| !TOOL_NAMES.contains(&d.as_str()));
+    let mut deny = repo.deny();
+    deny.extend(str_list(own_deny));
+    deny.retain(|d| !TOOL_NAMES.contains(d));
     let denied: Vec<&str> = changed
         .iter()
         .copied()
         .filter(|p| deny.iter().any(|d| path_in(d, p)))
         .collect();
-    let outside: Vec<&str> = if owns.is_empty() {
-        vec![]
-    } else {
-        changed
-            .iter()
-            .copied()
-            .filter(|p| !owns.iter().any(|g| path_in(g, p)) && !denied.contains(p))
-            .collect()
-    };
+    // An empty `owns` sets no bound.
+    let outside: Vec<&str> = changed
+        .iter()
+        .copied()
+        .filter(|p| !owns.is_empty() && !owns.iter().any(|g| path_in(g, p)))
+        .filter(|p| !denied.contains(p))
+        .collect();
     if denied.is_empty() && outside.is_empty() {
         return Ok(None);
     }
@@ -816,14 +751,7 @@ fn limits(
             let _ = writeln!(report, "{label}\t{p}");
         }
     }
-    let file = repo
-        .git
-        .local_dir("reports")?
-        .join(format!("{id}-paths.txt"));
-    std::fs::write(&file, report).map_err(|e| refusal("limits.io", e.to_string()))?;
-    let shown = file
-        .strip_prefix(&repo.root)
-        .map_or_else(|_| file.display().to_string(), |p| p.display().to_string());
+    let shown = repo.report(&format!("{id}-paths.txt"), &report)?;
     let total = denied.len() + outside.len();
     let mut text = format!(
         "{rule}: {id} changed {} path(s) {what}; full list: {shown}\n",
@@ -872,12 +800,12 @@ pub fn grouped(paths: &[&str], cap: usize) -> String {
 pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
     let run = || -> Result<Reply, Refusal> {
         if why.trim().is_empty() {
-            return Err(refusal("drop.why", "say why: war drop <id> \"<why>\""));
+            return Err(Refusal::new("drop.why", "say why: war drop <id> \"<why>\""));
         }
         let id = repo.full_id(target);
         let idx = repo.index()?;
         let (open, _) = repo.open_docs(&idx)?;
-        let o = find(repo, &idx, &open, &id)?;
+        let o = find(&idx, &open, &id)?;
         let title = o.doc.title().unwrap_or("").to_owned();
         let e = stamp(Event::new("dropped", &id), me)
             .with("title", &title)
@@ -897,14 +825,10 @@ pub fn ls(repo: &Repo, graph: bool, me: &Session) -> Reply {
         let (open, _) = repo.open_docs(&idx)?;
         let mut rows = Vec::new();
         for o in &open {
-            let id = o.doc.id().unwrap_or(&o.doc.slug).to_owned();
-            let events = events_of(repo, &idx, &id)?;
-            let at = events
-                .first()
-                .and_then(|r| r.event.field("at"))
-                .unwrap_or("")
-                .to_owned();
-            rows.push((at, id, o, state_of(repo, &idx, &open, o, me)?));
+            let s = Subject::new(repo, &idx, o)?;
+            let first = s.events.first().and_then(|r| r.event.field("at"));
+            let at = first.unwrap_or("").to_owned();
+            rows.push((at, s.id.to_owned(), o, state_of(&open, &s, me)?));
         }
         rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
         if graph {
@@ -1058,13 +982,12 @@ pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> S
     let Some(who) = identity(me) else {
         return text.to_owned();
     };
-    let hex = |b: &[u8]| -> String { b.iter().map(|x| format!("{x:02x}")).collect() };
-    let digest = hex(&Sha256::digest(text.as_bytes()))[..8].to_owned();
+    let digest = record::hex(&Sha256::digest(text.as_bytes()))[..8].to_owned();
     let file = Sha256::digest(format!("{who}\0{}", repo.root.display()));
     let Ok(dir) = repo.git.local_dir("seen") else {
         return text.to_owned();
     };
-    let path = dir.join(&hex(&file)[..16]);
+    let path = dir.join(&record::hex(&file)[..16]);
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let mut kept: Vec<(String, String)> = old
         .lines()
@@ -1116,14 +1039,14 @@ pub fn upsert_block(text: &str) -> Result<String, Refusal> {
         (1, 1) => {
             let b = text.find(BEGIN).expect("counted");
             let e = text[b..].find(END).map(|i| b + i).ok_or_else(|| {
-                refusal("init.block", "the end marker comes before the begin marker")
+                Refusal::new("init.block", "the end marker comes before the begin marker")
             })?;
             let after = text[e + END.len()..]
                 .strip_prefix('\n')
                 .unwrap_or(&text[e + END.len()..]);
             Ok(format!("{}{AGENT_BLOCK}{after}", &text[..b]))
         }
-        _ => Err(refusal(
+        _ => Err(Refusal::new(
             "init.block",
             "AGENTS.md holds a broken or second openwarrant block",
         )),
@@ -1149,21 +1072,19 @@ pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
     let run = || -> Result<Reply, Refusal> {
         let git = crate::Git::new(root);
         if !git.ok(&["rev-parse", "--git-dir"])? {
-            return Err(refusal(
+            return Err(Refusal::new(
                 "init.no-git",
                 "not a git repository; git init first",
             ));
         }
         let config = root.join(crate::work::CONFIG);
-        let name = root
-            .file_name()
-            .map_or_else(|| "work".into(), |n| n.to_string_lossy().into_owned());
+        let name = dir_name(root);
         let ns = match namespace {
             Some(ns) => ns.to_owned(),
             None => namespace_from(&name),
         };
         if !crate::valid_id(&format!("{ns}-0000")) {
-            return Err(refusal(
+            return Err(Refusal::new(
                 "init.namespace",
                 format!("{ns:?} is not [A-Z][A-Z0-9]*"),
             ));
@@ -1172,7 +1093,7 @@ pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
         match std::fs::read_to_string(&config) {
             Ok(t) if crate::work::is_format2_text(&t) => {}
             Ok(_) => {
-                return Err(refusal(
+                return Err(Refusal::new(
                     "init.format-1",
                     "this repository is on 1.x; war upgrade migrates it",
                 ));
@@ -1185,7 +1106,7 @@ pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
                 p["format"] = toml_edit::value(2);
                 d["project"] = toml_edit::Item::Table(p);
                 std::fs::write(&config, d.to_string())
-                    .map_err(|e| refusal("init.io", e.to_string()))?;
+                    .map_err(|e| Refusal::new("init.io", e.to_string()))?;
                 wrote.push(crate::work::CONFIG);
             }
         }
@@ -1193,7 +1114,7 @@ pub fn init(root: &Path, namespace: Option<&str>) -> Reply {
         let old = std::fs::read_to_string(&agents).unwrap_or_default();
         let new = upsert_block(&old)?;
         if new != old {
-            std::fs::write(&agents, new).map_err(|e| refusal("init.io", e.to_string()))?;
+            std::fs::write(&agents, new).map_err(|e| Refusal::new("init.io", e.to_string()))?;
             wrote.push("AGENTS.md");
         }
         // §8.5: the record travels with the remote once it is fetched.
