@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "conditions": {
+    "done.run[0]": "PASS",
+    "done.quorum": "UNKNOWN"
+  },
+  "state_after_done": "taken",
+  "note": "an unknown condition is UNKNOWN, never PASS: the work is not done"
+}
