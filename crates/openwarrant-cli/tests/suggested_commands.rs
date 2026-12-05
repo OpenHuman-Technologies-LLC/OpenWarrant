@@ -232,7 +232,10 @@ const WRITTEN_INTO_FILES: &[(&str, &str)] = &[
     // The `.gitattributes` comment an earlier `war init` wrote, matched byte
     // for byte so `war upgrade` can remove it: an old file's words.
     ("openwarrant-cli/src/upgrade.rs", "war merge-ticket"),
-    ("openwarrant-cli/src/upgrade.rs", "war merge-ticket --install"),
+    (
+        "openwarrant-cli/src/upgrade.rs",
+        "war merge-ticket --install",
+    ),
 ];
 
 /// The files a resolved Warrant pins and no later Warrant governs: their
