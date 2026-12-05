@@ -14,6 +14,8 @@
 
 mod resources;
 mod tools;
+/// The 2.0 server: a 2.0 repository's `war mcp`.
+pub mod v2;
 
 use std::sync::Arc;
 

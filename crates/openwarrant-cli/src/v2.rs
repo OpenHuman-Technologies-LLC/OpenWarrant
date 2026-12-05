@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The Format 2.0 front end (#517 stage 3, `docs/format/FORMAT-2.0.md` §14).
+//!
+//! A repository is on 2.0 when `openwarrant.toml` says `[project] format = 2`.
+//! There, `war` parses this file's verbs and nothing of 1.x runs. Elsewhere
+//! 1.x is untouched, except that the 2.0-only verbs (`take`, `log`, `drop`,
+//! and `new` or `ls` with a 2.0-only flag) refuse in one line naming
+//! `war upgrade`. `war new "<title>"` and `war ls` keep their 1.x meaning in a
+//! 1.x repository.
+//!
+//! The logic is `openwarrant_doc::verbs`; this file parses and prints. The
+//! MCP server (`mcp/v2.rs`) calls [`exec`] too, so both say the same bytes.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use openwarrant_doc::lease;
+use openwarrant_doc::verbs::{self, NewArgs, Reply};
+use openwarrant_doc::work::{self, Repo};
+
+#[derive(Parser)]
+#[command(
+    name = "war",
+    about = "OpenWarrant 2.0: one document per unit of work (work/*.md).",
+    version = crate::build_identity::version_text(),
+    disable_help_subcommand = true,
+    after_help = "Every command takes --json (one oh.war/report/v1 envelope) and --root <ROOT>."
+)]
+struct Cli2 {
+    /// One JSON envelope on stdout.
+    #[arg(long, global = true, hide = true)]
+    json: bool,
+    /// The repository (default: the nearest openwarrant.toml).
+    #[arg(long, global = true, value_name = "ROOT", hide = true)]
+    root: Option<PathBuf>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Write a document (refusing duplicates) and take it.
+    New {
+        title: String,
+        /// A path glob this work may change (repeat).
+        #[arg(long, value_name = "GLOB")]
+        owns: Vec<String>,
+        /// A command that must pass to finish (repeat).
+        #[arg(long, value_name = "CMD")]
+        done: Vec<String>,
+        /// A document that must be done first (repeat).
+        #[arg(long, value_name = "ID")]
+        after: Vec<String>,
+        /// Write it without taking it.
+        #[arg(long, conflicts_with = "worktree")]
+        open: bool,
+        /// Why this is not a duplicate of a similar document.
+        #[arg(long, value_name = "WHY")]
+        distinct: Option<String>,
+        /// Take it in a new worktree (default: beside this checkout).
+        #[arg(long, value_name = "PATH", num_args = 0..=1)]
+        worktree: Option<Option<PathBuf>>,
+    },
+    /// Take open work; prints the document and its context.
+    Take {
+        id: String,
+        #[arg(long, value_name = "PATH", num_args = 0..=1)]
+        worktree: Option<Option<PathBuf>>,
+        /// Reprint what this session was already given.
+        #[arg(long)]
+        full: bool,
+    },
+    /// Evaluate [done]: close it, or say what fails or waits.
+    Done { id: Option<String> },
+    /// Open work, its derived state, and what to take next.
+    Ls {
+        /// Order by `after` and show each document's prerequisites.
+        #[arg(long)]
+        graph: bool,
+        #[arg(long)]
+        full: bool,
+    },
+    /// Finished work: all of it, matching words, or one id's events.
+    Log {
+        #[arg(value_name = "WORDS|ID")]
+        query: Vec<String>,
+        #[arg(long)]
+        full: bool,
+    },
+    /// Close work as dropped, with the reason.
+    Drop { id: String, why: String },
+    /// Validate every document and every path reference.
+    Check {
+        /// Skip the stale-reference check.
+        #[arg(long)]
+        no_refs: bool,
+    },
+    /// Set up this repository for 2.0.
+    Init {
+        #[arg(long, value_name = "N")]
+        format: Option<u8>,
+        #[arg(long, value_name = "NS")]
+        namespace: Option<String>,
+    },
+    /// Sign what waits on you, in one sitting (a later stage).
+    Sign,
+    /// Migrate a 1.x repository to 2.0 (a later stage).
+    Upgrade {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    #[command(hide = true)]
+    Mcp,
+}
+
+/// A verb as both front ends ask for it.
+pub enum Verb {
+    New(NewArgs),
+    Take {
+        id: String,
+        worktree: Option<Option<PathBuf>>,
+        full: bool,
+    },
+    Done(Option<String>),
+    Ls {
+        graph: bool,
+        full: bool,
+    },
+    Log {
+        query: Vec<String>,
+        full: bool,
+    },
+    Drop {
+        id: String,
+        why: String,
+    },
+}
+
+impl Verb {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Verb::New(_) => "new",
+            Verb::Take { .. } => "take",
+            Verb::Done(_) => "done",
+            Verb::Ls { .. } => "ls",
+            Verb::Log { .. } => "log",
+            Verb::Drop { .. } => "drop",
+        }
+    }
+}
+
+/// Run one verb in the repository at `root`. A repeat `take`, `ls` or
+/// `log` whose bytes did not change says `unchanged (<digest>)` instead.
+pub fn exec(root: &Path, verb: &Verb) -> Reply {
+    let repo = match Repo::open(root) {
+        Ok(r) => r,
+        Err(r) => return verbs::refused(r),
+    };
+    let me = lease::detect();
+    let (reply, key, full) = match verb {
+        Verb::New(a) => (verbs::new(&repo, a, &me), None, false),
+        Verb::Take { id, worktree, full } => (
+            verbs::take(&repo, id, &me, worktree.clone()),
+            Some(format!("take {}", repo.full_id(id))),
+            *full,
+        ),
+        Verb::Done(id) => (verbs::done(&repo, id.as_deref(), &me), None, false),
+        Verb::Ls { graph, full } => (
+            verbs::ls(&repo, *graph, &me),
+            Some(format!("ls {graph}")),
+            *full,
+        ),
+        Verb::Log { query, full } => (
+            verbs::log(&repo, query),
+            Some(format!("log {}", query.join(" "))),
+            *full,
+        ),
+        Verb::Drop { id, why } => (verbs::drop(&repo, id, why, &me), None, false),
+    };
+    match key {
+        Some(key) if reply.code == 0 => Reply {
+            text: verbs::repeat(&repo, &me, &key, &reply.text, full),
+            ..reply
+        },
+        _ => reply,
+    }
+}
+
+/// The `oh.war/report/v1` envelope for a reply (`docs`: output.rs). The
+/// text is in `result.text`, byte for byte.
+pub fn envelope(command: &str, r: &Reply) -> serde_json::Value {
+    let first = r.text.lines().next().unwrap_or("");
+    let severity = match r.code {
+        0 => None,
+        2 => Some("unknown"),
+        _ => Some("error"),
+    };
+    let diagnostics: Vec<serde_json::Value> = severity
+        .map(|s| {
+            serde_json::json!({
+                "severity": s, "rule": r.rule.as_deref().unwrap_or(""),
+                "file": null, "message": first, "remedy": null,
+            })
+        })
+        .into_iter()
+        .collect();
+    let count = |s: &str| usize::from(severity == Some(s));
+    serde_json::json!({
+        "schema": crate::output::SCHEMA,
+        "command": command,
+        "diagnostics": diagnostics,
+        "notes": [],
+        "counts": {
+            "pass": usize::from(r.code == 0), "warn": 0,
+            "unknown": count("unknown"), "error": count("error"),
+            "worst": severity.unwrap_or("pass"),
+        },
+        "verdict": if r.code == 0 { "well_formed" } else { "not_ready" },
+        "verdict_line": first,
+        "exit_code": r.code,
+        "result": { "text": r.text, "id": r.id },
+    })
+}
+
+fn print(command: &str, r: &Reply, json: bool) -> ExitCode {
+    if json {
+        println!("{}", envelope(command, r));
+    } else {
+        print!("{}", r.text);
+    }
+    ExitCode::from(r.code)
+}
+
+/// The words after the global flags, and `--root`'s value.
+fn scan(args: &[OsString]) -> (Option<PathBuf>, Vec<String>) {
+    let (mut root, mut words) = (None, Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let s = a.to_string_lossy();
+        if s == "--root" {
+            root = it.next().map(PathBuf::from);
+        } else if let Some(r) = s.strip_prefix("--root=") {
+            root = Some(PathBuf::from(r));
+        } else {
+            words.push(s.into_owned());
+        }
+    }
+    (root, words)
+}
+
+const ONLY_2: &[&str] = &["take", "log", "drop"];
+const NEW_FLAGS_2: &[&str] = &[
+    "--owns",
+    "--done",
+    "--after",
+    "--open",
+    "--distinct",
+    "--worktree",
+];
+
+/// Run `war` as 2.0 when the repository is on 2.0 or `war init --format 2`
+/// was asked for; refuse a 2.0-only verb in a 1.x repository. None: 1.x.
+pub fn intercept() -> Option<ExitCode> {
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let (root_arg, words) = scan(args.get(1..).unwrap_or_default());
+    let here = std::env::current_dir().ok()?;
+    let start = root_arg.clone().unwrap_or(here);
+    let root = work::find_root(&start);
+    let v2 = root.as_deref().is_some_and(work::is_format2);
+    let first = words
+        .iter()
+        .find(|w| !w.starts_with('-'))
+        .map(String::as_str);
+    let has = |f: &str| {
+        words
+            .iter()
+            .any(|w| w == f || w.starts_with(&format!("{f}=")))
+    };
+    let init2 = first == Some("init")
+        && (words.windows(2).any(|w| w[0] == "--format" && w[1] == "2")
+            || words.iter().any(|w| w == "--format=2"));
+    if v2 {
+        return Some(main2(args, root.unwrap_or(start)));
+    }
+    if init2 {
+        // A new 2.0 repository is where it is asked for, never an ancestor's.
+        return Some(main2(args, start));
+    }
+    let verb2 = match first {
+        Some(v) if ONLY_2.contains(&v) => Some(v),
+        Some("new") if NEW_FLAGS_2.iter().any(|f| has(f)) => Some("new"),
+        Some("ls") if has("--graph") => Some("ls"),
+        _ => None,
+    }?;
+    let r = Reply::not(
+        2,
+        "format.v1",
+        None,
+        format!(
+            "format.v1: `war {verb2}` here is a Format 2.0 verb and this repository is on 1.x; \
+             war upgrade migrates it"
+        ),
+    );
+    Some(print(verb2, &r, has("--json")))
+}
+
+fn later(what: &str) -> Reply {
+    Reply::not(
+        2,
+        "v2.later",
+        None,
+        format!("war {what}: coming in a later stage of Format 2.0"),
+    )
+}
+
+fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
+    let cli = match Cli2::try_parse_from(args) {
+        Ok(c) => c,
+        Err(e) => e.exit(),
+    };
+    let root = cli.root.clone().unwrap_or(root);
+    let (name, reply) = match cli.cmd {
+        Cmd::New {
+            title,
+            owns,
+            done,
+            after,
+            open,
+            distinct,
+            worktree,
+        } => {
+            let a = NewArgs {
+                title,
+                owns,
+                done,
+                after,
+                open,
+                distinct,
+                worktree,
+            };
+            ("new", exec(&root, &Verb::New(a)))
+        }
+        Cmd::Take { id, worktree, full } => {
+            ("take", exec(&root, &Verb::Take { id, worktree, full }))
+        }
+        Cmd::Done { id } => ("done", exec(&root, &Verb::Done(id))),
+        Cmd::Ls { graph, full } => ("ls", exec(&root, &Verb::Ls { graph, full })),
+        Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
+        Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
+        Cmd::Check { no_refs } => match Repo::open(&root) {
+            Ok(repo) => ("check", openwarrant_doc::refs::check(&repo, !no_refs)),
+            Err(r) => ("check", verbs::refused(r)),
+        },
+        Cmd::Init { format, namespace } => match format {
+            Some(f) if f != 2 => {
+                let r = Reply::not(
+                    1,
+                    "init.format",
+                    None,
+                    format!("init.format: this war writes format 2; --format {f} is not it"),
+                );
+                ("init", r)
+            }
+            _ => ("init", verbs::init(&root, namespace.as_deref())),
+        },
+        Cmd::Sign => ("sign", later("sign")),
+        Cmd::Upgrade { .. } => ("upgrade", later("upgrade")),
+        Cmd::Mcp => {
+            return match crate::mcp::v2::run(root) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::from(1)
+                }
+            };
+        }
+    };
+    print(name, &reply, cli.json)
+}

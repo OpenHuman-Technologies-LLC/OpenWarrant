@@ -1002,6 +1002,7 @@ dependencies = [
  "memchr",
  "openwarrant-compiler",
  "openwarrant-core",
+ "openwarrant-doc",
  "qrcodegen",
  "ratatui",
  "ring",
