@@ -28,6 +28,17 @@ Notable changes to OpenWarrant. Format loosely follows
   ports its own process listens on; Antigravity's language server when its address and token are in the
   environment; elsewhere UNKNOWN still holds. Plants 415-418.
 
+- The blind verifier (FORMAT-2.0 §4.4.1): `war done` spawns the command in `openwarrant.toml [verify] argv`
+  (`timeout` in seconds, default 300) for a document's `agent` claims and `[done.review] by = "agent"`, once per
+  `done`, after every command passes. It runs in a throwaway worktree under the git common directory, removed
+  after, with harness session variables, `SSH_AUTH_SOCK` and `SSH_AGENT_PID` removed, and gets only a packet on
+  stdin: the document, the capped diff from the take's base, the deterministic results and the indexed claims.
+  Its JSON verdict is recorded as `result` events `by: verifier`; malformed output, a nonzero exit, a timeout or
+  a missing claim is UNKNOWN. A PASS is reused by (claim, tree). Unconfigured, such a condition is UNKNOWN with
+  one line, `no verifier: set [verify] argv in openwarrant.toml`, and an agent review no longer reads as
+  `waiting`. Inside the verifier `war new`, `take`, `done` and `drop` refuse (`verify.read-only`).
+  `war init --format 2` and `war upgrade` write a default `[verify]` when `claude`, `codex`, `opencode` or
+  `gemini` is on PATH (`OPENWARRANT_VERIFY_DETECT=off` skips it). Plants 409-412.
 - `war upgrade [--dry-run] [--keep-signing]` (#512; also `war admin upgrade` in a 1.x repository): one commit
   from any 1.x repository (the 2026-09 scaffold, alpha.7, alpha.10/11) to Format 2.0, asking nobody anything.
   `openwarrant.toml` becomes `[project]` (name, namespace, `format = 2`) plus `[signers]` from

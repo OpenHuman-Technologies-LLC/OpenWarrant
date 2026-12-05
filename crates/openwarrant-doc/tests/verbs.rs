@@ -279,3 +279,193 @@ fn ls_ends_with_next_and_a_repeat_is_unchanged_for_one_session_only() {
         "changed\n"
     );
 }
+
+// ── the blind verifier (§4.4.1) ────────────────────────────────────────────
+// A fake verifier, a shell script, stands in for a model: no test reaches one.
+
+const FAKE: &str = r#"#!/bin/sh
+d=$1
+n=$(( $(cat "$d/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$d/calls"
+cat >"$d/packet.$n"
+env >"$d/env.$n"
+[ -f "$d/sleep" ] && sleep "$(cat "$d/sleep")"
+if [ -f "$d/reply" ]; then cat "$d/reply"; else
+  awk 'BEGIN{printf "{\"claims\":["; s=""}
+       /^\[[0-9]+\] /{i=substr($1,2,length($1)-2); getline t; v=(t ~ /\(false\)/)?"FAIL":"PASS";
+         printf "%s{\"index\":%s,\"verdict\":\"%s\",\"reason\":\"fake %s\"}", s, i, v, v; s=","}
+       /^## Results/{exit}
+       END{print "]}"}' "$d/packet.$n"
+fi
+exit "$(cat "$d/rc" 2>/dev/null || echo 0)"
+"#;
+
+/// A repository whose `[verify]` names the fake, with its control directory.
+fn verified(timeout: u64) -> (Scratch, Scratch, Repo, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let (s, repo) = repo();
+    let ctl = s.0.with_extension("ctl");
+    let _ = std::fs::remove_dir_all(&ctl);
+    std::fs::create_dir_all(&ctl).unwrap();
+    let fake = ctl.join("fake-verifier");
+    std::fs::write(&fake, FAKE).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config = repo.root.join("openwarrant.toml");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str(&format!(
+        "\n[verify]\nargv = [{:?}, {:?}]\ntimeout = {timeout}\n",
+        fake.display().to_string(),
+        ctl.display().to_string()
+    ));
+    std::fs::write(&config, text).unwrap();
+    git(&repo.root, &["add", "-A"]);
+    git(
+        &repo.root,
+        &["-c", "commit.gpgsign=false", "commit", "-qm", "verify"],
+    );
+    let repo = Repo::open(&repo.root).unwrap();
+    (s, Scratch(ctl.clone()), repo, ctl)
+}
+
+/// Add header lines at the end of a document's header, after its `[done]`.
+fn add(repo: &Repo, rel: &str, lines: &str) {
+    let path = repo.root.join(rel);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let end = text.rfind("+++\n").unwrap();
+    let out = format!("{}{lines}+++\n{}", &text[..end], &text[end + 4..]);
+    std::fs::write(&path, out).unwrap();
+}
+
+fn calls(ctl: &Path) -> usize {
+    std::fs::read_to_string(ctl.join("calls")).map_or(0, |s| s.trim().parse().unwrap())
+}
+
+fn left(repo: &Repo) -> usize {
+    std::fs::read_dir(repo.root.join(".git/ow/verify")).map_or(0, |d| d.count())
+}
+
+#[test]
+fn the_verifier_judges_once_records_and_reuses_a_pass() {
+    let (_s, _c, repo, ctl) = verified(20);
+    let me = session("perf");
+    let id = id_of(&new(
+        &repo,
+        &me,
+        "Notes list every change",
+        &["n/**"],
+        &["true"],
+    ));
+    let rel = "work/notes-list-every-change.md";
+    add(
+        &repo,
+        rel,
+        "sign = [\"owner\"]\n[[done.prove]]\nclaim = \"every change listed\"\nagent = \"Read n/.\"\n[done.review]\nby = \"agent\"\n",
+    );
+    std::fs::create_dir_all(repo.root.join("n")).unwrap();
+    std::fs::write(repo.root.join("n/a.txt"), "one\n").unwrap();
+    let wait = format!("{id} waiting on sign owner\n");
+    let d = verbs::done(&repo, Some(&id), &me);
+    assert_eq!((d.code, d.text.as_str()), (0, wait.as_str()));
+    assert_eq!(calls(&ctl), 1, "one run for the claim and the review");
+    let packet = std::fs::read_to_string(ctl.join("packet.1")).unwrap();
+    assert!(packet.contains("[0] done.prove[0] (claim)\nclaim: every change listed\n"));
+    assert!(packet.contains("[1] done.review (review"));
+    assert!(packet.contains("+one"), "the diff from the take's base");
+    let env = std::fs::read_to_string(ctl.join("env.1")).unwrap();
+    assert!(env.contains("OPENWARRANT_VERIFIER=1"));
+    assert!(!env.contains("SSH_AUTH_SOCK=") && !env.contains("OPENWARRANT_SESSION_ID="));
+    let log = verbs::log(&repo, std::slice::from_ref(&id)).text;
+    assert!(
+        log.contains("verifier key: done.prove[0]; verifier: fake-verifier; prove: every change listed | PASS; why: fake PASS"),
+        "{log}"
+    );
+    let again = verbs::done(&repo, Some(&id), &me);
+    assert_eq!((again.code, again.text.as_str()), (0, wait.as_str()));
+    assert_eq!(calls(&ctl), 1, "the same tree reuses the PASS");
+    std::fs::write(repo.root.join("n/a.txt"), "two\n").unwrap();
+    verbs::done(&repo, Some(&id), &me);
+    assert_eq!(calls(&ctl), 2, "a changed tree runs it again");
+    assert_eq!(left(&repo), 0, "the throwaway worktree is gone");
+}
+
+#[test]
+fn a_fail_refuses_and_no_verdict_is_unknown() {
+    let (_s, _c, repo, ctl) = verified(5);
+    let me = session("perf");
+    let id = id_of(&new(&repo, &me, "Parser stays fast", &["p/**"], &["true"]));
+    let rel = "work/parser-stays-fast.md";
+    add(
+        &repo,
+        rel,
+        "[[done.prove]]\nclaim = \"under a millisecond (false)\"\nagent = \"Time it.\"\n",
+    );
+    let f = verbs::done(&repo, Some(&id), &me);
+    assert_eq!(
+        (f.code, f.rule.as_deref(), f.text.as_str()),
+        (
+            1,
+            Some("done.fail"),
+            format!("done.fail: {id} done.prove[0] FAIL: verifier: fake FAIL\n").as_str()
+        )
+    );
+    for (file, body, want) in [
+        (
+            "reply",
+            "not json",
+            "verifier output is not a verdict object",
+        ),
+        ("rc", "4", "exited 4"),
+        ("sleep", "60", "no verdict within 5s"),
+    ] {
+        std::fs::write(ctl.join(file), body).unwrap();
+        let u = verbs::done(&repo, Some(&id), &me);
+        assert_eq!(
+            (u.code, u.rule.as_deref()),
+            (2, Some("done.unknown")),
+            "{}",
+            u.text
+        );
+        assert!(u.text.contains(want), "{file}: {}", u.text);
+        assert!(repo.root.join(rel).exists());
+        assert_eq!(left(&repo), 0, "{file}: the throwaway worktree is gone");
+        std::fs::remove_file(ctl.join(file)).unwrap();
+    }
+}
+
+#[test]
+fn without_a_verifier_an_agent_review_is_one_unknown_line_not_waiting() {
+    let (_s, repo) = repo();
+    let me = session("perf");
+    let id = id_of(&new(&repo, &me, "Loader review", &["l/**"], &["true"]));
+    add(
+        &repo,
+        "work/loader-review.md",
+        "[done.review]\nby = \"agent\"\n",
+    );
+    let u = verbs::done(&repo, Some(&id), &me);
+    assert_eq!(
+        (u.code, u.text.as_str()),
+        (
+            2,
+            format!(
+                "done.unknown: {id} done.review UNKNOWN: no verifier: set [verify] argv in openwarrant.toml\n"
+            )
+            .as_str()
+        )
+    );
+}
+
+#[test]
+fn init_writes_a_detected_verifier_once() {
+    let (_s, repo) = repo();
+    let argv = vec!["claude".to_string(), "-p".to_string()];
+    let r = verbs::init_with(&repo.root, Some("OW"), Some(("claude", argv.clone())));
+    assert_eq!(
+        r.text,
+        "format 2 (OW): wrote openwarrant.toml; verifier: claude\n"
+    );
+    let again = verbs::init_with(&repo.root, Some("OW"), Some(("claude", argv)));
+    assert_eq!(again.text, "format 2 (OW): already set up\n");
+    let c = Repo::open(&repo.root).unwrap();
+    let v = openwarrant_doc::verify::config(&c.config).unwrap().unwrap();
+    assert_eq!(v.argv, ["claude", "-p"]);
+}

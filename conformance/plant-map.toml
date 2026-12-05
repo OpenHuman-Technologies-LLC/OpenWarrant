@@ -628,6 +628,18 @@ plants = [
 ]
 
 [[rule]]
+name = "the blind verifier"
+paths = [
+    "crates/openwarrant-doc/src/verify.rs", "crates/openwarrant-doc/src/eval.rs",
+    "crates/openwarrant-doc/src/verbs.rs", "crates/openwarrant-cli/src/v2.rs",
+    "crates/openwarrant-cli/src/upgrade.rs", "conformance/format-2/lib.sh",
+]
+plants = [
+    "409-verify-verdicts.sh", "410-verify-no-verdict.sh", "411-verify-blind.sh",
+    "412-verify-reuse.sh",
+]
+
+[[rule]]
 name = "war upgrade: 1.x to format 2.0 (#512)"
 paths = [
     "crates/openwarrant-cli/src/upgrade.rs", "crates/openwarrant-cli/src/upgrade/**",
