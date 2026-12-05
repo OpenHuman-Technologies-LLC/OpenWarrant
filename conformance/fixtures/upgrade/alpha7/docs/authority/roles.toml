@@ -1,0 +1,5 @@
+[[actor]]
+id = "casey"
+actor_kind = "human"
+ssh_principal = "casey"
+roles = ["authorizer", "resolver"]

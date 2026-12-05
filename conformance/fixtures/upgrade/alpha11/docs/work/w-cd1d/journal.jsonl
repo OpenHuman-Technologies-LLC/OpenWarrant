@@ -1,0 +1,1 @@
+{"actor_ref":"claude","class":"draft_history","document_uuid":"01a2462c-98df-7534-9142-959d6563cb59","id":"01a2462c-98e7-7707-967c-90b0dc0f5636","idempotency_key":"2b36014d7fbf5de57350852e44fd9741ccae65bdbd90c5d3964238cfa97877ff","occurred_at":"2026-12-05T12:27:37Z","payload":{"items":0,"ticket":"w-cd1d","title":"docs"},"type":"work.created","v":2}

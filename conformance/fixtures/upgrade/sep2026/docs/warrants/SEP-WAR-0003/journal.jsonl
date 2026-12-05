@@ -1,0 +1,1 @@
+{"v":1,"id":"01a0aaaa-0000-7000-8000-000000000006","warrant_uuid":"01a0aaaa-3333-7000-8000-000000000003","type":"draft.created","class":"draft_history","actor_ref":"brian","occurred_at":"2026-09-25T10:00:00Z","payload":"{\"by\":\"brian\",\"n\":6}","idempotency_key":"ac0d6159cb54a0276ba61386e052234ccf359b81d080b27bf77c1f1800ffcac1"}

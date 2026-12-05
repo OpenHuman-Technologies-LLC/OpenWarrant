@@ -8,6 +8,19 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- `war upgrade [--dry-run] [--keep-signing]` (#512; also `war admin upgrade` in a 1.x repository): one commit
+  from any 1.x repository (the 2026-09 scaffold, alpha.7, alpha.10/11) to Format 2.0, asking nobody anything.
+  `openwarrant.toml` becomes `[project]` (name, namespace, `format = 2`) plus `[signers]` from
+  `docs/authority/allowed_signers`, every dropped table named; the agent block becomes the 2.0 block, owner text
+  outside the markers kept and a 1.x `AGENTS.md` template recognized by digest; open tickets and unresolved
+  Warrants become `work/*.md` (tests and gate argv as commands, other items and obligations as `agent` claims,
+  lanes as `owns`, dependencies as `after`, similar titles with `distinct`), never with `sign` unless
+  `--keep-signing` and keys; finished records stay as history; hook, skill and plugin files are removed only
+  when their bytes are a version 1.x shipped (`tools/upgrade-manifest.py`). The commit is the user's, hooks
+  run, never signed; a dirty tree is refused except an interrupted upgrade's own changes; a second run says
+  `already on format 2`. Plants 404-408, on synthetic fixtures under `conformance/fixtures/upgrade/`.
+- In a 2.0 repository `war --help` no longer lists the unbuilt `sign` verb.
+
 - `crates/openwarrant-doc`, the Format 2.0 reader (#517, stage 1 of the 2.0 core): parses and validates a
   `+++` TOML document, keeping unknown keys on a rewrite; evaluates `[start]` and `[done]` conditions to PASS,
   FAIL or UNKNOWN (`ci`, `sign` and `review` are UNKNOWN until the record exists, and a performer evaluating its

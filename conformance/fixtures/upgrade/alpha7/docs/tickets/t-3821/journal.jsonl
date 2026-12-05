@@ -1,0 +1,1 @@
+{"v":1,"id":"01a17000-0000-7000-8000-000000009999","warrant_uuid":"01a17000-0000-7000-8000-00000000000b","type":"ticket.created","class":"draft_history","actor_ref":"casey","occurred_at":"2026-10-20T09:10:00Z","payload":"{\"items\":1,\"ticket\":\"t-3821\",\"title\":\"Export the ledger as CSV\"}","idempotency_key":"32b05d66a8843d4aba6ca0d47bf18989b2801395e1072710f9366fb01726786d"}

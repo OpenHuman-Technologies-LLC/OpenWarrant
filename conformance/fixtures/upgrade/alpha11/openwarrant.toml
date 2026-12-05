@@ -1,0 +1,12 @@
+# Only keys that differ from the defaults; `war admin config --effective` shows all.
+schema = "oh.war/repository-config/v1"
+
+[adoption]
+baseline = "604b6c3b7928e87c89ec79e6ed9716b59227f9c3"
+
+[project]
+name = "a11"
+namespace = "A11"
+
+[tickets]
+done_test = "test -f README.md"

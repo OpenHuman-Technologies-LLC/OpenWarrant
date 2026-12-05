@@ -1,0 +1,1 @@
+{"actor_ref":"claude","class":"draft_history","document_uuid":"01a2462c-9947-74f4-8548-3f65b47eea34","id":"01a2462c-994d-71db-b53d-5021f688b8f5","idempotency_key":"22482f7383d3528c2b3a20aa124d0c3528a5e0a026f132933cee20bc470d60b2","occurred_at":"2026-12-05T12:27:37Z","payload":{"items":0,"ticket":"w-79bf","title":"Write the guide examples"},"type":"work.created","v":2}

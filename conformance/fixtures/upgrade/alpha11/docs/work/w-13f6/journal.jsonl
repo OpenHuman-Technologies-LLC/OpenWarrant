@@ -1,0 +1,1 @@
+{"actor_ref":"claude","class":"draft_history","document_uuid":"01a2462c-2820-756f-ae65-12b86bffe269","id":"01a2462c-2846-7475-a8e8-c00dd07f0c3f","idempotency_key":"b0eac6a477ddc34e3d2170e34d6a11fa243124abc8f237e4a958dbff6ea1eec5","occurred_at":"2026-12-05T12:27:08Z","payload":{"items":2,"ticket":"w-13f6","title":"Document every configuration key"},"type":"work.created","v":2}
