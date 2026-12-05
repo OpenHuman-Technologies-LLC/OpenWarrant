@@ -191,11 +191,15 @@ A tool writes a document with `war new` (§14). It MUST evaluate §6.2 and §6.3
 | `dropped` | closed with a reason, not done |
 | `superseded` | another document's `supersedes` names it |
 
-A tool MUST derive these states from the tree, the record (§8) and live leases. It MUST NOT store a state field anywhere.
+A tool MUST derive these states from the tree, the record (§8) and live leases. It MUST NOT store a state field anywhere. The states are tested in this order: a closing event (`done` or `dropped`), `superseded`, `waiting`, `taken`, `blocked`, `open`.
+
+An `after` dependency that was superseded follows the superseding document. One that was dropped keeps its dependents `blocked`, and `war ls` names the dropped id, so someone decides whether to edit `after` or drop the dependents.
+
+A signature that is present but invalid (an unlisted key, or a covered hash that no longer matches) is FAIL, not `waiting`.
 
 ### 7.2 Work branches
 
-Taking a document creates the local branch `work/<id>`. Git makes creating a ref atomic, so two sessions cannot take one document. Pushing the branch is OPTIONAL and shares the work across machines.
+Taking a document creates the local branch `work/<id>`. Git makes creating a ref atomic, so two sessions cannot take one document. Re-taking work whose lease has ended moves an existing ref, so takes of one id are serialized by a local lock that the operating system releases when its holder dies. Pushing the branch is OPTIONAL and shares the work across machines.
 
 ### 7.3 Finishing
 
@@ -231,26 +235,28 @@ usage: tokens=812345 cost_usd=1.92 minutes=14
 ```
 - **Event types:** `created`, `edited`, `started`, `result` (one condition), `review`, `signed`, `question-decision`, `done`, `dropped`, `superseded`, `reopened`.
 - The `tree:` line binds an event to content, not to a commit, so squash merges and clean rebases do not break the record.
-- Results keep a digest and at most 20 lines of output tail. Full logs are never recorded.
+- Results keep a digest and at most 20 lines of output tail, one `tail:` line each, with control characters replaced. Full logs are never recorded.
+- A `signed` event carries `phase:` (`start` or `done`), `covers:` (the blob or tree hash) and `by:` (the signer's name).
 - Lines not defined here MUST be kept by readers. Extensions use `ext.<name>.<field>:`.
 
 ### 8.3 Archive
 
 On `done`, `dropped` or `superseded`, the tool:
-1. writes a merge commit onto `refs/ow/archive` whose parents are the archive head and the document's chain head;
-2. swaps `refs/ow/archive` to it;
-3. deletes `refs/ow/<id>`.
+1. creates the archive with a root commit (`ow-archive: root`) if it doesn't exist yet;
+2. writes a merge commit (message `ow-archive: <id>`) onto `refs/ow/archive` whose parents are the archive head and the document's chain head;
+3. swaps `refs/ow/archive` to it;
+4. deletes `refs/ow/<id>`, only if it has not moved since the merge was written.
 
 The archive is append-only and MUST NOT be rewritten. The number of refs stays at open documents plus one.
 
 ### 8.4 Pass reuse
 
-A tool MAY keep a local cache of PASS results keyed by (command, tree). It MAY report a cached PASS instead of rerunning; the recorded event says so (`run: … | PASS | cached`).
+A tool MAY keep a local cache of PASS results keyed by (command, tree). The tree excludes files git ignores, so a change to an ignored file does not invalidate a cached PASS. It MAY report a cached PASS instead of rerunning; the recorded event says so (`run: … | PASS | cached`).
 
 ### 8.5 Remotes
 
 - With a remote, the tool pushes `refs/ow/*` beside the work branch and sets the fetch refspec once (at `init` or `upgrade`).
-- A clone without the record MUST report "record not fetched", never an empty history.
+- A clone without the record MUST report "record not fetched", never an empty history. Locally, any id with neither a chain nor an archive entry is reported that way.
 
 ## 9. Signatures
 
