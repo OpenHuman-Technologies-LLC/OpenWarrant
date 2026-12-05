@@ -25,6 +25,21 @@ Notable changes to OpenWarrant. Format loosely follows
   dependency that was superseded follows its successor (`superseded-by:`); a dropped one keeps its dependents
   blocked, and the derived state names it (`blocked on OW-BBBB (dropped)`). Git is driven by subprocess. Seven new
   conformance cases derive states from a record.
+- The verbs an agent uses (#517, stage 3). A repository is on 2.0 when `openwarrant.toml` says
+  `[project] format = 2`; `war init --format 2` writes that and a 6-line agent block in `AGENTS.md`. There,
+  `war --help` lists only `new take done ls log drop check init sign upgrade` (`sign` and `upgrade` are a later
+  stage). `war new` refuses duplicates and overlapping `owns`, writes `work/<slug>.md` through `toml_edit`,
+  commits it and takes it in one call (`OW-XXXX taken`); `war done` checks `owns` and `limits.deny` against the
+  tree as it was when the work was taken (grouped, at most 10 names, the full list in a report), runs `[done]`
+  with PASS reuse, records a `result` event per condition and closes in one call (`OW-XXXX done`), or names
+  the failing condition with its last 10 lines, the UNKNOWN one (exit 2), or what it waits on; a performer is
+  refused on its own `agent` claim. `war ls` derives states and ends with one `next:` line; `war log` reads the
+  archive; `war drop` closes with a reason; `war take` prints the document's body and `context`. A repeat
+  `take`, `ls` or `log` in one session prints `unchanged (<digest>)` (`--full` reprints). `war check` validates
+  every document and reports stale `path`, `path:line` and `path#heading` references, on by default. `war mcp`
+  serves `war_new`, `war_take`, `war_done`, `war_ls`, `war_log` and `war_drop` with the CLI's bytes, and no
+  signing tool. A 1.x repository is unchanged: `war take`, `log` and `drop`, and `new` or `ls` with a 2.0-only
+  flag, refuse there naming `war upgrade`. Plants 400 to 403.
 
 ## [1.0.0-alpha.11] — 2026-12-05
 
