@@ -397,9 +397,21 @@ pub fn is_notice(path: &Utf8Path) -> bool {
 }
 
 fn read(path: &Utf8Path) -> Option<Posted> {
-    serde_json::from_slice::<Posted>(&std::fs::read(path).ok()?)
+    posted(&std::fs::read(path).ok()?)
+}
+
+fn posted(bytes: &[u8]) -> Option<Posted> {
+    serde_json::from_slice::<Posted>(bytes)
         .ok()
         .filter(|p| p.schema == SCHEMA)
+}
+
+/// A record in the shared inbox that the change-standing reader can leave to the hotline.
+pub(super) fn is_posted_notice(path: &Utf8Path, bytes: &[u8]) -> bool {
+    is_notice(path)
+        && posted(bytes).is_some_and(|p| {
+            matches!(p.kind.as_str(), "asked" | "answered") && path.file_stem() == Some(&p.id)
+        })
 }
 
 fn write(dir: &Utf8Path, p: &Posted) -> std::io::Result<()> {

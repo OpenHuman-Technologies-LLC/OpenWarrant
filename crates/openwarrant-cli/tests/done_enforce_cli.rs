@@ -384,6 +384,87 @@ fn an_order_is_refused_until_a_change_is_seen() {
 }
 
 #[test]
+fn posted_questions_and_delivered_answers_do_not_block_an_unrelated_warrant() {
+    let r = Repo::new();
+    let asked = r.create(&["Close while the question is pending", "--test", "true"]);
+    let answered = r.create(&["Close after the answer is delivered", "--test", "true"]);
+    let discussion = r.create(&["Discuss the design"]);
+    r.commit("start");
+    for id in [&asked, &answered] {
+        let v = json(&r.root, "alice", &["start", id]);
+        assert_eq!(v["exit_code"], 0, "{v}");
+    }
+    let post = run(
+        &r.root,
+        "bob",
+        &["plan", "note", &discussion, "--ask", "Which file?"],
+    );
+    assert_eq!(code(&post), 0, "{}", err(&post));
+    let inbox = r.root.join(".git/openwarrant/notices");
+    let hotline_file = |dir: &Path| {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|p| p.file_name().unwrap().to_string_lossy().starts_with("q-"))
+            .expect("a hotline notice")
+    };
+    let pending = hotline_file(&inbox);
+    let v = json(&r.root, "alice", &["done", &asked]);
+    assert_eq!(v["exit_code"], 0, "{v}");
+    assert!(rules(&v).is_empty(), "{v}");
+    assert!(
+        pending.is_file(),
+        "closure must leave the question available"
+    );
+
+    let answer = run(
+        &r.root,
+        "carol",
+        &[
+            "plan",
+            "note",
+            &discussion,
+            "--answer",
+            "Q-001",
+            "the index",
+        ],
+    );
+    assert_eq!(code(&answer), 0, "{}", err(&answer));
+    let delivery = run(&r.root, "bob", &["status"]);
+    assert_eq!(code(&delivery), 0, "{}", err(&delivery));
+    let delivered = hotline_file(&inbox.join("delivered"));
+    let v = json(&r.root, "alice", &["done", &answered]);
+    assert_eq!(v["exit_code"], 0, "{v}");
+    assert!(rules(&v).is_empty(), "{v}");
+    assert!(
+        delivered.is_file(),
+        "closure must leave the delivery intact"
+    );
+}
+
+#[test]
+fn a_hotline_filename_cannot_hide_an_unreadable_change() {
+    let r = Repo::new();
+    let warrant = r.create(&["Check the malformed notice", "--test", "true"]);
+    r.commit("start");
+    json(&r.root, "alice", &["start", &warrant]);
+    let inbox = r.root.join(".git/openwarrant/notices");
+    std::fs::create_dir_all(&inbox).unwrap();
+    let path = inbox.join("q-0000000000000000.json");
+    for body in [
+        r#"{"schema":"oh.war/notice/v1"}"#,
+        r#"{"schema":"oh.war/question-notice/v1"}"#,
+    ] {
+        std::fs::write(&path, body).unwrap();
+        let v = json(&r.root, "alice", &["done", &warrant]);
+        assert_eq!(v["exit_code"], 2, "{v}");
+        assert_eq!(rules(&v), ["done.seen-unknown"], "{v}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+    }
+}
+
+#[test]
 fn what_cannot_be_read_is_unknown_on_a_warrant_and_a_warning_on_a_ticket() {
     let r = Repo::new();
     let warrant = r.create(&["A Warrant", "--test", "true"]);
