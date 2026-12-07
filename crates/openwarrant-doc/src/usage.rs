@@ -139,6 +139,16 @@ fn mins(n: f64) -> String {
     }
 }
 
+/// One bound checked: its name, the bound, what was used, whether that is
+/// all of it, and how both are shown.
+type Bound = (
+    &'static str,
+    Option<f64>,
+    Option<f64>,
+    bool,
+    fn(f64) -> String,
+);
+
 /// A header's `budget` (§12.4).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Budget {
@@ -196,29 +206,27 @@ impl Budget {
         let spent = t.and_then(|t| t.spent);
         let whole = t.is_some_and(|t| t.missing.is_empty());
         let mut unread = None;
-        let tokens = |n: f64| format!("{} tokens", count(n));
-        let cost = |n: f64| format!("${n:.2}");
-        let checks: [(&str, Option<f64>, Option<f64>, bool, &dyn Fn(f64) -> String); 3] = [
+        let checks: [Bound; 3] = [
             (
                 "tokens",
                 self.tokens,
                 spent.map(|s| s.tokens as f64),
                 whole,
-                &tokens,
+                |n| format!("{} tokens", count(n)),
             ),
             (
                 "cost",
                 self.cost_usd,
                 spent.and_then(|s| s.cost_usd),
                 whole,
-                &cost,
+                |n| format!("${n:.2}"),
             ),
             (
                 "minutes",
                 self.minutes,
                 t.map(|t| t.minutes as f64),
                 true,
-                &mins,
+                mins,
             ),
         ];
         for (what, bound, used, whole, show) in checks {
