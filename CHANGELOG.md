@@ -8,6 +8,19 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- The lean surface (#532), for Format 2.0 repositories. What a model is given on every turn is capped by plant 419:
+  `war mcp` serves `war_ask` and `war_prompt` in 842 bytes of tool list (was ten tools in 5,890) and one line of
+  instructions; `war mcp --all` adds the verbs for a harness with no shell; the agent block is 310 bytes and points at
+  the CLI. Lines that told the model how to work are gone from the block, the MCP text, help, refusals and
+  `war questions`. No forced polling: `war ask --wait <duration>` and `war_ask`'s `wait` block as long as asked, up to
+  the harness's limit on one call (`OPENWARRANT_CALL_LIMIT` sets another), by default close to it; a reply that limit
+  forced says how much is left; `--resume <qid>` (`resume`) replaces `--wait <qid>`, and `--timeout` and
+  `timeout_secs` are gone. `[start]` and `[done]` take `timeout = "20m"` (FORMAT-2.0 §4.8) for their commands and the
+  verifier. The meter: `war done` prints `usage: 182k tokens, $0.41, 14m (budget 2M tokens)`, and
+  `war ls --usage` the same per taken document, from Claude Code's, Codex's or opencode's own record and the
+  verifier's reply, never an estimate; only `budget.hard = true` refuses (`budget.over`; UNKNOWN when unread). Plants
+  419-421.
+
 - Question routing (#515): every question a worker session would ask goes to one orchestrator, and the answer
   comes back. `war_ask` (MCP) and `war ask` store a question (text, options with descriptions, the recommended
   option, `for = "any"|"human"`, the asking session and its work) under the common git dir and wait for the

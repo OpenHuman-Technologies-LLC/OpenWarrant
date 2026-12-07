@@ -34,7 +34,7 @@ L4_INIT_RC=$F2_RC; L4_INIT=$F2_OUT
 L4_BLOCK=$(awk '/<!-- openwarrant:begin -->/{f=1} f{print} /<!-- openwarrant:end -->/{f=0}' "$R/AGENTS.md")
 L4_BLOCK_N=$(wc -l <<<"$L4_BLOCK")
 l4_block_ok() { [[ $(wc -l <<<"$1") -le 6 ]] && grep -q 'openwarrant:begin' <<<"$1" && grep -q 'openwarrant:end' <<<"$1"; }
-L4_BLOCK7=$(sed '2a\an extra seventh line' <<<"$L4_BLOCK")
+L4_BLOCK7=$(awk 'NR == 2 {while (n++ < 2) print "an extra line, to seven"} {print}' <<<"$L4_BLOCK")
 if [[ $L4_INIT_RC == 0 ]] && grep -qx 'format = 2' "$R/openwarrant.toml" \
     && l4_block_ok "$L4_BLOCK" && ! l4_block_ok "$L4_BLOCK7"; then
     f2_ok "init --format 2: config and block" "'$L4_INIT'; block $L4_BLOCK_N lines; a planted 7-line block refused"
