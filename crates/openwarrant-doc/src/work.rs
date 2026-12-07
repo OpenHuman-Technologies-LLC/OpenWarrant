@@ -48,6 +48,9 @@ pub struct Repo {
     pub root: PathBuf,
     pub git: Git,
     pub config: Table,
+    /// How a harness session's usage is read ([`crate::usage`]); None reads
+    /// none.
+    pub usage: Option<crate::usage::Reader>,
 }
 
 /// An open document and where it was read.
@@ -85,6 +88,7 @@ impl Repo {
             root: root.to_path_buf(),
             git: Git::new(root),
             config,
+            usage: None,
         })
     }
 
@@ -296,6 +300,19 @@ pub fn utc(secs: u64) -> String {
     )
 }
 
+/// The Unix seconds of a [`utc`] time.
+pub fn unix(at: &str) -> Option<u64> {
+    let t: toml::value::Datetime = at.parse().ok()?;
+    let (d, t) = (t.date?, t.time?);
+    let (m, day) = (i64::from(d.month), i64::from(d.day));
+    let y = i64::from(d.year) - i64::from(m <= 2);
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + day - 1;
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + doy - 719_468;
+    let secs =
+        i64::from(t.hour) * 3600 + i64::from(t.minute) * 60 + i64::from(t.second.unwrap_or(0));
+    u64::try_from(days * 86_400 + secs).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +331,10 @@ mod tests {
 
     #[test]
     fn utc_dates() {
+        for s in [0, 951_782_399, 951_782_400, 1_796_601_970, 4_102_444_800] {
+            assert_eq!(unix(&utc(s)), Some(s), "{}", utc(s));
+        }
+        assert_eq!(unix("yesterday"), None);
         assert_eq!(utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(utc(1_796_494_924), "2026-12-05T18:22:04Z");
         assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");

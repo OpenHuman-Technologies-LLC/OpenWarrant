@@ -15,6 +15,7 @@
 use crate::lease::{self, Session, Took};
 use crate::record::{self, Event, PassCache, Recorded};
 use crate::sign::Signers;
+use crate::usage::{self, Budget};
 use crate::work::{Index, Open, Repo, utc};
 use crate::{
     CondResult, Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, Verify,
@@ -74,6 +75,7 @@ impl Reply {
 /// The remedy for a refusal from the reader or the record, by its rule.
 fn remedy_for(code: &str, other: Option<&str>) -> String {
     match (code, other) {
+        ("new.owns-overlap", _) => "disjoint --owns is accepted".into(),
         ("new.similar", Some(o)) => format!("or war take {o}"),
         ("new.slug-collision" | "new.id-collision", Some(o)) => {
             format!("war take {o}, or change the title")
@@ -637,6 +639,13 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         }
         record::append(&repo.git, &id, &e)?;
     }
+    // The meter (§12.4): the verifier's run above included.
+    let budget = Budget::of(&o.doc)?;
+    let spent = usage::totals(repo, &id, &record::events(&repo.git, &id)?);
+    let meter = spent
+        .as_ref()
+        .and_then(|t| usage::line(t, budget.as_ref()))
+        .map_or_else(String::new, |l| format!("{l}\n"));
     let title = o.doc.title().unwrap_or("").to_owned();
     let failing: Vec<&CondResult> = results
         .iter()
@@ -644,9 +653,16 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         .collect();
     match state_after_done(&results) {
         State::Done => {
-            let e = stamp(Event::new("done", &id).with("tree", &tree), me).with("title", &title);
+            if let Some(r) = budget.and_then(|b| b.refusal(&id, spent.as_ref())) {
+                return Ok(r);
+            }
+            let mut e =
+                stamp(Event::new("done", &id).with("tree", &tree), me).with("title", &title);
+            if let Some(u) = spent.as_ref().and_then(usage::event_value) {
+                e = e.with("usage", &u);
+            }
             close(repo, &id, &o.rel, &e, &format!("{id}: done {title}"))?;
-            Ok(Reply::ok(Some(&id), format!("{id} done")))
+            Ok(Reply::ok(Some(&id), format!("{id} done\n{meter}")))
         }
         State::Waiting => {
             let on: Vec<String> = failing
@@ -655,7 +671,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 .collect();
             Ok(Reply::ok(
                 Some(&id),
-                format!("{id} waiting on {}", on.join(", ")),
+                format!("{id} waiting on {}\n{meter}", on.join(", ")),
             ))
         }
         _ => {
@@ -684,6 +700,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                     let _ = writeln!(text, "  {}", cap(l, 160));
                 }
             }
+            text.push_str(&meter);
             Ok(Reply::not(if fail { 1 } else { 2 }, rule, Some(&id), text))
         }
     }
@@ -864,15 +881,27 @@ pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
 // ── ls ─────────────────────────────────────────────────────────────────────
 
 pub fn ls(repo: &Repo, graph: bool, me: &Session) -> Reply {
+    ls_with(repo, graph, false, me)
+}
+
+/// [`ls`], and with `meter` each taken document's meter (§12.4).
+pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
     let run = || -> Result<Reply, Refusal> {
         let idx = repo.index()?;
         let (open, _) = repo.open_docs(&idx)?;
         let mut rows = Vec::new();
+        let mut meters = std::collections::HashMap::new();
         for o in &open {
             let s = Subject::new(repo, &idx, o)?;
             let first = s.events.first().and_then(|r| r.event.field("at"));
             let at = first.unwrap_or("").to_owned();
-            rows.push((at, s.id.to_owned(), o, state_of(&open, &s, me)?));
+            let d = state_of(&open, &s, me)?;
+            let line = (meter && d.state == State::Taken)
+                .then(|| usage::totals(repo, s.id, &s.events))
+                .flatten()
+                .and_then(|t| usage::line(&t, Budget::of(&o.doc).ok()?.as_ref()));
+            meters.insert(s.id.to_owned(), line);
+            rows.push((at, s.id.to_owned(), o, d));
         }
         rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
         if graph {
@@ -884,6 +913,9 @@ pub fn ls(repo: &Repo, graph: bool, me: &Session) -> Reply {
             let after = strings(&o.doc, "after");
             if graph && !after.is_empty() {
                 let _ = write!(text, " <- {}", after.join(", "));
+            }
+            if let Some(Some(m)) = meters.get(id) {
+                let _ = write!(text, "; {m}");
             }
             text.push('\n');
         }

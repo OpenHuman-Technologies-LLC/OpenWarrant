@@ -320,6 +320,7 @@ impl V2Server {
     fn war_ls(&self, Parameters(p): Parameters<LsP>) -> ToolResult {
         let v = Verb::Ls {
             graph: p.graph,
+            usage: false,
             full: p.full,
         };
         self.answer(&v, p.json)

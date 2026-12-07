@@ -15,6 +15,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use camino::Utf8Path;
 use clap::{Parser, Subcommand};
 use openwarrant_doc::ask::{Via, Wait};
 use openwarrant_doc::lease;
@@ -51,7 +52,7 @@ enum Cmd {
         /// A command that must pass to finish (repeat).
         #[arg(long, value_name = "CMD")]
         done: Vec<String>,
-        /// A document that must be done first (repeat).
+        /// A prerequisite document (repeat).
         #[arg(long, value_name = "ID")]
         after: Vec<String>,
         /// Write it without taking it.
@@ -80,6 +81,9 @@ enum Cmd {
         /// Order by `after` and show each document's prerequisites.
         #[arg(long)]
         graph: bool,
+        /// Show what each taken document has used.
+        #[arg(long)]
+        usage: bool,
         #[arg(long)]
         full: bool,
     },
@@ -185,6 +189,7 @@ pub enum Verb {
     Done(Option<String>),
     Ls {
         graph: bool,
+        usage: bool,
         full: bool,
     },
     Log {
@@ -213,10 +218,13 @@ impl Verb {
 /// Run one verb in the repository at `root`. A repeat `take`, `ls` or
 /// `log` whose bytes did not change says `unchanged (<digest>)` instead.
 pub fn exec(root: &Path, verb: &Verb) -> Reply {
-    let repo = match Repo::open(root) {
+    let mut repo = match Repo::open(root) {
         Ok(r) => r,
         Err(r) => return verbs::refused(r),
     };
+    repo.usage = Utf8Path::from_path(root)
+        .is_some_and(crate::session_usage::enabled)
+        .then_some(crate::session_usage::spent_since);
     let me = lease::detect();
     // A blind verifier reads and judges; it never changes the work it judges
     // (FORMAT-2.0 §4.4). `war done` sets this in the verifier's environment.
@@ -240,9 +248,9 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
             *full,
         ),
         Verb::Done(id) => (verbs::done(&repo, id.as_deref(), &me), None, false),
-        Verb::Ls { graph, full } => (
-            verbs::ls(&repo, *graph, &me),
-            Some(format!("ls {graph}")),
+        Verb::Ls { graph, usage, full } => (
+            verbs::ls_with(&repo, *graph, *usage, &me),
+            Some(format!("ls {graph} {usage}")),
             *full,
         ),
         Verb::Log { query, full } => (
@@ -563,7 +571,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             ("take", exec(&root, &Verb::Take { id, worktree, full }))
         }
         Cmd::Done { id } => ("done", exec(&root, &Verb::Done(id))),
-        Cmd::Ls { graph, full } => ("ls", exec(&root, &Verb::Ls { graph, full })),
+        Cmd::Ls { graph, usage, full } => ("ls", exec(&root, &Verb::Ls { graph, usage, full })),
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
         Cmd::Check { no_refs } => match Repo::open(&root) {

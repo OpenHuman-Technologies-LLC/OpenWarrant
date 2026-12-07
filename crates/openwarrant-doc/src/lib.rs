@@ -10,7 +10,8 @@
 //! a 2.0 repository ([`work`]); `war check`'s references are [`refs`].
 //! Questions routed to one orchestrator (#515) are [`ask`], and each
 //! harness's native capture and its installed files are [`capture`].
-//! The blind verifier `war done` spawns for `agent` claims is [`verify`].
+//! The blind verifier `war done` spawns for `agent` claims is [`verify`], and
+//! what a document cost is [`usage`].
 //!
 //! Every refusal carries a stable code (`header.done-missing`, …): the
 //! conformance cases in `conformance/format-2/` name them.
@@ -25,6 +26,7 @@ pub mod lease;
 pub mod record;
 pub mod refs;
 pub mod sign;
+pub mod usage;
 pub mod verbs;
 pub mod verify;
 pub mod work;
@@ -197,6 +199,7 @@ impl Doc {
                 return refuse("header.type", format!("{key} must be a table"));
             }
         }
+        usage::Budget::of(self)?;
         match self.phase(Phase::Done) {
             None => return refuse("header.done-missing", "[done] is required (§3.3)"),
             Some(t) if t.keys().all(|k| k == "pin" || k == "timeout") => {

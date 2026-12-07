@@ -441,8 +441,12 @@ slots = { build = 2, bench = 1 }
 
 ### 12.4 Usage *(module)*
 
-- The closing event carries the session's usage totals (`usage:` in §8.2) where the harness exposes them.
-- `budget = { tokens = 2e6, minutes = 60 }` in a header turns them into a condition that is UNKNOWN when usage cannot be read.
+- The closing event carries the document's usage totals (`usage:` in §8.2) where the harness exposes them: what the sessions that took it spent from the take on, plus what its verifier reported.
+  - Tokens are input, output and cache together. Minutes are since the first take. A cost is shown only when every part reports one.
+  - Totals are never estimated. A session whose record cannot be read, or that also holds other work, contributes nothing, and the line says what it leaves out. With no source at all there is no line.
+- `war done` prints the totals as one line, `usage: 182k tokens, $0.41, 14m (budget 2M tokens)`. `war ls --usage` prints them per taken document.
+- `budget = { tokens = 2e6, cost_usd = 5, minutes = 60 }` in a header, each key optional, is shown beside the totals and changes no result.
+- `hard = true` in it refuses `done` for a document over any of its bounds. A bound that cannot be read is UNKNOWN (§4.1): the document is not done.
 - `war log --usage` sums usage by document, signer or week.
 - Per-call usage stays local and is never recorded.
 
@@ -462,7 +466,7 @@ These are the reference tool's verbs. Other tools may name them differently; the
 | `war new "<title>" [--owns] [--done <cmd>] [--after <id>] [--open]` | write a document (§6); take it unless `--open` |
 | `war take <id>` | take open work; prints the document and its `context` |
 | `war done [<id>]` | evaluate `[done]`; record; close or report `waiting` |
-| `war ls [--graph] [--requirements]` | derived states (§7) |
+| `war ls [--graph] [--usage] [--requirements]` | derived states (§7) |
 | `war log [words \| <id>] [--usage]` | the record (§8) |
 | `war drop <id> "<why>"` | close as dropped |
 | `war sign` | one batch per signer (§9.2); human only |

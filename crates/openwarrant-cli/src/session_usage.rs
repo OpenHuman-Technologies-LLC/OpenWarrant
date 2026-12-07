@@ -851,6 +851,34 @@ fn read_codex(
     Ok(window)
 }
 
+/// Format 2.0's meter (`openwarrant_doc::usage`): what a session spent since
+/// `since`, read whole from the harness's own record; None when there is none.
+#[must_use]
+pub fn spent_since(
+    harness: &str,
+    session: &str,
+    since: &str,
+) -> Option<openwarrant_doc::usage::Spent> {
+    let at = chrono::DateTime::parse_from_rfc3339(since)
+        .ok()?
+        .with_timezone(&chrono::Utc);
+    let (from, next) = (Some(&at), &mut Cursor::default());
+    let w = match harness {
+        "claude" => read_claude(&claude_files(session).ok()?, None, from, next),
+        "codex" => read_codex(&codex_file(session).ok()?, None, from, next),
+        "opencode" => read_opencode("sqlite3", &opencode_db().ok()?, session, None, from, next),
+        _ => return None,
+    }
+    .ok()?;
+    // opencode's cost reads 0 for subagents: it is the cost only when the
+    // session had none.
+    let cost_usd = w.cost.filter(|c| *c > 0.0 && next.opencode.len() == 1);
+    (w.messages > 0).then(|| openwarrant_doc::usage::Spent {
+        tokens: w.by_model.values().map(|c| c.tokens).sum(),
+        cost_usd,
+    })
+}
+
 /// The end of each of the session's files now, for a window that opens here.
 fn mark_now(harness: &Harness) -> Option<Cursor> {
     let mut cursor = Cursor {
