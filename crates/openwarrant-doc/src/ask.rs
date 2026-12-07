@@ -658,13 +658,11 @@ fn ago(secs: u64) -> String {
 /// The first line of `war questions`: who answers, and how.
 pub fn mode_line(cfg: &Config) -> String {
     let mut l = if cfg.orchestrator {
-        "mode orchestrator: answer \"for any\" questions yourself; ask the owner the \
-         \"for human\" ones with your question tool, then war answer <id> <choice> --owner"
+        "mode orchestrator: war answer <id> <choice>; a \"for human\" question takes the \
+         owner's choice only, with --owner"
             .to_owned()
     } else {
-        "mode owner: ask the owner each question with your question tool, then \
-         war answer <id> <choice>"
-            .to_owned()
+        "mode owner: the owner chooses; war answer <id> <choice>".to_owned()
     };
     if let Some(a) = cfg.auto_after {
         let _ = write!(
@@ -809,8 +807,8 @@ pub fn answer(repo: &Repo, me: &Session, id: &str, typed: &str, owner: bool) -> 
                 return refuse(
                     "answer.needs-owner",
                     format!(
-                        "{id} is for a human: ask the owner with your question tool, then \
-                         war answer {id} <choice> --owner"
+                        "{id} is for a human: only the owner's choice, given with --owner, \
+                         is accepted"
                     ),
                 );
             }

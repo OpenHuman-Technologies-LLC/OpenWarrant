@@ -74,7 +74,7 @@ enum Cmd {
     },
     /// Evaluate [done]: close it, or say what fails or waits.
     Done { id: Option<String> },
-    /// Open work, its derived state, and what to take next.
+    /// Open work, its derived state, and the next ready item.
     Ls {
         /// Order by `after` and show each document's prerequisites.
         #[arg(long)]
@@ -166,7 +166,11 @@ enum Cmd {
         keep_signing: bool,
     },
     #[command(hide = true)]
-    Mcp,
+    Mcp {
+        /// Every tool, for a harness with no shell.
+        #[arg(long)]
+        all: bool,
+    },
 }
 
 /// A verb as both front ends ask for it.
@@ -222,7 +226,7 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
         )
     {
         let line = format!(
-            "verify.read-only: war {} refused inside a blind verifier; judge, do not change the work",
+            "verify.read-only: war {} refused inside a blind verifier",
             verb.name()
         );
         return Reply::not(1, "verify.read-only", None, line);
@@ -619,8 +623,8 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 },
             ),
         ),
-        Cmd::Mcp => {
-            return match crate::mcp::v2::run(root) {
+        Cmd::Mcp { all } => {
+            return match crate::mcp::v2::run(root, all) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("{e}");

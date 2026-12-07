@@ -266,7 +266,7 @@ pub fn prompt_reply(repo: &Repo, input: &Value, me: Session) -> Value {
         }
         Ok(Outcome::NotYet(ids)) => json!({"behavior": "deny", "message": not_yet_reason(&ids)}),
         Ok(Outcome::Pass) => json!({"behavior": "deny",
-            "message": "no orchestrator is taking questions; ask with war_ask, or go on with your best judgment"}),
+            "message": "no orchestrator is taking questions"}),
         Err(r) => json!({"behavior": "deny", "message": r.to_string()}),
     }
 }

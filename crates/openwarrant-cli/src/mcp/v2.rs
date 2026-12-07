@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `war mcp` in a Format 2.0 repository (§14): `war_new`, `war_take`,
-//! `war_done`, `war_ls`, `war_log` and `war_drop`, and the question tools
-//! (#515): `war_ask` (blocks until answered or its timeout), `war_questions`,
-//! `war_answer`, and `war_prompt` for Claude Code's `-p
-//! --permission-prompt-tool`. Each answers with exactly
+//! `war mcp` in a Format 2.0 repository (§14).
+//!
+//! Every tool here is in front of the model on every turn, so `war mcp` serves
+//! only what the CLI cannot do (#532): `war_ask`, which question capture
+//! uses, and `war_prompt` for Claude Code's `-p --permission-prompt-tool`.
+//! `war mcp --all`, for a harness with no shell, adds the verbs (`war_new`,
+//! `war_take`, `war_done`, `war_ls`, `war_log`, `war_drop`) and the
+//! orchestrator's `war_questions` and `war_answer`. Each answers with exactly
 //! the bytes the CLI prints ([`crate::v2::exec`]), or with the
 //! `oh.war/report/v1` envelope when called with `json: true`. There is no
-//! signing tool (§9.2); a test below holds the table to that.
+//! signing tool (§9.2); a test below holds the table to that. Plant 419 caps
+//! the bytes a client receives.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use rmcp::ServerHandler;
 use rmcp::handler::server::tool::ToolRouter;
@@ -25,12 +30,11 @@ use openwarrant_doc::lease;
 use openwarrant_doc::verbs::NewArgs;
 use openwarrant_doc::work::Repo;
 
-pub const INSTRUCTIONS: &str = "OpenWarrant 2.0. Work items are work/*.md. `war_new` \
-writes one and takes it; `war_take` takes open work and returns the document; `war_done` \
-runs its [done] checks and closes it, or says what fails or waits. `war_ls` names the next \
-ready item. You cannot judge your own `agent` claim, and this server signs nothing. To ask \
-the user anything, call `war_ask`: it waits for the answer; if it says no answer yet, call it \
-again with `wait`.";
+pub const INSTRUCTIONS: &str =
+    "OpenWarrant 2.0: work items are work/*.md, handled by the `war` CLI.";
+
+/// What `war mcp` serves without `--all`.
+const DEFAULT: [&str; 2] = ["war_ask", "war_prompt"];
 
 #[derive(Clone)]
 pub struct V2Server {
@@ -44,12 +48,11 @@ pub struct NewP {
     pub title: String,
     #[serde(default)]
     pub owns: Vec<String>,
-    /// Commands that must pass to finish.
+    /// Commands that must pass.
     #[serde(default)]
     pub done: Vec<String>,
     #[serde(default)]
     pub after: Vec<String>,
-    /// Write without taking.
     #[serde(default)]
     pub open: bool,
     /// Why this is not a duplicate.
@@ -114,6 +117,7 @@ pub struct DropP {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(inline)]
 pub struct OptP {
     pub label: String,
     #[serde(default)]
@@ -123,26 +127,20 @@ pub struct OptP {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AskP {
-    /// The question. Omit when `wait` names one already asked.
     #[serde(default)]
     pub question: Option<String>,
     #[serde(default)]
     pub options: Vec<OptP>,
-    /// The label of the option you recommend.
+    /// An option's label.
     #[serde(default)]
     pub recommended: Option<String>,
-    /// "any" (default) or "human": only the owner may answer.
+    /// "human": only the owner may answer.
     #[serde(default, rename = "for")]
     pub for_: Option<String>,
-    /// A short tag shown before the question.
     #[serde(default)]
     pub header: Option<String>,
-    /// Several options may be chosen.
     #[serde(default)]
     pub multi: bool,
-    /// The work item it is about (default: the one this session holds).
-    #[serde(default)]
-    pub work: Option<String>,
     /// Wait again for this question id instead of asking.
     #[serde(default)]
     pub wait: Option<String>,
@@ -179,11 +177,38 @@ pub struct PromptP {
     pub tool_name: String,
     #[serde(default)]
     pub input: serde_json::Value,
-    #[serde(default)]
-    pub tool_use_id: Option<String>,
 }
 
 type ToolResult = Result<CallToolResult, McpError>;
+
+/// A parameter schema cut to names, types, descriptions and what is
+/// required. Unknown and missing parameters are still refused when called.
+fn lean(schema: &mut serde_json::Map<String, serde_json::Value>) {
+    for k in [
+        "$schema",
+        "additionalProperties",
+        "default",
+        "format",
+        "minimum",
+    ] {
+        schema.remove(k);
+    }
+    if let Some(t) = schema.get_mut("type")
+        && let Some(one) = t
+            .as_array()
+            .and_then(|a| a.iter().find(|x| *x != "null").cloned())
+    {
+        *t = one;
+    }
+    if let Some(p) = schema.get_mut("properties").and_then(|p| p.as_object_mut()) {
+        p.values_mut()
+            .filter_map(|v| v.as_object_mut())
+            .for_each(lean);
+    }
+    if let Some(i) = schema.get_mut("items").and_then(|i| i.as_object_mut()) {
+        lean(i);
+    }
+}
 
 fn reply_result(
     command: &str,
@@ -204,11 +229,15 @@ fn reply_result(
 
 impl V2Server {
     #[must_use]
-    pub fn new(root: PathBuf) -> Self {
-        Self {
-            root,
-            tool_router: Self::tool_router() + Self::ask_router(),
+    pub fn new(root: PathBuf, all: bool) -> Self {
+        let mut tool_router = Self::tool_router() + Self::ask_router();
+        tool_router
+            .map
+            .retain(|name, _| all || DEFAULT.contains(&name.as_ref()));
+        for route in tool_router.map.values_mut() {
+            lean(Arc::make_mut(&mut route.attr.input_schema));
         }
+        Self { root, tool_router }
     }
 
     /// Every tool name, sorted.
@@ -241,11 +270,7 @@ impl V2Server {
 
 #[tool_router(router = tool_router, vis = "pub")]
 impl V2Server {
-    #[tool(
-        name = "war_new",
-        description = "Write a work document (duplicates refused) and take it.",
-        annotations(read_only_hint = false)
-    )]
+    #[tool(name = "war_new", description = "Write a work document and take it.")]
     fn war_new(&self, Parameters(p): Parameters<NewP>) -> ToolResult {
         let a = NewArgs {
             title: p.title,
@@ -261,8 +286,7 @@ impl V2Server {
 
     #[tool(
         name = "war_take",
-        description = "Take open work; returns the document and its context.",
-        annotations(read_only_hint = false)
+        description = "Take open work; returns the document."
     )]
     fn war_take(&self, Parameters(p): Parameters<IdP>) -> ToolResult {
         let v = Verb::Take {
@@ -275,8 +299,7 @@ impl V2Server {
 
     #[tool(
         name = "war_done",
-        description = "Run [done]; close the work, or say what fails or waits.",
-        annotations(read_only_hint = false)
+        description = "Run [done]; close the work, or say what fails or waits."
     )]
     fn war_done(&self, Parameters(p): Parameters<DoneP>) -> ToolResult {
         self.answer(&Verb::Done(p.id), p.json)
@@ -284,7 +307,7 @@ impl V2Server {
 
     #[tool(
         name = "war_ls",
-        description = "Open work, its state, and the next to take.",
+        description = "Open work, its state, and the next ready item.",
         annotations(read_only_hint = true)
     )]
     fn war_ls(&self, Parameters(p): Parameters<LsP>) -> ToolResult {
@@ -310,8 +333,7 @@ impl V2Server {
 
     #[tool(
         name = "war_drop",
-        description = "Close work as dropped, with the reason.",
-        annotations(read_only_hint = false)
+        description = "Close work as dropped, with the reason."
     )]
     fn war_drop(&self, Parameters(p): Parameters<DropP>) -> ToolResult {
         self.answer(
@@ -328,9 +350,7 @@ impl V2Server {
 impl V2Server {
     #[tool(
         name = "war_ask",
-        description = "Ask the user (through the orchestrator) a question with options; waits for \
-the answer and returns it. If it says no answer yet, call again with wait=<id>.",
-        annotations(read_only_hint = false)
+        description = "Ask the user a question; blocks until it is answered."
     )]
     async fn war_ask(&self, Parameters(p): Parameters<AskP>) -> ToolResult {
         let root = self.root.clone();
@@ -348,7 +368,7 @@ the answer and returns it. If it says no answer yet, call again with wait=<id>."
             recommended: p.recommended,
             multi: p.multi,
             human: p.for_.as_deref() == Some("human"),
-            work: p.work,
+            work: None,
         });
         let secs = p.timeout_secs.unwrap_or(openwarrant_doc::ask::WAIT_SECS);
         let wait = p.wait;
@@ -362,9 +382,7 @@ the answer and returns it. If it says no answer yet, call again with wait=<id>."
 
     #[tool(
         name = "war_questions",
-        description = "Pending questions from every live worker, one block each with options; \
-the first line says who answers. Present each with your own question tool.",
-        annotations(read_only_hint = false)
+        description = "Workers' pending questions, and who answers them."
     )]
     async fn war_questions(&self, Parameters(p): Parameters<QuestionsP>) -> ToolResult {
         let root = self.root.clone();
@@ -377,8 +395,7 @@ the first line says who answers. Present each with your own question tool.",
 
     #[tool(
         name = "war_answer",
-        description = "Answer a pending question: an option's number or label, or free text.",
-        annotations(read_only_hint = false)
+        description = "Answer a worker's pending question."
     )]
     fn war_answer(&self, Parameters(p): Parameters<AnswerP>) -> ToolResult {
         let reply = crate::v2::answer_exec(&self.root, &p.id, &p.choice, p.owner);
@@ -387,9 +404,7 @@ the first line says who answers. Present each with your own question tool.",
 
     #[tool(
         name = "war_prompt",
-        description = "For `claude -p --permission-prompt-tool`: answers AskUserQuestion through \
-the orchestrator; refuses every other tool.",
-        annotations(read_only_hint = false)
+        description = "Claude Code's --permission-prompt-tool."
     )]
     async fn war_prompt(&self, Parameters(p): Parameters<PromptP>) -> ToolResult {
         let root = self.root.clone();
@@ -417,13 +432,13 @@ impl ServerHandler for V2Server {
 }
 
 /// Serve on stdio until the client closes the pipe.
-pub fn run(root: PathBuf) -> Result<(), RepoError> {
-    let server = V2Server::new(root);
+pub fn run(root: PathBuf, all: bool) -> Result<(), RepoError> {
+    let server = V2Server::new(root, all);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| RepoError::Message(format!("mcp: could not start the runtime: {e}")))?;
-    runtime.block_on(async move {
+    let served = runtime.block_on(async move {
         let service = rmcp::serve_server(server, rmcp::transport::io::stdio())
             .await
             .map_err(|e| RepoError::Message(format!("mcp: initialize failed: {e}")))?;
@@ -432,7 +447,11 @@ pub fn run(root: PathBuf) -> Result<(), RepoError> {
             .await
             .map_err(|e| RepoError::Message(format!("mcp: transport task failed: {e}")))?;
         Ok(())
-    })
+    });
+    // The client is gone: a `war_ask` still waiting must not outlive it, nor
+    // take the answer.
+    runtime.shutdown_background();
+    served
 }
 
 #[cfg(test)]
@@ -440,8 +459,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_is_the_six_verbs_and_the_question_tools_and_nothing_signs() {
-        let s = V2Server::new(PathBuf::from("."));
+    fn the_default_table_is_what_the_cli_cannot_do() {
+        let s = V2Server::new(PathBuf::from("."), false);
+        assert_eq!(s.tool_names(), ["war_ask", "war_prompt"]);
+    }
+
+    #[test]
+    fn a_schema_keeps_its_names_and_types_and_drops_the_rest() {
+        let s = V2Server::new(PathBuf::from("."), true);
+        for t in s.tool_router.list_all() {
+            let text = serde_json::to_string(&t).unwrap();
+            for noise in [
+                "$schema",
+                "\"default\"",
+                "null",
+                "$ref",
+                "additionalProperties",
+            ] {
+                assert!(!text.contains(noise), "{noise} in {text}");
+            }
+        }
+        let new = s.tool_router.map["war_new"].attr.input_schema.clone();
+        assert_eq!(new["properties"]["title"]["type"], "string");
+        assert_eq!(new["required"], serde_json::json!(["title"]));
+        let ask = s.tool_router.map["war_ask"].attr.input_schema.clone();
+        let label = &ask["properties"]["options"]["items"]["properties"]["label"];
+        assert_eq!(label["type"], "string");
+    }
+
+    #[test]
+    fn all_is_the_six_verbs_and_the_question_tools_and_nothing_signs() {
+        let s = V2Server::new(PathBuf::from("."), true);
         assert_eq!(
             s.tool_names(),
             [

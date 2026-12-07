@@ -6,8 +6,8 @@
 //!
 //! Output budget: one line on success, at most 200 bytes, except `take`,
 //! whose reply is the document's body (the start packet) and its `context`.
-//! A refusal is one line naming its rule (`new.owns-overlap: …`) and what to
-//! do next; a FAIL at `done` adds the failing command's last lines, capped.
+//! A refusal is one line naming its rule (`new.owns-overlap: …`) and what
+//! would be accepted; a FAIL at `done` adds the failing command's last lines, capped.
 //!
 //! Exit status: 0 done, open, taken or waiting; 1 refused or FAIL; 2 not
 //! ready because something is UNKNOWN (§4.1).
@@ -73,12 +73,10 @@ impl Reply {
 /// The remedy for a refusal from the reader or the record, by its rule.
 fn remedy_for(code: &str, other: Option<&str>) -> String {
     match (code, other) {
-        ("new.owns-overlap", Some(o)) => format!("narrow --owns, or --after {o} and wait"),
         ("new.similar", Some(o)) => format!("or war take {o}"),
         ("new.slug-collision" | "new.id-collision", Some(o)) => {
             format!("war take {o}, or change the title")
         }
-        ("take.held", _) => "wait for that session to end, or take other work".into(),
         ("header.done-missing" | "header.done-empty", _) => "pass --done \"<test command>\"".into(),
         _ => String::new(),
     }
@@ -560,7 +558,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         );
         return Err(Refusal::new(
             "done.elsewhere",
-            format!("{id} is not in this checkout; run war done in {place}"),
+            format!("{id} is not in this checkout; it is in {place}"),
         ));
     }
     // #515: answers given on this work become its `Decisions:`.
@@ -1056,10 +1054,9 @@ pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> S
 /// The agent block (at most 6 lines, markers included), between the markers
 /// 1.x uses in `AGENTS.md`.
 pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
-Work items are `work/*.md` (OpenWarrant 2.0). `war ls` names the next one.
-Start: `war take <id>`, or `war new \"<title>\" --owns <glob> --done \"<test>\"`.
-Finish: `war done`; it runs the checks. Fix what it prints and run it again.
-Never judge your own `agent` claim. `war drop <id> \"<why>\"` abandons.
+Work items are `work/*.md` (OpenWarrant 2.0), handled by the `war` CLI: `ls`, `take <id>`,
+`new \"<title>\" --owns <glob> --done \"<test>\"`, `done`, `drop <id> \"<why>\"`.
+`war done` runs the checks; it refuses changes outside `owns`, and a worker's own verdict.
 <!-- openwarrant:end -->
 ";
 
@@ -1128,10 +1125,7 @@ pub fn init_with(
     let run = || -> Result<Reply, Refusal> {
         let git = crate::Git::new(root);
         if !git.ok(&["rev-parse", "--git-dir"])? {
-            return Err(Refusal::new(
-                "init.no-git",
-                "not a git repository; git init first",
-            ));
+            return Err(Refusal::new("init.no-git", "not a git repository"));
         }
         let config = root.join(crate::work::CONFIG);
         let name = dir_name(root);
