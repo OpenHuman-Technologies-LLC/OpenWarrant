@@ -6,8 +6,8 @@
 //!
 //! Output budget: one line on success, at most 200 bytes, except `take`,
 //! whose reply is the document's body (the start packet) and its `context`.
-//! A refusal is one line naming its rule (`new.owns-overlap: …`) and what to
-//! do next; a FAIL at `done` adds the failing command's last lines, capped.
+//! A refusal is one line naming its rule (`new.owns-overlap: …`) and what
+//! would be accepted; a FAIL at `done` adds the failing command's last lines, capped.
 //!
 //! Exit status: 0 done, open, taken or waiting; 1 refused or FAIL; 2 not
 //! ready because something is UNKNOWN (§4.1).
@@ -15,6 +15,7 @@
 use crate::lease::{self, Session, Took};
 use crate::record::{self, Event, PassCache, Recorded};
 use crate::sign::Signers;
+use crate::usage::{self, Budget};
 use crate::work::{Index, Open, Repo, utc};
 use crate::{
     CondResult, Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, Verify,
@@ -26,7 +27,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use toml::{Table, Value};
 
-/// A command still running after this is stopped and is UNKNOWN.
+/// A command still running after this is stopped and is UNKNOWN, unless its
+/// document sets its own `timeout` (§4.8).
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Lines of a failing command's output `war done` prints.
 pub const FAIL_TAIL: usize = 10;
@@ -73,12 +75,11 @@ impl Reply {
 /// The remedy for a refusal from the reader or the record, by its rule.
 fn remedy_for(code: &str, other: Option<&str>) -> String {
     match (code, other) {
-        ("new.owns-overlap", Some(o)) => format!("narrow --owns, or --after {o} and wait"),
+        ("new.owns-overlap", _) => "disjoint --owns is accepted".into(),
         ("new.similar", Some(o)) => format!("or war take {o}"),
         ("new.slug-collision" | "new.id-collision", Some(o)) => {
             format!("war take {o}, or change the title")
         }
-        ("take.held", _) => "wait for that session to end, or take other work".into(),
         ("header.done-missing" | "header.done-empty", _) => "pass --done \"<test command>\"".into(),
         _ => String::new(),
     }
@@ -560,7 +561,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         );
         return Err(Refusal::new(
             "done.elsewhere",
-            format!("{id} is not in this checkout; run war done in {place}"),
+            format!("{id} is not in this checkout; it is in {place}"),
         ));
     }
     // #515: answers given on this work become its `Decisions:`.
@@ -638,6 +639,13 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         }
         record::append(&repo.git, &id, &e)?;
     }
+    // The meter (§12.4): the verifier's run above included.
+    let budget = Budget::of(&o.doc)?;
+    let spent = usage::totals(repo, &id, &record::events(&repo.git, &id)?);
+    let meter = spent
+        .as_ref()
+        .and_then(|t| usage::line(t, budget.as_ref()))
+        .map_or_else(String::new, |l| format!("{l}\n"));
     let title = o.doc.title().unwrap_or("").to_owned();
     let failing: Vec<&CondResult> = results
         .iter()
@@ -645,9 +653,16 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         .collect();
     match state_after_done(&results) {
         State::Done => {
-            let e = stamp(Event::new("done", &id).with("tree", &tree), me).with("title", &title);
+            if let Some(r) = budget.and_then(|b| b.refusal(&id, spent.as_ref())) {
+                return Ok(r);
+            }
+            let mut e =
+                stamp(Event::new("done", &id).with("tree", &tree), me).with("title", &title);
+            if let Some(u) = spent.as_ref().and_then(usage::event_value) {
+                e = e.with("usage", &u);
+            }
             close(repo, &id, &o.rel, &e, &format!("{id}: done {title}"))?;
-            Ok(Reply::ok(Some(&id), format!("{id} done")))
+            Ok(Reply::ok(Some(&id), format!("{id} done\n{meter}")))
         }
         State::Waiting => {
             let on: Vec<String> = failing
@@ -656,7 +671,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 .collect();
             Ok(Reply::ok(
                 Some(&id),
-                format!("{id} waiting on {}", on.join(", ")),
+                format!("{id} waiting on {}\n{meter}", on.join(", ")),
             ))
         }
         _ => {
@@ -685,6 +700,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                     let _ = writeln!(text, "  {}", cap(l, 160));
                 }
             }
+            text.push_str(&meter);
             Ok(Reply::not(if fail { 1 } else { 2 }, rule, Some(&id), text))
         }
     }
@@ -865,15 +881,27 @@ pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
 // ── ls ─────────────────────────────────────────────────────────────────────
 
 pub fn ls(repo: &Repo, graph: bool, me: &Session) -> Reply {
+    ls_with(repo, graph, false, me)
+}
+
+/// [`ls`], and with `meter` each taken document's meter (§12.4).
+pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
     let run = || -> Result<Reply, Refusal> {
         let idx = repo.index()?;
         let (open, _) = repo.open_docs(&idx)?;
         let mut rows = Vec::new();
+        let mut meters = std::collections::HashMap::new();
         for o in &open {
             let s = Subject::new(repo, &idx, o)?;
             let first = s.events.first().and_then(|r| r.event.field("at"));
             let at = first.unwrap_or("").to_owned();
-            rows.push((at, s.id.to_owned(), o, state_of(&open, &s, me)?));
+            let d = state_of(&open, &s, me)?;
+            let line = (meter && d.state == State::Taken)
+                .then(|| usage::totals(repo, s.id, &s.events))
+                .flatten()
+                .and_then(|t| usage::line(&t, Budget::of(&o.doc).ok()?.as_ref()));
+            meters.insert(s.id.to_owned(), line);
+            rows.push((at, s.id.to_owned(), o, d));
         }
         rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
         if graph {
@@ -885,6 +913,9 @@ pub fn ls(repo: &Repo, graph: bool, me: &Session) -> Reply {
             let after = strings(&o.doc, "after");
             if graph && !after.is_empty() {
                 let _ = write!(text, " <- {}", after.join(", "));
+            }
+            if let Some(Some(m)) = meters.get(id) {
+                let _ = write!(text, "; {m}");
             }
             text.push('\n');
         }
@@ -1056,10 +1087,9 @@ pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> S
 /// The agent block (at most 6 lines, markers included), between the markers
 /// 1.x uses in `AGENTS.md`.
 pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
-Work items are `work/*.md` (OpenWarrant 2.0). `war ls` names the next one.
-Start: `war take <id>`, or `war new \"<title>\" --owns <glob> --done \"<test>\"`.
-Finish: `war done`; it runs the checks. Fix what it prints and run it again.
-Never judge your own `agent` claim. `war drop <id> \"<why>\"` abandons.
+Work items are `work/*.md` (OpenWarrant 2.0), handled by the `war` CLI: `ls`, `take <id>`,
+`new \"<title>\" --owns <glob> --done \"<test>\"`, `done`, `drop <id> \"<why>\"`.
+`war done` runs the checks; it refuses changes outside `owns`, and a worker's own verdict.
 <!-- openwarrant:end -->
 ";
 
@@ -1128,10 +1158,7 @@ pub fn init_with(
     let run = || -> Result<Reply, Refusal> {
         let git = crate::Git::new(root);
         if !git.ok(&["rev-parse", "--git-dir"])? {
-            return Err(Refusal::new(
-                "init.no-git",
-                "not a git repository; git init first",
-            ));
+            return Err(Refusal::new("init.no-git", "not a git repository"));
         }
         let config = root.join(crate::work::CONFIG);
         let name = dir_name(root);

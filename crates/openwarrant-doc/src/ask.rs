@@ -39,10 +39,13 @@ use toml::{Table, Value};
 pub const MAX_OPTIONS: usize = 8;
 /// Bytes of a `war questions` block beyond the question's own words.
 pub const OVERHEAD: usize = 200;
-/// How long `war_ask` waits by default: under Codex's 60 s MCP tool timeout.
-pub const WAIT_SECS: u64 = 50;
-/// The longest wait anyone may ask for.
-pub const MAX_WAIT_SECS: u64 = 3600;
+/// The longest wait anyone may ask for: a day.
+pub const MAX_WAIT_SECS: u64 = 86_400;
+/// Seconds of a harness's tool-call limit left for the reply.
+const MARGIN: u64 = 10;
+/// `OPENWARRANT_CALL_LIMIT=<duration>`: the tool-call limit of a harness set
+/// to other than its default.
+pub const LIMIT_VAR: &str = "OPENWARRANT_CALL_LIMIT";
 const POLL: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -147,13 +150,79 @@ pub fn parse_duration(s: &str) -> Option<u64> {
     n.checked_mul(mul).filter(|v| *v > 0)
 }
 
-fn duration_text(secs: u64) -> String {
+pub(crate) fn duration_text(secs: u64) -> String {
     match secs {
         s if s % 86_400 == 0 => format!("{}d", s / 86_400),
         s if s % 3600 == 0 => format!("{}h", s / 3600),
         s if s % 60 == 0 => format!("{}m", s / 60),
         s => format!("{s}s"),
     }
+}
+
+// ── how long one call may wait ─────────────────────────────────────────────
+
+/// How a waiting call was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    /// `war ask` in the harness's shell.
+    Shell,
+    /// `war_ask` over MCP.
+    Mcp,
+}
+
+/// Seconds the harness lets one call run before it ends it. `env` reads the
+/// environment; `codex` is `.codex/config.toml`'s text in this repository.
+///
+/// | harness | MCP tool call | shell command |
+/// |---|---|---|
+/// | Claude Code | 1800, its idle limit on a stdio server; less when `MCP_TOOL_TIMEOUT` says | 120, or `BASH_DEFAULT_TIMEOUT_MS` |
+/// | Codex | the `tool_timeout_sec` `war init` installs (600), else 60 | 120 |
+/// | Gemini CLI | 600, the `timeout` `war init` installs | 120 |
+/// | Antigravity | 600 | 120 |
+/// | opencode, others | 60 | 120 |
+fn call_limit(harness: &str, via: Via, codex: &str, env: &dyn Fn(&str) -> Option<String>) -> u64 {
+    if let Some(s) = env(LIMIT_VAR).and_then(|v| parse_duration(&v)) {
+        return s;
+    }
+    let ms = |k: &str| Some(env(k)?.trim().parse::<u64>().ok()? / 1000).filter(|s| *s > 0);
+    match (via, harness) {
+        (Via::Shell, "claude") => ms("BASH_DEFAULT_TIMEOUT_MS").unwrap_or(120),
+        (Via::Shell, _) => 120,
+        (Via::Mcp, "claude") => ms("MCP_TOOL_TIMEOUT").unwrap_or(1800).min(1800),
+        (Via::Mcp, "codex") => codex
+            .parse::<Table>()
+            .ok()
+            .and_then(|t| {
+                crate::number(
+                    t.get("mcp_servers")?
+                        .get("openwarrant")?
+                        .get("tool_timeout_sec")?,
+                )
+            })
+            .map_or(60, |s| s as u64),
+        (Via::Mcp, "gemini" | "antigravity") => 600,
+        (Via::Mcp, _) => 60,
+    }
+}
+
+/// The wait one call gets: what was asked for, or close to the limit when
+/// nothing was. Over MCP the limit also caps what was asked for; in a shell
+/// the caller sets its own command's limit, so it does not.
+fn grant(asked: Option<u64>, limit: u64, via: Via) -> u64 {
+    let room = limit.saturating_sub(MARGIN.min(limit / 4));
+    match (asked, via) {
+        (None, _) => room,
+        (Some(a), Via::Shell) => a,
+        (Some(a), Via::Mcp) => a.min(room),
+    }
+    .min(MAX_WAIT_SECS)
+}
+
+/// The wait `me`'s call gets here ([`grant`]), in seconds.
+pub fn wait_secs(repo: &Repo, me: &Session, asked: Option<u64>, via: Via) -> u64 {
+    let codex = std::fs::read_to_string(repo.root.join(".codex/config.toml")).unwrap_or_default();
+    let env = |k: &str| std::env::var(k).ok();
+    grant(asked, call_limit(me.harness, via, &codex, &env), via)
 }
 
 fn auto_of(t: Option<&Value>, at: &str) -> Result<Option<u64>, Refusal> {
@@ -542,6 +611,17 @@ pub enum Waited {
 /// to a question on no work item is consumed (its files removed); one on a
 /// work item stays for [`fold_decisions`].
 pub fn wait(repo: &Repo, id: &str, timeout: Duration) -> Result<Waited, Refusal> {
+    wait_unless(repo, id, timeout, &|| false)
+}
+
+/// [`wait`], ended early as not yet when `stop` says the caller has left: a
+/// wait nobody reads must not take the answer.
+fn wait_unless(
+    repo: &Repo,
+    id: &str,
+    timeout: Duration,
+    stop: &dyn Fn() -> bool,
+) -> Result<Waited, Refusal> {
     let cfg = Config::of(repo)?;
     let d = dir(repo)?;
     let Some((q, _)) = read(repo, id)? else {
@@ -553,6 +633,9 @@ pub fn wait(repo: &Repo, id: &str, timeout: Duration) -> Result<Waited, Refusal>
     let auto = auto_for(repo, &cfg, &q);
     let end = Instant::now() + timeout;
     loop {
+        if stop() {
+            return Ok(Waited::NotYet(q));
+        }
         let now = lease::now();
         if q.asker.harness == "shell" {
             let _ = std::fs::write(seen_path(&d, id), now.to_string());
@@ -658,13 +741,11 @@ fn ago(secs: u64) -> String {
 /// The first line of `war questions`: who answers, and how.
 pub fn mode_line(cfg: &Config) -> String {
     let mut l = if cfg.orchestrator {
-        "mode orchestrator: answer \"for any\" questions yourself; ask the owner the \
-         \"for human\" ones with your question tool, then war answer <id> <choice> --owner"
+        "mode orchestrator: war answer <id> <choice>; a \"for human\" question takes the \
+         owner's choice only, with --owner"
             .to_owned()
     } else {
-        "mode owner: ask the owner each question with your question tool, then \
-         war answer <id> <choice>"
-            .to_owned()
+        "mode owner: the owner chooses; war answer <id> <choice>".to_owned()
     };
     if let Some(a) = cfg.auto_after {
         let _ = write!(
@@ -809,8 +890,8 @@ pub fn answer(repo: &Repo, me: &Session, id: &str, typed: &str, owner: bool) -> 
                 return refuse(
                     "answer.needs-owner",
                     format!(
-                        "{id} is for a human: ask the owner with your question tool, then \
-                         war answer {id} <choice> --owner"
+                        "{id} is for a human: only the owner's choice, given with --owner, \
+                         is accepted"
                     ),
                 );
             }
@@ -854,9 +935,10 @@ fn cap(s: &str, n: usize) -> String {
     }
 }
 
-/// What the asker is told: the answer, or that none came yet and how to
-/// wait again. One line, at most 200 bytes beyond the answer.
-pub fn waited_text(w: &Waited) -> String {
+/// What the asker is told: the answer, or that none came yet, how much of
+/// the wait it asked for is `left`, and what resumes it. One line, at most
+/// 200 bytes beyond the answer.
+pub fn waited_text(w: &Waited, via: Via, left: u64) -> String {
     match w {
         Waited::Answered(q, a) => {
             let how = match a.by {
@@ -866,25 +948,58 @@ pub fn waited_text(w: &Waited) -> String {
             };
             format!("{} answer ({how}): {}\n", q.id, a.text)
         }
-        Waited::NotYet(q) => format!(
-            "{} asked; no answer yet. war ask --wait {} (or war_ask wait={}) waits again; do not ask again\n",
-            q.id, q.id, q.id
-        ),
+        Waited::NotYet(q) => {
+            let id = &q.id;
+            let mut t = format!("{id} no answer yet; it stays open. ");
+            let mut wait = String::new();
+            if left > 0 {
+                wait = duration_text(left);
+                let _ = write!(t, "{wait} of the wait left: ");
+            }
+            match via {
+                Via::Shell => {
+                    let _ = write!(t, "war ask --resume {id}");
+                    if left > 0 {
+                        let _ = write!(t, " --wait {wait}");
+                    }
+                }
+                Via::Mcp => {
+                    let _ = write!(t, "war_ask resume={id}");
+                    if left > 0 {
+                        let _ = write!(t, " wait={wait}");
+                    }
+                }
+            }
+            t.push('\n');
+            t
+        }
     }
+}
+
+/// How long a caller waits, and how it called.
+pub struct Wait<'a> {
+    /// Seconds asked for; None is as long as one call may ([`wait_secs`]).
+    pub asked: Option<u64>,
+    pub via: Via,
+    /// The caller has left.
+    pub stop: &'a dyn Fn() -> bool,
 }
 
 /// `war ask`: store a question and wait for its answer, or (`resume`) wait
 /// again for one already asked. Exit 0 answered, 2 not yet.
-pub fn ask(repo: &Repo, me: &Session, a: Option<&Ask>, resume: Option<&str>, secs: u64) -> Reply {
+pub fn ask(repo: &Repo, me: &Session, a: Option<&Ask>, resume: Option<&str>, how: &Wait) -> Reply {
     let run = || -> Result<Reply, Refusal> {
-        let timeout = Duration::from_secs(secs.min(MAX_WAIT_SECS));
+        let secs = wait_secs(repo, me, how.asked, how.via);
         let id = match (a, resume) {
             (_, Some(r)) => qid(r),
             (Some(a), None) => post(repo, me, a)?.id,
-            (None, None) => return refuse("ask.empty", "a question, or --wait <id>"),
+            (None, None) => return refuse("ask.empty", "a question, or one to resume"),
         };
-        let w = wait(repo, &id, timeout)?;
-        let text = waited_text(&w);
+        let w = wait_unless(repo, &id, Duration::from_secs(secs), how.stop)?;
+        let left = how
+            .asked
+            .map_or(0, |a| a.min(MAX_WAIT_SECS).saturating_sub(secs));
+        let text = waited_text(&w, how.via, left);
         Ok(match w {
             Waited::Answered(..) => Reply::ok(None, text),
             Waited::NotYet(_) => Reply::not(2, "ask.not-yet", None, text),
@@ -973,6 +1088,43 @@ mod tests {
         assert_eq!(parse_duration("0s"), None);
         assert_eq!(parse_duration("soon"), None);
         assert_eq!(parse_duration("5w"), None);
+    }
+
+    #[test]
+    fn one_call_waits_as_long_as_asked_up_to_the_harness_limit() {
+        let none = |_: &str| None;
+        let limit = |h, via| call_limit(h, via, "", &none);
+        // Nothing asked: close to the limit, never a fixed 50 s.
+        assert_eq!(grant(None, limit("claude", Via::Mcp), Via::Mcp), 1790);
+        assert_eq!(grant(None, limit("gemini", Via::Mcp), Via::Mcp), 590);
+        assert_eq!(grant(None, limit("claude", Via::Shell), Via::Shell), 110);
+        // Asked: that long, in one call, where the harness allows it.
+        assert_eq!(grant(Some(1200), limit("claude", Via::Mcp), Via::Mcp), 1200);
+        assert_eq!(grant(Some(1200), 120, Via::Shell), 1200);
+        // Refused: more than the harness gives one MCP call, or a day.
+        assert_eq!(grant(Some(1200), limit("gemini", Via::Mcp), Via::Mcp), 590);
+        assert_eq!(grant(Some(u64::MAX), 120, Via::Shell), MAX_WAIT_SECS);
+        // Codex: what its installed configuration gives, else its default.
+        let codex = "[mcp_servers.openwarrant]\ntool_timeout_sec = 600\n";
+        assert_eq!(call_limit("codex", Via::Mcp, codex, &none), 600);
+        assert_eq!(limit("codex", Via::Mcp), 60);
+        // The environment's own limits.
+        let env = |k: &str| (k == "BASH_DEFAULT_TIMEOUT_MS").then(|| "300000".to_owned());
+        assert_eq!(call_limit("claude", Via::Shell, "", &env), 300);
+        let set = |k: &str| (k == LIMIT_VAR).then(|| "20m".to_owned());
+        assert_eq!(call_limit("opencode", Via::Mcp, "", &set), 1200);
+    }
+
+    #[test]
+    fn a_wait_cut_short_says_how_much_is_left() {
+        let t = waited_text(&Waited::NotYet(q()), Via::Mcp, 610);
+        assert!(
+            t.contains("610s of the wait left: war_ask resume=q-7K3QX wait=610s"),
+            "{t}"
+        );
+        assert!(t.len() <= 200 && t.lines().count() == 1);
+        let t = waited_text(&Waited::NotYet(q()), Via::Shell, 0);
+        assert!(t.ends_with("stays open. war ask --resume q-7K3QX\n"), "{t}");
     }
 
     fn q() -> Question {

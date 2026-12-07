@@ -665,6 +665,17 @@ plants = [
 ]
 
 [[rule]]
+name = "the lean surface (#532)"
+paths = [
+    "crates/openwarrant-doc/src/ask.rs", "crates/openwarrant-doc/src/eval.rs",
+    "crates/openwarrant-doc/src/usage.rs", "crates/openwarrant-doc/src/verbs.rs",
+    "crates/openwarrant-doc/src/verify.rs", "crates/openwarrant-cli/src/v2.rs",
+    "crates/openwarrant-cli/src/mcp/v2.rs", "crates/openwarrant-cli/src/session_usage.rs",
+    "conformance/format-2/lib.sh",
+]
+plants = ["419-lean-surface.sh", "420-one-wait-one-call.sh", "421-usage-meter.sh"]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]

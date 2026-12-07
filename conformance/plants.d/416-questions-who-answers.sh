@@ -21,7 +21,7 @@ l416_qid() { grep -oE '^q-[0-9A-Z]{5}' <<<"$1" | head -1; }
 R="$L416/live"; l416_repo "$R"
 # The stand-in harness: orphaned, argv[0] `claude`; it asks, then idles.
 (cd "$R" && "${F2_ENV[@]}" bash -c 'echo $$ >"$1/fake.pid"; exec -a claude bash -c '\''
-    "$0" ask "Keep the old API?" --option yes --option no --timeout 1 >"$1/fake.out" 2>&1
+    "$0" ask "Keep the old API?" --option yes --option no --wait 1 >"$1/fake.out" 2>&1
     sleep 300 & echo $! >"$1/sleep.pid"; wait'\'' "$2" "$1"' _ "$L416" "$F2_WAR" &)
 for _ in $(seq 1 300); do [[ -s "$L416/sleep.pid" ]] && break; sleep 0.1; done
 L416_FAKE=$(cat "$L416/fake.pid" 2>/dev/null)
@@ -42,11 +42,11 @@ fi
 
 # ── auto_after: on takes the recommended option, off waits ─────────────────
 R="$L416/auto"; l416_repo "$R" $'\n[questions]\nauto_after = "1s"'
-f2 "$R" w ask "Use the cache?" --option yes --option no --recommended yes --timeout 6
+f2 "$R" w ask "Use the cache?" --option yes --option no --recommended yes --wait 6
 L416_AUTO_RC=$F2_RC; L416_AUTO=$F2_OUT
 f2 "$R" orch questions; L416_AUTO_MODE=$(head -1 <<<"$F2_OUT")
 R="$L416/off"; l416_repo "$R"
-f2 "$R" w ask "Use the cache?" --option yes --option no --recommended yes --timeout 3
+f2 "$R" w ask "Use the cache?" --option yes --option no --recommended yes --wait 3
 L416_OFF_RC=$F2_RC; L416_OFF=$F2_OUT
 if [[ $L416_AUTO_RC == 0 && $L416_AUTO == *"answer (automatic: the recommended option, unanswered in time): yes" \
     && $L416_AUTO_MODE == *"after 1s a \"for any\" question takes its recommended option" \
@@ -58,7 +58,7 @@ fi
 
 # ── for human: never automatic, never the agent's alone ────────────────────
 R="$L416/human"; l416_repo "$R" $'\n[questions]\nanswered_by = "orchestrator"\nauto_after = "1s"'
-f2 "$R" w ask "Spend the budget?" --option yes --option no --recommended no --for human --timeout 3
+f2 "$R" w ask "Spend the budget?" --option yes --option no --recommended no --for human --wait 3
 L416_H_RC=$F2_RC; L416_HID=$(l416_qid "$F2_OUT")
 # The orchestrator agent: a stand-in harness (argv[0] `claude`) runs war answer.
 l416_agent() { # OUT ARGS...: war in R under a stand-in claude, orphaned
@@ -71,7 +71,7 @@ l416_agent "$L416/h1" questions
 L416_HQ=$(cat "$L416/h1")
 l416_agent "$L416/h2" answer "${L416_HID:-q-NONE0}" yes; L416_H2_RC=$(cat "$L416/h2.rc"); L416_H2=$(cat "$L416/h2")
 l416_agent "$L416/h3" answer "${L416_HID:-q-NONE0}" yes --owner; L416_H3_RC=$(cat "$L416/h3.rc")
-f2 "$R" w ask --wait "${L416_HID:-q-NONE0}" --timeout 3; L416_H4_RC=$F2_RC; L416_H4=$F2_OUT
+f2 "$R" w ask --resume "${L416_HID:-q-NONE0}" --wait 3; L416_H4_RC=$F2_RC; L416_H4=$F2_OUT
 if [[ $L416_H_RC == 2 && $L416_HQ == "mode orchestrator:"* && $L416_HQ == *"$L416_HID for human"* \
     && $L416_H2_RC == 1 && $L416_H2 == answer.needs-owner:* && $L416_H3_RC == 0 \
     && $L416_H4_RC == 0 && $L416_H4 == *"answer (from the owner): yes" ]]; then

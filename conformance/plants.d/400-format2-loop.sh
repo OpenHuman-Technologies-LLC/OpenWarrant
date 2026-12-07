@@ -16,8 +16,9 @@
 # - Every successful reply is at most 200 bytes (take's body aside), the
 #   agent block at most 6 lines, help lists only the 2.0 verbs. The budget
 #   reader refuses a planted 201-byte reply, a 7-line block and an extra verb.
-# - war mcp serves the six verbs and the question tools (#515), and its
-#   text is the CLI's bytes.
+# - war mcp serves the two tools the CLI cannot replace (#532); war mcp --all
+#   serves the six verbs and the question tools (#515), and its text is the
+#   CLI's bytes. Refused: without --all, calling a verb's tool is an error.
 
 echo "== format 2.0: the loop, its refusals and budgets (#517) =="
 source "$REPO_ROOT/conformance/format-2/lib.sh"
@@ -33,7 +34,7 @@ L4_INIT_RC=$F2_RC; L4_INIT=$F2_OUT
 L4_BLOCK=$(awk '/<!-- openwarrant:begin -->/{f=1} f{print} /<!-- openwarrant:end -->/{f=0}' "$R/AGENTS.md")
 L4_BLOCK_N=$(wc -l <<<"$L4_BLOCK")
 l4_block_ok() { [[ $(wc -l <<<"$1") -le 6 ]] && grep -q 'openwarrant:begin' <<<"$1" && grep -q 'openwarrant:end' <<<"$1"; }
-L4_BLOCK7=$(sed '2a\an extra seventh line' <<<"$L4_BLOCK")
+L4_BLOCK7=$(awk 'NR == 2 {while (n++ < 2) print "an extra line, to seven"} {print}' <<<"$L4_BLOCK")
 if [[ $L4_INIT_RC == 0 ]] && grep -qx 'format = 2' "$R/openwarrant.toml" \
     && l4_block_ok "$L4_BLOCK" && ! l4_block_ok "$L4_BLOCK7"; then
     f2_ok "init --format 2: config and block" "'$L4_INIT'; block $L4_BLOCK_N lines; a planted 7-line block refused"
@@ -206,7 +207,7 @@ L4_CLI_LS=$F2_RAW
 cat >"$F2_T/mcp.py" <<'PY'
 import json, subprocess, sys
 war, out = sys.argv[1], sys.argv[2]
-p = subprocess.Popen([war, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+p = subprocess.Popen([war, "mcp"] + sys.argv[3:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 def call(i, method, params=None):
     msg = {"jsonrpc": "2.0", "id": i, "method": method}
     if params is not None:
@@ -217,6 +218,10 @@ call(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                        "clientInfo": {"name": "plant", "version": "0"}})
 p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
 tools = sorted(t["name"] for t in call(2, "tools/list")["result"]["tools"])
+if "war_ls" not in tools:
+    print(" ".join(tools))
+    print("error" in call(3, "tools/call", {"name": "war_ls", "arguments": {}}))
+    sys.exit(0)
 text = call(3, "tools/call", {"name": "war_ls", "arguments": {}})["result"]["content"][0]["text"]
 env = call(4, "tools/call", {"name": "war_ls", "arguments": {"json": True}})["result"]
 open(out, "w").write(text)
@@ -224,11 +229,13 @@ print(" ".join(tools))
 print(env["structuredContent"]["schema"], env["structuredContent"]["result"]["text"] == text)
 p.stdin.close(); p.wait(timeout=10)
 PY
-f2run "$R" "" timeout 60 python3 "$F2_T/mcp.py" "$F2_WAR" "$F2_T/mcp-ls.txt"
+f2run "$R" "" timeout 60 python3 "$F2_T/mcp.py" "$F2_WAR" "$F2_T/mcp-none.txt"
+L4_MCP2=$F2_OUT
+f2run "$R" "" timeout 60 python3 "$F2_T/mcp.py" "$F2_WAR" "$F2_T/mcp-ls.txt" --all
 L4_MCP=$F2_OUT
 if [[ $F2_RC == 0 && "$(head -1 <<<"$L4_MCP")" == "war_answer war_ask war_done war_drop war_log war_ls war_new war_prompt war_questions war_take" \
-    && "$(sed -n 2p <<<"$L4_MCP")" == "oh.war/report/v1 True" ]] && cmp -s "$L4_CLI_LS" "$F2_T/mcp-ls.txt"; then
-    f2_ok "war mcp serves the verbs, same bytes" "six verbs and four question tools, no signing tool; war_ls text = CLI ls bytes; json gives the envelope"
+    && "$L4_MCP2" == $'war_ask war_prompt\nTrue' && "$(sed -n 2p <<<"$L4_MCP")" == "oh.war/report/v1 True" ]] && cmp -s "$L4_CLI_LS" "$F2_T/mcp-ls.txt"; then
+    f2_ok "war mcp serves the verbs, same bytes" "war_ask and war_prompt; --all: six verbs and four question tools, no signing tool; war_ls text = CLI ls bytes; json gives the envelope"
 else
-    f2_fail "war mcp serves the verbs, same bytes" "exit $F2_RC: $L4_MCP; cmp $(cmp "$L4_CLI_LS" "$F2_T/mcp-ls.txt" 2>&1)"
+    f2_fail "war mcp serves the verbs, same bytes" "exit $F2_RC: $L4_MCP; default: $L4_MCP2; cmp $(cmp "$L4_CLI_LS" "$F2_T/mcp-ls.txt" 2>&1)"
 fi

@@ -294,10 +294,7 @@ fn refresh(root: &Path, text: &str, dirty: &[String], opts: Opts) -> Reply {
             1,
             "upgrade.commit",
             None,
-            format!(
-                "{lines}upgrade.commit: git commit refused; the changes are in the tree. \
-                 Commit them, or run war upgrade again\n"
-            ),
+            format!("{lines}upgrade.commit: git commit refused; the changes are in the tree\n"),
         ),
     }
 }
@@ -316,7 +313,7 @@ fn refuse_dirty(dirty: &[String]) -> Reply {
         1,
         "upgrade.dirty",
         format!(
-            "the working tree has changes; commit or stash them, then run war upgrade again: {}{extra}",
+            "the working tree has uncommitted changes: {}{extra}",
             shown.join(", ")
         ),
     )
@@ -469,8 +466,8 @@ fn apply(root: &Path, plan: &Plan, pending: Option<&Path>) -> Reply {
                 "upgrade.commit",
                 None,
                 format!(
-                    "{lines}upgrade.commit: git commit refused; the changes are in the tree. \
-                     Fix what it said, then run war upgrade again:\n{}\n",
+                    "{lines}upgrade.commit: git commit refused; the changes are in the tree, \
+                     and war upgrade resumes from them:\n{}\n",
                     tail.join("\n")
                 ),
             )
@@ -685,14 +682,7 @@ fn blocks(root: &Path, ns: &str, p: &mut Plan) -> Result<(), Reply> {
     let claude = read("CLAUDE.md");
     let has_block = |t: &Option<String>| t.as_deref().is_some_and(|t| t.contains(BEGIN));
     let broken = |f: &str, r: openwarrant_doc::Refusal| {
-        fail(
-            1,
-            "upgrade.block",
-            format!(
-                "{f}: {}; fix its markers, then run war upgrade again",
-                r.detail
-            ),
-        )
+        fail(1, "upgrade.block", format!("{f}: {}", r.detail))
     };
     if let Some(old) = &agents {
         let norm = normalize(old, ns);
@@ -737,7 +727,7 @@ fn blocks(root: &Path, ns: &str, p: &mut Plan) -> Result<(), Reply> {
             p.writes.push(("AGENTS.md".into(), Some(new)));
             if !mentions.is_empty() {
                 p.lines.push(format!(
-                    "keep AGENTS.md: your own lines {} mention signing; edit them if they no longer hold",
+                    "keep AGENTS.md: your own lines {} mention signing",
                     mentions
                         .iter()
                         .map(ToString::to_string)

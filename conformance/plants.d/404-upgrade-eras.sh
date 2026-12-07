@@ -83,7 +83,7 @@ cmp -s <(l404_outside "$R/AGENTS.md") <(l404_outside "$L404_SRC/AGENTS.md.in") \
     && cmp -s <(l404_outside "$R/CLAUDE.md") <(l404_outside "$L404_SRC/CLAUDE.md.in") && L404_A_OK=1
 sed 's/Tag from main only./Tag from anywhere./' "$R/AGENTS.md" >"$L404/edited.md"
 if [[ $L404_A_OK == 1 ]] && ! cmp -s <(l404_outside "$L404/edited.md") <(l404_outside "$L404_SRC/AGENTS.md.in") \
-    && grep -q 'never judge\|Never judge' "$R/CLAUDE.md"; then
+    && grep -qF "refuses changes outside \`owns\`, and a worker's own verdict" "$R/CLAUDE.md"; then
     f2_ok "owner text outside the markers kept" "AGENTS.md and CLAUDE.md byte-identical outside; a planted edit differs"
 else
     f2_fail "owner text outside the markers kept" "$(diff <(l404_outside "$R/AGENTS.md") <(l404_outside "$L404_SRC/AGENTS.md.in") | head -5)"
