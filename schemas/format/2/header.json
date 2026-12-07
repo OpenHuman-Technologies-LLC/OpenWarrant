@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwarrant.dev/schemas/format/2/header.json",
+  "title": "OpenWarrant Format 2.0: a document's header",
+  "description": "Hand-written and normative for docs/format/FORMAT-2.0.md sections 3.3 and 4. Where this schema and the prose disagree, the prose wins and this schema is the defect. The instance is the TOML between the two +++ lines of work/<slug>.md, parsed to JSON (a TOML datetime becomes its RFC 3339 string). It describes a STORED document, which carries an id; a document offered to `war new` has none yet, so validate it with an id added. Unknown keys are allowed everywhere, as section 3.3 says a reader keeps them; the schema therefore never sets additionalProperties to false. It is no stricter than the reference reader (crates/openwarrant-doc/src/lib.rs, Doc::validate): a header the reader accepts validates, and every refusal listed under $comment's 'expressed' list is refused here too.",
+  "$comment": "Refusals the reference reader makes that this schema cannot express, because they are not about the parsed header: header.toml (the text is not TOML), doc.no-header (no +++ lines), doc.slug (the file name), doc.read, new.slug-collision, new.id-collision, new.similar and new.owns-overlap (they compare two documents or the record), prove.self-evaluation and verify.read-only (they are about who evaluates, not what is written), check.duplicate-id (two documents), check.stale-refs (the file tree). Partly expressed: condition.timeout (a string's value, 1s to 7d, is arithmetic: the pattern admits the spelling, so '0s' and '8d' are admitted here and refused by the reader). Everything else the reader refuses is refused here: header.format, header.id-missing, header.id-syntax, header.title-missing, header.title-multiline, header.type, header.budget, header.done-missing, header.done-empty, condition.type, pin.in-start, prove.type, prove.claim-missing, prove.cmd-and-agent, prove.cmd-or-agent-missing, review.by and bench.invalid. Keys the reader does not type (review.focus, satisfies, ext, limits' members) are not typed here.",
+  "type": "object",
+  "required": ["id", "title", "done"],
+  "properties": {
+    "format": { "const": "openwarrant/2" },
+    "id": { "$ref": "#/$defs/id" },
+    "title": {
+      "type": "string",
+      "pattern": "^\\s*\\S(?:[^\\n]*\\S)?\\s*$"
+    },
+    "owns": { "$ref": "#/$defs/strings" },
+    "after": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+    "context": { "$ref": "#/$defs/strings" },
+    "kind": { "type": "string" },
+    "supersedes": { "$ref": "#/$defs/id" },
+    "reopens": { "$ref": "#/$defs/id" },
+    "amends": { "$ref": "#/$defs/id" },
+    "distinct": { "type": "string" },
+    "limits": { "type": "object" },
+    "start": { "$ref": "#/$defs/start" },
+    "done": { "$ref": "#/$defs/done" },
+    "ext": { "type": "object" },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "tokens": { "type": "number", "exclusiveMinimum": 0 },
+        "cost_usd": { "type": "number", "exclusiveMinimum": 0 },
+        "minutes": { "type": "number", "exclusiveMinimum": 0 },
+        "hard": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*-[0-9A-HJKMNP-TV-Z]{4,}$"
+    },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "conditions": {
+      "type": "object",
+      "properties": {
+        "run": { "$ref": "#/$defs/strings" },
+        "ci": { "$ref": "#/$defs/strings" },
+        "sign": { "$ref": "#/$defs/strings" },
+        "pin": { "$ref": "#/$defs/strings" },
+        "timeout": {
+          "oneOf": [
+            { "type": "integer", "minimum": 1, "maximum": 604800 },
+            {
+              "type": "string",
+              "pattern": "^\\s*[0-9]+\\s*(?:s|sec|secs|m|min|mins|h|hour|hours|d|day|days)?\\s*$"
+            }
+          ]
+        },
+        "prove": { "type": "array", "items": { "$ref": "#/$defs/prove" } },
+        "review": {
+          "type": "object",
+          "required": ["by"],
+          "properties": { "by": { "enum": ["agent", "human"] } }
+        },
+        "bench": { "type": "array", "items": { "$ref": "#/$defs/bench" } }
+      }
+    },
+    "start": {
+      "allOf": [{ "$ref": "#/$defs/conditions" }],
+      "not": { "required": ["pin"] }
+    },
+    "done": {
+      "allOf": [{ "$ref": "#/$defs/conditions" }],
+      "not": { "propertyNames": { "enum": ["pin", "timeout"] } }
+    },
+    "prove": {
+      "type": "object",
+      "required": ["claim"],
+      "properties": {
+        "claim": { "type": "string", "pattern": "\\S" },
+        "cmd": { "type": "string" },
+        "agent": { "type": "string" },
+        "refuses": { "type": "boolean" }
+      },
+      "oneOf": [{ "required": ["cmd"] }, { "required": ["agent"] }]
+    },
+    "bench": {
+      "type": "object",
+      "required": ["cmd", "metric", "target", "direction"],
+      "properties": {
+        "cmd": { "type": "string" },
+        "metric": { "type": "string" },
+        "target": { "type": "number" },
+        "direction": { "enum": ["<=", ">=", "<", ">", "=="] }
+      }
+    }
+  }
+}
