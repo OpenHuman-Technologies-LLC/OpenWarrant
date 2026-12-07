@@ -10,10 +10,13 @@
 //! A lease is live exactly while its session is: the process exists with the
 //! recorded start time. Under a shared daemon (opencode's server, Antigravity's
 //! language server, Codex's app-server) the process says nothing about one
-//! session, so liveness is UNKNOWN until #515's session-API hook lands, and
-//! UNKNOWN holds the work: live work is never stolen. A plain shell gets a
-//! timed lease that each call renews by taking again. A removed worktree ends
-//! its lease.
+//! session, so the daemon's own session API is asked, over loopback only
+//! ([`daemon_says`]): opencode's `GET /api/session/active` and
+//! `/api/session/<id>`, Antigravity's `GetConversationMetadata`. Where no API
+//! answers (Codex's app-server, a server on stdio, a missing token) liveness
+//! is UNKNOWN, and UNKNOWN holds the work: live work is never stolen. A plain
+//! shell gets a timed lease that each call renews by taking again. A removed
+//! worktree ends its lease.
 //!
 //! Leases live under `<common git dir>/ow/leases/` and are never pushed. A
 //! take holds an advisory lock on `<id>.lock` for its few milliseconds; the
@@ -270,25 +273,247 @@ pub fn now() -> u64 {
 }
 
 /// §10.1. A removed worktree ends a lease; a shell lease ends at `expires`;
-/// otherwise the process must exist with its start time. A daemon's is
-/// UNKNOWN until #515's stage asks its session API (opencode's server,
-/// Antigravity's language server, Codex's app-server) whether this session
-/// is live. UNKNOWN holds the work, so nothing live is stolen; the cost is
-/// that a dead session under a daemon holds its work until its worktree is
-/// removed.
+/// otherwise the process must exist with its start time. Under a daemon its
+/// session API decides: a session it no longer has is dead; one it runs is
+/// live; one it has but is not running (an idle opencode session) and one it
+/// does not answer for are UNKNOWN. UNKNOWN holds the work, so nothing live
+/// is stolen; the cost is that a dead session under a silent daemon holds
+/// its work until its worktree is removed.
 pub fn liveness(lease: &Lease, now: u64) -> Liveness {
     let s = &lease.session;
     if !lease.worktree.exists() || (s.harness == "shell" && now >= lease.expires) {
         Liveness::Dead
     } else if s.harness == "shell" {
         Liveness::Live
-    } else if s.daemon {
-        Liveness::Unknown
-    } else if proc_start(s.pid) == Some(s.start) {
-        Liveness::Live
     } else {
-        Liveness::Dead
+        session_liveness(s, false)
     }
+}
+
+/// Whether a harness session is alive: its nearest harness process exists
+/// with its start time, and under a daemon the daemon's session API says so.
+/// `running`: only a session the daemon is running now counts (a question's
+/// asker, whose tool call ended when its session went idle); otherwise an
+/// idle session it still has is UNKNOWN (a lease's holder). A daemon that
+/// is gone ended a question's tool call, but a lease's session may go on
+/// under a restarted daemon (opencode's service mode): UNKNOWN. A shell
+/// session has no process to ask: UNKNOWN; its callers time it.
+pub fn session_liveness(s: &Session, running: bool) -> Liveness {
+    if s.harness == "shell" {
+        return Liveness::Unknown;
+    }
+    if proc_start(s.pid) != Some(s.start) {
+        return if s.daemon && !running {
+            Liveness::Unknown
+        } else {
+            Liveness::Dead
+        };
+    }
+    if !s.daemon {
+        return Liveness::Live;
+    }
+    match daemon_says(s) {
+        DaemonSays::Running => Liveness::Live,
+        DaemonSays::Gone => Liveness::Dead,
+        DaemonSays::Idle if running => Liveness::Dead,
+        DaemonSays::Idle | DaemonSays::NoAnswer => Liveness::Unknown,
+    }
+}
+
+// ── daemon session APIs (#515) ─────────────────────────────────────────────
+
+/// What a shared daemon's own API says about one of its sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DaemonSays {
+    /// Running a turn now.
+    Running,
+    /// Known to the daemon, not running.
+    Idle,
+    /// Not known to the daemon.
+    Gone,
+    /// No API answered: none is known for this daemon, it listens on no
+    /// loopback port, or it refused (a password, a missing token).
+    NoAnswer,
+}
+
+/// Ask the daemon process `s.pid` about session `s.id`, on the loopback
+/// ports that process itself listens on (from `/proc`), never elsewhere.
+/// opencode (2.2.7, from its route table): `GET /api/session/active` is
+/// `{"data": {<id>: …}}` with "sessions absent from the result are
+/// inactive", and `GET /api/session/<id>` is 404 for a session it does not
+/// have. Antigravity: `POST /product.v1.ConversationService/
+/// GetConversationMetadata`, which needs `ANTIGRAVITY_LS_ADDRESS` and
+/// `ANTIGRAVITY_CSRF_TOKEN` in this process's environment (the token is
+/// never written down); a conversation it has counts as running, since the
+/// metadata names no running state. Codex's app-server: no API is known.
+pub fn daemon_says(s: &Session) -> DaemonSays {
+    let ports = listen_ports(s.pid);
+    match s.harness {
+        "opencode" => ports
+            .iter()
+            .find_map(|p| opencode_says(*p, &s.id))
+            .unwrap_or(DaemonSays::NoAnswer),
+        "antigravity" => antigravity_says(&ports, &s.id).unwrap_or(DaemonSays::NoAnswer),
+        _ => DaemonSays::NoAnswer,
+    }
+}
+
+fn opencode_says(port: u16, id: &str) -> Option<DaemonSays> {
+    let (code, body) = http(port, "GET", "/api/session/active", &[], None)?;
+    if code != 200 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let active = v.get("data").unwrap_or(&v).as_object()?;
+    if active.contains_key(id) {
+        return Some(DaemonSays::Running);
+    }
+    let path = format!("/api/session/{}", percent(id));
+    match http(port, "GET", &path, &[], None)?.0 {
+        200 => Some(DaemonSays::Idle),
+        404 => Some(DaemonSays::Gone),
+        _ => None,
+    }
+}
+
+fn antigravity_says(ports: &[u16], id: &str) -> Option<DaemonSays> {
+    let addr = std::env::var("ANTIGRAVITY_LS_ADDRESS").ok()?;
+    let token = std::env::var("ANTIGRAVITY_CSRF_TOKEN").ok()?;
+    let addr = addr.trim_start_matches("http://");
+    let (host, port) = addr.rsplit_once(':')?;
+    let port: u16 = port.trim_end_matches('/').parse().ok()?;
+    if !matches!(host, "127.0.0.1" | "localhost" | "[::1]") || !ports.contains(&port) {
+        return None;
+    }
+    let body = serde_json::json!({ "conversationId": id }).to_string();
+    let headers = [
+        ("Content-Type", "application/json"),
+        ("Connect-Protocol-Version", "1"),
+        ("x-antigravity-csrf-token", token.as_str()),
+    ];
+    let path = "/product.v1.ConversationService/GetConversationMetadata";
+    let (code, body) = http(port, "POST", path, &headers, Some(&body))?;
+    match code {
+        200 => Some(DaemonSays::Running),
+        404 => Some(DaemonSays::Gone),
+        _ if body.contains("\"not_found\"") => Some(DaemonSays::Gone),
+        _ => None,
+    }
+}
+
+fn percent(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// The TCP ports process `pid` listens on that loopback reaches: its socket
+/// inodes (`/proc/<pid>/fd`) matched against the LISTEN rows of
+/// `/proc/<pid>/net/tcp{,6}` bound to loopback or to any address.
+pub fn listen_ports(pid: u32) -> Vec<u16> {
+    let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return vec![];
+    };
+    let inodes: std::collections::HashSet<String> = fds
+        .flatten()
+        .filter_map(|e| {
+            let t = std::fs::read_link(e.path()).ok()?;
+            let t = t.to_str()?;
+            Some(t.strip_prefix("socket:[")?.strip_suffix(']')?.to_owned())
+        })
+        .collect();
+    let mut ports = vec![];
+    for table in ["tcp", "tcp6"] {
+        let text = std::fs::read_to_string(format!("/proc/{pid}/net/{table}")).unwrap_or_default();
+        for row in text.lines().skip(1) {
+            let f: Vec<&str> = row.split_whitespace().collect();
+            let (Some(local), Some(st), Some(inode)) = (f.get(1), f.get(3), f.get(9)) else {
+                continue;
+            };
+            let Some((ip, port)) = local.split_once(':') else {
+                continue;
+            };
+            let loopback = match ip.len() {
+                8 => ip.ends_with("7F") || ip == "00000000",
+                _ => {
+                    ip == "00000000000000000000000001000000"
+                        || ip.chars().all(|c| c == '0')
+                        || ip.starts_with("0000000000000000FFFF0000") && ip.ends_with("7F")
+                }
+            };
+            if *st == "0A"
+                && loopback
+                && inodes.contains(*inode)
+                && let Ok(p) = u16::from_str_radix(port, 16)
+            {
+                ports.push(p);
+            }
+        }
+    }
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+/// One HTTP/1.1 request to `127.0.0.1:<port>`: its status and body, or None
+/// when nothing answered within a second. Loopback only, by construction.
+fn http(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+) -> Option<(u16, String)> {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let t = std::time::Duration::from_millis(1000);
+    let mut c = std::net::TcpStream::connect_timeout(&addr, t).ok()?;
+    c.set_read_timeout(Some(t)).ok()?;
+    c.set_write_timeout(Some(t)).ok()?;
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\n"
+    );
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    let body = body.unwrap_or("");
+    req.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+    c.write_all(req.as_bytes()).ok()?;
+    let mut raw = Vec::new();
+    let _ = c.take(1 << 20).read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw);
+    let (head, rest) = text.split_once("\r\n\r\n")?;
+    let code = head.split_whitespace().nth(1)?.parse().ok()?;
+    let chunked = head
+        .lines()
+        .any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.contains("chunked"));
+    Some((
+        code,
+        if chunked {
+            dechunk(rest)
+        } else {
+            rest.to_owned()
+        },
+    ))
+}
+
+fn dechunk(mut s: &str) -> String {
+    let mut out = String::new();
+    while let Some((size, rest)) = s.split_once("\r\n") {
+        let n = usize::from_str_radix(size.split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
+        if n == 0 || rest.len() < n {
+            break;
+        }
+        out.push_str(&rest[..n]);
+        s = rest[n..].strip_prefix("\r\n").unwrap_or(&rest[n..]);
+    }
+    out
 }
 
 fn lease_path(git: &Git, id: &str) -> Result<PathBuf, Refusal> {

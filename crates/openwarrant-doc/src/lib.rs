@@ -7,12 +7,16 @@
 //! work under session leases (§7.2, §10.1, [`lease`]), verifies signatures
 //! (§9.3, [`sign`]) and derives state (§7.1, [`derive`]). Git is driven by
 //! subprocess ([`Git`]). The verbs an agent uses (§14) are [`verbs`], over
-//! a 2.0 repository ([`work`]); `war check`'s references are [`refs`]. The
-//! blind verifier `war done` spawns for `agent` claims is [`verify`].
+//! a 2.0 repository ([`work`]); `war check`'s references are [`refs`].
+//! Questions routed to one orchestrator (#515) are [`ask`], and each
+//! harness's native capture and its installed files are [`capture`].
+//! The blind verifier `war done` spawns for `agent` claims is [`verify`].
 //!
 //! Every refusal carries a stable code (`header.done-missing`, …): the
 //! conformance cases in `conformance/format-2/` name them.
 
+pub mod ask;
+pub mod capture;
 mod dup;
 mod eval;
 mod git;

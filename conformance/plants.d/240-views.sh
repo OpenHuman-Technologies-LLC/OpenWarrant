@@ -197,9 +197,15 @@ vw_git add docs/work/beta.md && vw_git commit -qm "beta in, alpha out"
 vw_git push -q -f "$VW_R" HEAD:refs/heads/main
 out=$(vw_publish); st=$?
 idx=$(git -C "$VW_R" show "refs/heads/main:docs/generated/numbers.tsv" 2>/dev/null)
-if [[ $st -eq 0 ]] && vw_has "$idx" $'alpha\t1\t' && vw_has "$idx" $'beta\t2\t' \
-    && [[ $(wc -l <<<"$idx") -eq 3 ]]; then
-    vw_ok "numbers are append-only" "alpha keeps 1 after removal; beta gets 2, not 1"
+# Relative to whatever main already numbered (its own docs/work items come
+# first): alpha keeps its number after removal, beta takes the next one, and
+# no number is ever given twice.
+vw_n_alpha=$(awk -F'\t' '$1=="alpha"{print $2}' <<<"$idx")
+vw_n_beta=$(awk -F'\t' '$1=="beta"{print $2}' <<<"$idx")
+vw_dups=$(awk -F'\t' 'NR>1{print $2}' <<<"$idx" | sort | uniq -d)
+if [[ $st -eq 0 && -n "$vw_n_alpha" && -n "$vw_n_beta" && -z "$vw_dups" ]] \
+    && (( vw_n_beta == vw_n_alpha + 1 )); then
+    vw_ok "numbers are append-only" "alpha keeps $vw_n_alpha after removal; beta gets $vw_n_beta, none reused"
 else
     vw_fail "numbers are append-only" "exit $st: $(tr '\n' '|' <<<"$idx")"
 fi

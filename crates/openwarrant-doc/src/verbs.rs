@@ -563,6 +563,8 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             format!("{id} is not in this checkout; run war done in {place}"),
         ));
     }
+    // #515: answers given on this work become its `Decisions:`.
+    crate::ask::fold_decisions(repo, &id, &o.rel)?;
     let s = Subject::new(repo, &idx, o)?;
     let Some(performer) = s.performer() else {
         return Err(Refusal::new(
@@ -1189,6 +1191,9 @@ pub fn init_with(
                 wrote.push(crate::work::CONFIG);
             }
         }
+        // #515: native question capture, into this repository only.
+        let (capture, _) = crate::capture::plan(root, true);
+        crate::capture::apply(root, &capture)?;
         let agents = root.join("AGENTS.md");
         let old = std::fs::read_to_string(&agents).unwrap_or_default();
         let new = upsert_block(&old)?;
@@ -1214,6 +1219,9 @@ pub fn init_with(
             }
         }
         let ns = Repo::open(root).map_or(ns, |r| r.ns().to_owned());
+        let capture =
+            (!capture.is_empty()).then(|| format!("{} question capture files", capture.len()));
+        let wrote: Vec<&str> = wrote.into_iter().chain(capture.as_deref()).collect();
         Ok(Reply::ok(
             None,
             match wrote.as_slice() {

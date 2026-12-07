@@ -8,6 +8,26 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- Question routing (#515): every question a worker session would ask goes to one orchestrator, and the answer
+  comes back. `war_ask` (MCP) and `war ask` store a question (text, options with descriptions, the recommended
+  option, `for = "any"|"human"`, the asking session and its work) under the common git dir and wait for the
+  answer, saying "no answer yet" before a harness's timeout (`--wait <id>` resumes). `war questions` (and
+  `war_questions`) lists the pending questions of every live worker, the mode on its first line and one block
+  per question within 200 bytes of overhead; `war answer <id> <number|label|text>` answers. `openwarrant.toml
+  [questions]`: `answered_by = "owner"|"orchestrator"` (an agent answers `for = "human"` only with `--owner`),
+  `auto_after` (off by default; the recommended option, recorded as automatic, never for `human`), and
+  `capture = false`. A dead asker's questions are dropped. Answers on a work item are appended to its document
+  under `Decisions:` at the next `war done`, in one commit; nothing else enters the record or the tree. Native
+  capture, installed into the repository by `war init --format 2` and `war upgrade` (which also removes it):
+  Claude Code's `AskUserQuestion` hook answers natively (`updatedInput.answers`; `war_prompt` serves
+  `claude -p --permission-prompt-tool`), opencode's plugin replaces the `question` tool, and Codex's
+  `request_user_input`, Gemini's `ask_user` and Antigravity's `ask_question` hooks return the answer in the deny
+  reason (Antigravity within its 30 s default, else "asked; the answer will arrive"). Capture routes only while
+  an orchestrator is alive, never the orchestrator's own questions, and never touches user-level configuration.
+  Daemon liveness: opencode's server is asked over loopback (`/api/session/active`, `/api/session/<id>`) on the
+  ports its own process listens on; Antigravity's language server when its address and token are in the
+  environment; elsewhere UNKNOWN still holds. Plants 415-418.
+
 - The blind verifier (FORMAT-2.0 §4.4.1): `war done` spawns the command in `openwarrant.toml [verify] argv`
   (`timeout` in seconds, default 300) for a document's `agent` claims and `[done.review] by = "agent"`, once per
   `done`, after every command passes. It runs in a throwaway worktree under the git common directory, removed
