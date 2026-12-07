@@ -24,9 +24,9 @@ L419_INSTR=80
 L419_BLOCK=340
 
 cat >"$L419/surface.py" <<'PY'
-import json, subprocess, sys
+import json, os, subprocess, sys
 war, out = sys.argv[1], sys.argv[2]
-p = subprocess.Popen([war, "mcp"] + sys.argv[3:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+p = subprocess.Popen([war] + os.environ.get("L419_SUB", "mcp").split() + sys.argv[3:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 def call(i, method, params=None):
     msg = {"jsonrpc": "2.0", "id": i, "method": method}
     if params is not None:
@@ -48,6 +48,13 @@ f2run "$R" "" timeout 60 python3 "$L419/surface.py" "$F2_WAR" "$L419/lean"
 L419_RC=$F2_RC; L419_SAID=$F2_OUT
 f2run "$R" "" timeout 60 python3 "$L419/surface.py" "$F2_WAR" "$L419/all" --all
 L419_RC="$L419_RC$F2_RC"; L419_SAID+=$F2_OUT
+# The plugin and 1.x configs run `war admin mcp`: the same server in a 2.0 repo.
+f2run "$R" "" timeout 60 env L419_SUB="admin mcp" python3 "$L419/surface.py" "$F2_WAR" "$L419/admin"
+if [[ $F2_RC == 0 && -s "$L419/admin.tools" ]] && cmp -s "$L419/lean.tools" "$L419/admin.tools"; then
+    f2_ok "war admin mcp is war mcp" "the same $(wc -c <"$L419/admin.tools") bytes of tools"
+else
+    f2_fail "war admin mcp is war mcp" "exit $F2_RC: $F2_OUT"
+fi
 awk '/<!-- openwarrant:begin -->/{f=1} f{print} /<!-- openwarrant:end -->/{f=0}' "$R/AGENTS.md" >"$L419/block"
 { cat "$L419/block"; printf '%s\n' "First run war ls, then take the item it names, and run war done when the tests pass."; } >"$L419/block.planted"
 { cat "$L419/lean.instr"; printf '\n%s' "Call war_take first."; } >"$L419/instr.planted"

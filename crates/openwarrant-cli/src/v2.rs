@@ -176,6 +176,20 @@ enum Cmd {
         #[arg(long)]
         all: bool,
     },
+    /// `war admin mcp`: the spelling the plugin and 1.x configs run.
+    #[command(hide = true)]
+    Admin {
+        #[command(subcommand)]
+        cmd: AdminCmd,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum AdminCmd {
+    Mcp {
+        #[arg(long)]
+        all: bool,
+    },
 }
 
 /// A verb as both front ends ask for it.
@@ -647,7 +661,10 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 },
             ),
         ),
-        Cmd::Mcp { all } => {
+        Cmd::Mcp { all }
+        | Cmd::Admin {
+            cmd: AdminCmd::Mcp { all },
+        } => {
             return match crate::mcp::v2::run(root, all) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
