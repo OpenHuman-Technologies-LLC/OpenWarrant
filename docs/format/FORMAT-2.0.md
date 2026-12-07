@@ -132,7 +132,7 @@ focus = "Does the change match the title and claims? Look for untested paths."
   - the results of the deterministic conditions;
   - the claims to judge, each with an index.
 - **What it returns** is one JSON object: `{"claims":[{"index":0,"verdict":"PASS","reason":"…"}]}`. `verdict` is `PASS`, `FAIL` or `UNKNOWN`, the last for a claim it could not establish either way.
-- **No verdict is UNKNOWN.** Output that is not that object, a nonzero exit, no exit within `timeout`, or a claim with no entry (or with disagreeing entries) is UNKNOWN for that claim, never PASS and never FAIL (§4.1).
+- **No verdict is UNKNOWN.** Output that is not that object, a nonzero exit, no exit within its timeout (§4.8), or a claim with no entry (or with disagreeing entries) is UNKNOWN for that claim, never PASS and never FAIL (§4.1).
 - **Unconfigured.** With no `[verify]`, each such condition is UNKNOWN, with the one line `no verifier: set [verify] argv in openwarrant.toml`. A `review` with `by = "agent"` is then not `waiting` (§7.1): nobody else will act on it.
 - **Read-only.** Inside the verifier the verbs that change work (`new`, `take`, `done`, `drop`) refuse.
 - No verb, tool or flag lets a performer supply a verdict.
@@ -164,6 +164,18 @@ direction = "<="
 ### 4.7 Unknown condition keys
 
 A condition key this reader does not know evaluates to UNKNOWN. Extensions add conditions under `[done.ext.<name>]` (§13).
+
+### 4.8 `timeout`
+
+```toml
+[done]
+timeout = "20m"
+run = ["cargo test --workspace"]
+```
+- `timeout` in `[start]` or `[done]` is how long each `run`, `bench` and `prove.cmd` command of that phase, and the blind verifier's run (§4.4.1), may take. It is a duration (`"90s"`, `"20m"`, `"2h"`) or whole seconds, at most 7 days; anything else is refused when the header is read.
+- Past it, the command or verifier is stopped, and its conditions are UNKNOWN (§4.1).
+- It is not a condition: a `[done]` holding only `timeout` has none (§3.3).
+- Absent, the tool's defaults hold: in the reference tool, 30 minutes for a command and `[verify] timeout` (§11) for the verifier.
 
 ## 5. Identity
 
@@ -335,7 +347,7 @@ A reader verifies a `sign` condition by checking that:
   answered_by = "human"   # or "orchestrator": the orchestrator agent answers "any", passes "human" to its human
   auto_after  = "15m"     # optional: take the recommended option after this long (off unless set)
   ```
-- **Wait bounds.** A waiting call returns "no answer yet" before its harness's tool or hook timeout. The worker continues with other work or waits again.
+- **Wait bounds.** A waiting call blocks for as long as its caller asks, and by default until close to its harness's limit on one tool call. Where that limit ends the call first, the reply says the question stays open and how much of the wait is left, so one long wait is one call, or as few as the harness allows.
 - **Decisions.** An answer that changes the work is appended to the document's body under `## Decisions`, and recorded as a `question-decision` event. Other answers stay local.
 - **Dead sessions.** When the asking session's lease ends, its unanswered questions are dropped.
 
@@ -349,7 +361,7 @@ A reader verifies a `sign` condition by checking that:
 | `[signers]` | §9.1 |
 | `[ci]` | local commands standing in for named CI checks |
 | `[questions]` | §10.2 |
-| `[verify]` | the blind verifier (§4.4.1): `argv`, the command, and `timeout` in seconds (default 300). `war init` and `war upgrade` write a default when a harness CLI is on PATH. |
+| `[verify]` | the blind verifier (§4.4.1): `argv`, the command, and `timeout` in seconds (default 300; a document's own `timeout`, §4.8, wins). `war init` and `war upgrade` write a default when a harness CLI is on PATH. |
 | `[defaults]` | header defaults by path or `kind` (`[defaults."releases/**"] done.sign = ["owner"]`). A document's own header wins. |
 | `[standing]` | conditions waived for paths or kinds (`[standing."docs/**"] start = {}`). Changing it requires a signature. |
 | `[resources]` | §12.3 |
@@ -459,7 +471,7 @@ These are the reference tool's verbs. Other tools may name them differently; the
 | `war run <slot> -- <cmd>` | resources (§12.3) |
 | `war init`, `war upgrade [--dry-run]` | set up; migrate any 1.0-era repository (§15) |
 
-MCP serves the same verbs with the same output, plus `war_ask` for workers. It serves no signing tool.
+The CLI is the interface. MCP serves `war_ask` for workers, and, for a harness with no shell (`war mcp --all`), the same verbs with the same output. It serves no signing tool.
 
 ## 15. Migration from 1.0
 

@@ -21,13 +21,15 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
     CallToolResult, ContentBlock, ErrorData as McpError, ServerCapabilities, ServerConfig,
 };
+use rmcp::service::{RequestContext, RoleServer};
 use rmcp::{tool, tool_router};
 use serde::Deserialize;
 
 use crate::repo::RepoError;
 use crate::v2::{Verb, envelope, exec};
+use openwarrant_doc::ask::{Via, Wait};
 use openwarrant_doc::lease;
-use openwarrant_doc::verbs::NewArgs;
+use openwarrant_doc::verbs::{NewArgs, Reply};
 use openwarrant_doc::work::Repo;
 
 pub const INSTRUCTIONS: &str =
@@ -141,20 +143,20 @@ pub struct AskP {
     pub header: Option<String>,
     #[serde(default)]
     pub multi: bool,
-    /// Wait again for this question id instead of asking.
+    /// How long to block, e.g. 20m.
     #[serde(default)]
     pub wait: Option<String>,
-    /// Seconds to wait (default 50, at most 3600).
+    /// A question already asked.
     #[serde(default)]
-    pub timeout_secs: Option<u64>,
+    pub resume: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuestionsP {
-    /// Wait up to this many seconds for a question when none is pending.
+    /// Block this long, e.g. 20m, until there is one.
     #[serde(default)]
-    pub wait_secs: Option<u64>,
+    pub wait: Option<String>,
     #[serde(default)]
     pub json: bool,
 }
@@ -180,6 +182,15 @@ pub struct PromptP {
 }
 
 type ToolResult = Result<CallToolResult, McpError>;
+
+/// A `wait` parameter, in seconds.
+fn duration(s: Option<&str>) -> Result<Option<u64>, Reply> {
+    s.map(|s| {
+        crate::v2::duration(s)
+            .map_err(|e| Reply::not(1, "ask.wait", None, format!("ask.wait: {s:?}: {e}")))
+    })
+    .transpose()
+}
 
 /// A parameter schema cut to names, types, descriptions and what is
 /// required. Unknown and missing parameters are still refused when called.
@@ -210,11 +221,7 @@ fn lean(schema: &mut serde_json::Map<String, serde_json::Value>) {
     }
 }
 
-fn reply_result(
-    command: &str,
-    reply: &openwarrant_doc::verbs::Reply,
-    json: bool,
-) -> CallToolResult {
+fn reply_result(command: &str, reply: &Reply, json: bool) -> CallToolResult {
     let mut r = if json {
         let env = envelope(command, reply);
         let mut r = CallToolResult::structured(env.clone());
@@ -352,7 +359,15 @@ impl V2Server {
         name = "war_ask",
         description = "Ask the user a question; blocks until it is answered."
     )]
-    async fn war_ask(&self, Parameters(p): Parameters<AskP>) -> ToolResult {
+    async fn war_ask(
+        &self,
+        Parameters(p): Parameters<AskP>,
+        ctx: RequestContext<RoleServer>,
+    ) -> ToolResult {
+        let asked = match duration(p.wait.as_deref()) {
+            Ok(w) => w,
+            Err(r) => return Ok(reply_result("ask", &r, false)),
+        };
         let root = self.root.clone();
         let a = p.question.map(|text| openwarrant_doc::ask::Ask {
             header: p.header.unwrap_or_default(),
@@ -370,10 +385,13 @@ impl V2Server {
             human: p.for_.as_deref() == Some("human"),
             work: None,
         });
-        let secs = p.timeout_secs.unwrap_or(openwarrant_doc::ask::WAIT_SECS);
-        let wait = p.wait;
         let reply = tokio::task::spawn_blocking(move || {
-            crate::v2::ask_exec(&root, a.as_ref(), wait.as_deref(), secs)
+            let how = Wait {
+                asked,
+                via: Via::Mcp,
+                stop: &|| ctx.ct.is_cancelled(),
+            };
+            crate::v2::ask_exec(&root, a.as_ref(), p.resume.as_deref(), &how)
         })
         .await
         .map_err(|e| McpError::internal_error(format!("war_ask: {e}"), None))?;
@@ -385,9 +403,13 @@ impl V2Server {
         description = "Workers' pending questions, and who answers them."
     )]
     async fn war_questions(&self, Parameters(p): Parameters<QuestionsP>) -> ToolResult {
+        let wait = match duration(p.wait.as_deref()) {
+            Ok(w) => w,
+            Err(r) => return Ok(reply_result("questions", &r, p.json)),
+        };
         let root = self.root.clone();
         let reply =
-            tokio::task::spawn_blocking(move || crate::v2::questions_exec(&root, p.wait_secs))
+            tokio::task::spawn_blocking(move || crate::v2::questions_exec(&root, wait, Via::Mcp))
                 .await
                 .map_err(|e| McpError::internal_error(format!("war_questions: {e}"), None))?;
         Ok(reply_result("questions", &reply, p.json))

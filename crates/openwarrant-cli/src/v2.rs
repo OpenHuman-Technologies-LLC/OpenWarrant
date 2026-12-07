@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use openwarrant_doc::ask::{Via, Wait};
 use openwarrant_doc::lease;
 use openwarrant_doc::verbs::{self, NewArgs, Reply};
 use openwarrant_doc::work::{self, Repo};
@@ -93,8 +94,7 @@ enum Cmd {
     Drop { id: String, why: String },
     /// Ask the orchestrator a question and wait for its answer.
     Ask {
-        /// The question (omit with --wait).
-        #[arg(required_unless_present = "wait")]
+        #[arg(required_unless_present = "resume")]
         question: Option<String>,
         /// An option, `Label` or `Label: description` (repeat).
         #[arg(long = "option", value_name = "OPTION")]
@@ -114,17 +114,18 @@ enum Cmd {
         /// The work item it is about (default: the one this session holds).
         #[arg(long, value_name = "ID")]
         work: Option<String>,
-        /// Wait again for a question already asked.
+        /// How long to block (90s, 20m, 2h); default: close to the harness's
+        /// limit on one command.
+        #[arg(long, value_name = "DURATION", value_parser = duration)]
+        wait: Option<u64>,
+        /// A question already asked.
         #[arg(long, value_name = "QID", conflicts_with = "question")]
-        wait: Option<String>,
-        /// Seconds to wait before saying no answer yet.
-        #[arg(long, value_name = "SECS", default_value_t = openwarrant_doc::ask::WAIT_SECS)]
-        timeout: u64,
+        resume: Option<String>,
     },
     /// Pending questions from every live worker, and who answers them.
     Questions {
-        /// Wait up to SECS for a question when none is pending.
-        #[arg(long, value_name = "SECS")]
+        /// Block this long until there is one.
+        #[arg(long, value_name = "DURATION", value_parser = duration)]
         wait: Option<u64>,
     },
     /// Answer a question: an option's number or label, or free text.
@@ -269,25 +270,35 @@ pub fn option(s: &str) -> openwarrant_doc::ask::Opt {
     }
 }
 
+/// `90s`, `20m`, `2h`, `1d` or bare seconds, as seconds.
+pub fn duration(s: &str) -> Result<u64, String> {
+    openwarrant_doc::ask::parse_duration(s).ok_or_else(|| "want 90s, 20m or 2h".to_owned())
+}
+
 /// `war ask` / `war_ask` (#515): ask and wait, or wait again for `resume`.
 pub fn ask_exec(
     root: &Path,
     a: Option<&openwarrant_doc::ask::Ask>,
     resume: Option<&str>,
-    secs: u64,
+    how: &Wait,
 ) -> Reply {
     match Repo::open(root) {
-        Ok(repo) => openwarrant_doc::ask::ask(&repo, &lease::detect(), a, resume, secs),
+        Ok(repo) => openwarrant_doc::ask::ask(&repo, &lease::detect(), a, resume, how),
         Err(r) => verbs::refused(r),
     }
 }
 
 /// `war questions` / `war_questions`.
-pub fn questions_exec(root: &Path, wait: Option<u64>) -> Reply {
-    let wait =
-        wait.map(|s| std::time::Duration::from_secs(s.min(openwarrant_doc::ask::MAX_WAIT_SECS)));
+pub fn questions_exec(root: &Path, wait: Option<u64>, via: Via) -> Reply {
     match Repo::open(root) {
-        Ok(repo) => openwarrant_doc::ask::questions(&repo, &lease::detect(), wait),
+        Ok(repo) => {
+            let me = lease::detect();
+            let wait = wait.map(|s| {
+                let s = openwarrant_doc::ask::wait_secs(&repo, &me, Some(s), via);
+                std::time::Duration::from_secs(s)
+            });
+            openwarrant_doc::ask::questions(&repo, &me, wait)
+        }
         Err(r) => verbs::refused(r),
     }
 }
@@ -587,7 +598,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             multi,
             work,
             wait,
-            timeout,
+            resume,
         } => {
             let a = question.map(|text| openwarrant_doc::ask::Ask {
                 header,
@@ -602,9 +613,14 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 let r = Reply::not(1, "ask.for", None, "ask.for: --for is any or human\n");
                 return print("ask", &r, cli.json);
             }
-            ("ask", ask_exec(&root, a.as_ref(), wait.as_deref(), timeout))
+            let how = Wait {
+                asked: wait,
+                via: Via::Shell,
+                stop: &|| false,
+            };
+            ("ask", ask_exec(&root, a.as_ref(), resume.as_deref(), &how))
         }
-        Cmd::Questions { wait } => ("questions", questions_exec(&root, wait)),
+        Cmd::Questions { wait } => ("questions", questions_exec(&root, wait, Via::Shell)),
         Cmd::Answer { id, choice, owner } => {
             ("answer", answer_exec(&root, &id, &choice.join(" "), owner))
         }

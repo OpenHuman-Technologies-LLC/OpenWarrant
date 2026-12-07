@@ -5,7 +5,7 @@
 # Claims, each beside its refusal:
 # - war_ask blocks until `war answer` (another process) answers, and returns
 #   that answer. Refused: a short wait with nobody answering says "no answer
-#   yet" and names `war ask --wait`, and that wait then receives the answer.
+#   yet" and names `war ask --resume`, and that then receives the answer.
 # - `war questions` prints the mode on its first line, then one block per
 #   question with numbered options, at most 200 bytes beyond the question's
 #   own words. Refused: the budget reader rejects a planted padded block.
@@ -37,7 +37,7 @@ p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized
 args = {"question": "Which colour should the banner be?", "header": "Banner",
         "options": [{"label": "Red", "description": "warm and loud"},
                     {"label": "Green", "description": "calm"}],
-        "recommended": "Green", "timeout_secs": 60}
+        "recommended": "Green", "wait": "60s"}
 r = call(2, "tools/call", {"name": "war_ask", "arguments": args})["result"]
 open(out, "w").write(r["content"][0]["text"])
 print("error" if r.get("isError") else "ok")
@@ -87,15 +87,15 @@ fi
 
 # Refusals: an unknown id, a second answer.
 f2 "$R" orch answer q-ZZZZZ 1; L415_UNK_RC=$F2_RC; L415_UNK=$F2_OUT
-f2 "$R" worker ask "Ship it today?" --option yes --option no --timeout 1; L415_NY_RC=$F2_RC; L415_NY=$F2_OUT
+f2 "$R" worker ask "Ship it today?" --option yes --option no --wait 1; L415_NY_RC=$F2_RC; L415_NY=$F2_OUT
 L415_NYID=$(grep -oE '^q-[0-9A-Z]{5}' <<<"$L415_NY")
 f2 "$R" orch answer "$L415_NYID" no; L415_A1=$F2_RC
 f2 "$R" orch answer "$L415_NYID" yes; L415_A2_RC=$F2_RC; L415_A2=$F2_OUT
-f2 "$R" worker ask --wait "$L415_NYID" --timeout 5; L415_W_RC=$F2_RC; L415_W=$F2_OUT
+f2 "$R" worker ask --resume "$L415_NYID" --wait 5; L415_W_RC=$F2_RC; L415_W=$F2_OUT
 if [[ $L415_UNK_RC == 1 && $L415_UNK == answer.unknown:* && $L415_NY_RC == 2 \
-    && $L415_NY == *"no answer yet. war ask --wait $L415_NYID"* && $L415_A1 == 0 \
+    && $L415_NY == *"no answer yet; it stays open. war ask --resume $L415_NYID"* && $L415_A1 == 0 \
     && $L415_A2_RC == 1 && $L415_A2 == answer.already:* && $L415_W_RC == 0 && $L415_W == *": no" ]]; then
-    f2_ok "not yet, then the answer; refusals" "unknown id refused; 'no answer yet' then --wait got it; a second answer refused"
+    f2_ok "not yet, then the answer; refusals" "unknown id refused; 'no answer yet' then --resume got it; a second answer refused"
 else
     f2_fail "not yet, then the answer; refusals" "unknown $L415_UNK_RC '$L415_UNK'; ask $L415_NY_RC '$L415_NY'; second $L415_A2_RC '$L415_A2'; wait $L415_W_RC '$L415_W'"
 fi

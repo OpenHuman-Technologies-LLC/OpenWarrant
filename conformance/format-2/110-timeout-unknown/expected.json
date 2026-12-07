@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "conditions": {
+    "done.run[0]": "UNKNOWN",
+    "done.run[1]": "PASS"
+  },
+  "state_after_done": "taken",
+  "note": "no exit status within the document's timeout is UNKNOWN, never FAIL; timeout is not a condition"
+}

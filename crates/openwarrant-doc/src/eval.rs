@@ -100,7 +100,8 @@ type Eval = (Outcome, String, Option<Ran>);
 pub struct Evaluator<'a> {
     /// The work tree's root: commands run here.
     pub root: &'a Path,
-    /// A command still running after this is stopped and is UNKNOWN: it gave
+    /// A command still running after this, or after its document's own
+    /// `timeout` (§4.8), is stopped and is UNKNOWN: it gave
     /// no exit status, so it could not be evaluated (§4.1).
     pub timeout: Duration,
     /// The evaluating session.
@@ -154,6 +155,9 @@ impl Evaluator<'_> {
         let Some(table) = doc.phase(phase) else {
             return out;
         };
+        // The document's own `timeout` stands in for this tool's.
+        let own = phase_timeout(table);
+        let limit = own.unwrap_or(self.timeout);
         for (kind, value) in table {
             let at = |i: Option<usize>| match i {
                 Some(i) => format!("{}.{kind}[{i}]", phase.key()),
@@ -181,15 +185,13 @@ impl Evaluator<'_> {
                 .map(|a| a.iter().collect())
                 .unwrap_or_else(|| vec![value]);
             match kind.as_str() {
-                "pin" => {}
-                "run" => items
-                    .iter()
-                    .enumerate()
-                    .for_each(|(i, v)| push(at(Some(i)), text(v), self.run(v.as_str()), None)),
-                "bench" => items
-                    .iter()
-                    .enumerate()
-                    .for_each(|(i, v)| push(at(Some(i)), field(v, "metric"), self.bench(v), None)),
+                "pin" | "timeout" => {}
+                "run" => items.iter().enumerate().for_each(|(i, v)| {
+                    push(at(Some(i)), text(v), self.run(v.as_str(), limit), None)
+                }),
+                "bench" => items.iter().enumerate().for_each(|(i, v)| {
+                    push(at(Some(i)), field(v, "metric"), self.bench(v, limit), None)
+                }),
                 "prove" => {
                     for (i, v) in items.iter().enumerate() {
                         let claim = Claim {
@@ -198,7 +200,7 @@ impl Evaluator<'_> {
                             text: field(v, "claim"),
                             instruction: field(v, "agent"),
                         };
-                        let (result, refusal) = self.prove(v, &claim);
+                        let (result, refusal) = self.prove(v, &claim, limit);
                         if result.1 == PENDING {
                             pending.push(claim);
                         }
@@ -272,7 +274,7 @@ impl Evaluator<'_> {
             }
         }
         if !pending.is_empty() {
-            self.judge(&pending, &mut out);
+            self.judge(&pending, own, &mut out);
         }
         out
     }
@@ -303,7 +305,7 @@ impl Evaluator<'_> {
     /// conditions: the claims are judged only when every `run`, `bench` and
     /// `cmd` claim is PASS, so a model is never asked about a tree that
     /// already fails. A PASS is cached by (claim, tree).
-    fn judge(&self, pending: &[Claim], out: &mut [CondResult]) {
+    fn judge(&self, pending: &[Claim], timeout: Option<Duration>, out: &mut [CondResult]) {
         let g = self.ground.as_ref().expect("pending needs a ground");
         let (Some(v), Some(tree)) = (g.verify, g.tree) else {
             return;
@@ -330,7 +332,9 @@ impl Evaluator<'_> {
         let results: Vec<CondResult> = out.iter().filter(|r| !is_pending(r)).cloned().collect();
         let diff = verify::diff(g.git, &v.base, tree);
         let packet = verify::packet(&v.id, &v.rel, &v.text, &diff, &results, pending);
-        let run = verify::judge(g.git, cfg, tree, &packet, pending.len());
+        let mut cfg = cfg.clone();
+        cfg.timeout = timeout.unwrap_or(cfg.timeout);
+        let run = verify::judge(g.git, &cfg, tree, &packet, pending.len());
         let mut usage = run.usage.clone();
         for (c, verdict) in pending.iter().zip(&run.verdicts) {
             let Some(r) = out.iter_mut().find(|r| r.key == c.key) else {
@@ -350,7 +354,7 @@ impl Evaluator<'_> {
         }
     }
 
-    fn run(&self, cmd: Option<&str>) -> Eval {
+    fn run(&self, cmd: Option<&str>, limit: Duration) -> Eval {
         let Some(cmd) = cmd else {
             return unknown("not a command");
         };
@@ -374,7 +378,7 @@ impl Evaluator<'_> {
                 output: output.into_bytes(),
             })
         };
-        match sh(cmd, self.root, self.timeout, true) {
+        match sh(cmd, self.root, limit, true) {
             Ok((true, out)) => {
                 if let Some((cache, tree, _)) = reuse {
                     cache.store(cmd, tree);
@@ -386,11 +390,11 @@ impl Evaluator<'_> {
         }
     }
 
-    fn prove(&self, v: &Value, claim: &Claim) -> (Eval, Option<&'static str>) {
+    fn prove(&self, v: &Value, claim: &Claim, limit: Duration) -> (Eval, Option<&'static str>) {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k)).and_then(Value::as_str);
         match (field("cmd"), field("agent")) {
-            (Some(cmd), None) => (self.run(Some(cmd)), None),
+            (Some(cmd), None) => (self.run(Some(cmd), limit), None),
             (None, Some(_)) => match self.agent(claim) {
                 None => (unknown(PENDING), None),
                 // No verifier: the session at hand is all there is, and the
@@ -409,7 +413,7 @@ impl Evaluator<'_> {
         }
     }
 
-    fn bench(&self, v: &Value) -> Eval {
+    fn bench(&self, v: &Value, limit: Duration) -> Eval {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k));
         let (Some(cmd), Some(metric), Some(target), Some(dir)) = (
@@ -420,7 +424,7 @@ impl Evaluator<'_> {
         ) else {
             return unknown("bench needs cmd, metric, target and direction");
         };
-        let stdout = match sh(cmd, self.root, self.timeout, false) {
+        let stdout = match sh(cmd, self.root, limit, false) {
             Ok((true, out)) => out,
             Ok((false, _)) => return (Outcome::Fail, format!("{cmd}: nonzero exit"), None),
             Err(e) => return unknown(&format!("{cmd}: {e}")),
@@ -442,6 +446,19 @@ impl Evaluator<'_> {
             None => unknown(&format!("direction {dir:?} unknown")),
         }
     }
+}
+
+/// A phase's `timeout` (§4.8): `"20m"` or whole seconds, at most a week.
+/// None when absent or not one; [`Doc::validate`] refuses the latter.
+pub(crate) fn phase_timeout(t: &toml::Table) -> Option<Duration> {
+    let secs = match t.get("timeout")? {
+        Value::String(s) => crate::ask::parse_duration(s)?,
+        Value::Integer(n) => u64::try_from(*n).ok()?,
+        _ => return None,
+    };
+    (1..=7 * 86_400)
+        .contains(&secs)
+        .then(|| Duration::from_secs(secs))
 }
 
 /// The detail of an `agent` claim or review the verifier is about to judge;
@@ -732,6 +749,36 @@ mod tests {
         let t = Instant::now();
         assert_eq!(ev.evaluate(&doc, Phase::Done)[0].outcome, Outcome::Unknown);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_documents_timeout_bounds_its_commands() {
+        let t = Instant::now();
+        let cond = "timeout = \"1s\"\nrun = [\"sleep 30\", \"true\"]";
+        let r = eval(
+            &format!(
+                "+++\n[done]\n{cond}\n[[done.prove]]\nclaim = \"c\"\ncmd = \"sleep 30\"\n+++\n"
+            ),
+            "v",
+        );
+        assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+        let want = [
+            ("done.prove[0]", Outcome::Unknown),
+            ("done.run[0]", Outcome::Unknown),
+            ("done.run[1]", Outcome::Pass),
+        ];
+        assert_eq!(
+            r,
+            want.map(|(k, o)| (k.to_owned(), o)),
+            "timeout is not a condition"
+        );
+        // It also lengthens: this evaluator's own limit is 5 s.
+        let t = |s: &str| phase_timeout(&s.parse().unwrap());
+        assert_eq!(t("timeout = \"20m\""), Some(Duration::from_secs(1200)));
+        assert_eq!(t("timeout = 90"), Some(Duration::from_secs(90)));
+        for bad in ["\"soon\"", "0", "-1", "1.5", "\"8d\"", "true"] {
+            assert_eq!(t(&format!("timeout = {bad}")), None, "{bad}");
+        }
     }
 
     #[test]

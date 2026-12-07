@@ -16,7 +16,7 @@
 //! | Antigravity | `ask_question` (PreToolUse) | `deny`, the answer in the reason | 25 s of 30 |
 //!
 //! Where the wait ends first (Antigravity's 30 s), the reason says the
-//! question was asked and how to wait for its answer (`war ask --wait
+//! question was asked and what receives its answer (`war ask --resume
 //! <id>`). Capture routes only while an orchestrator is alive, and never the
 //! orchestrator's own questions ([`ask::routes`]); otherwise the hook prints
 //! nothing and the harness asks as it always did.
@@ -55,6 +55,7 @@ default_mode_request_user_input = true
 [mcp_servers.openwarrant]
 command = \"war\"
 args = [\"mcp\"]
+tool_timeout_sec = 600
 # openwarrant:end
 ";
 
@@ -196,8 +197,8 @@ fn answered_reason(got: &[(String, String)]) -> String {
 fn not_yet_reason(ids: &[String]) -> String {
     let first = ids.first().map_or("", String::as_str);
     format!(
-        "Asked the OpenWarrant orchestrator as {}; the answer will arrive. Run `war ask --wait {first}` \
-         (or call war_ask with wait={first}) to receive it; do not ask again.",
+        "Asked the OpenWarrant orchestrator as {}; no answer yet. `war ask --resume {first}` (or war_ask \
+         resume={first}) receives it.",
         ids.join(", ")
     )
 }
@@ -564,7 +565,7 @@ mod tests {
             &json!({}),
             &Outcome::NotYet(vec!["q-1".into()]),
         );
-        assert!(later.contains("war ask --wait q-1"), "{later}");
+        assert!(later.contains("war ask --resume q-1"), "{later}");
     }
 
     #[test]

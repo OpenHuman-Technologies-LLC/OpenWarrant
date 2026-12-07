@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use toml::{Table, Value};
 
-/// A command still running after this is stopped and is UNKNOWN.
+/// A command still running after this is stopped and is UNKNOWN, unless its
+/// document sets its own `timeout` (§4.8).
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Lines of a failing command's output `war done` prints.
 pub const FAIL_TAIL: usize = 10;

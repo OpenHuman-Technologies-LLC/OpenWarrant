@@ -199,7 +199,7 @@ impl Doc {
         }
         match self.phase(Phase::Done) {
             None => return refuse("header.done-missing", "[done] is required (§3.3)"),
-            Some(t) if t.keys().all(|k| k == "pin") => {
+            Some(t) if t.keys().all(|k| k == "pin" || k == "timeout") => {
                 return refuse("header.done-empty", "[done] needs at least one condition");
             }
             _ => {}
@@ -262,6 +262,14 @@ fn validate_conditions(t: &Table, phase: Phase) -> Result<(), Refusal> {
     }
     if phase == Phase::Start && t.contains_key("pin") {
         return refuse("pin.in-start", "pin belongs in [done] only (§4.6)");
+    }
+    if let Some(v) = t.get("timeout")
+        && eval::phase_timeout(t).is_none()
+    {
+        return refuse(
+            "condition.timeout",
+            format!("{p}.timeout = {v}: want 90s, 20m or 2h, at most 7d (§4.8)"),
+        );
     }
     for (i, e) in entries(t, "prove", "prove.type")?.into_iter().enumerate() {
         let at = format!("{p}.prove[{i}]");
@@ -472,6 +480,14 @@ mod tests {
             (
                 "+++\nid = \"OW-7K3Q\"\ntitle = \"T\"\n[done]\nrun = \"true\"\n+++\n",
                 "condition.type",
+            ),
+            (
+                "+++\nid = \"OW-7K3Q\"\ntitle = \"T\"\n[done]\ntimeout = \"20m\"\n+++\n",
+                "header.done-empty",
+            ),
+            (
+                "+++\nid = \"OW-7K3Q\"\ntitle = \"T\"\n[done]\nrun = [\"true\"]\ntimeout = \"soon\"\n+++\n",
+                "condition.timeout",
             ),
             (
                 "+++\nid = \"OW-7K3Q\"\ntitle = \"T\"\n[start]\npin = [\"a\"]\n[done]\nrun = [\"true\"]\n+++\n",

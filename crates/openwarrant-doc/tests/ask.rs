@@ -155,7 +155,10 @@ fn auto_after_takes_the_recommended_option_and_is_off_by_default() {
         Waited::Answered(_, a) => {
             assert_eq!(a.text, "Green");
             assert_eq!(a.by, ask::By::Auto);
-            assert!(ask::waited_text(&Waited::Answered(q.clone(), a)).contains("automatic"));
+            assert!(
+                ask::waited_text(&Waited::Answered(q.clone(), a), ask::Via::Shell, 0)
+                    .contains("automatic")
+            );
         }
         w => panic!("{w:?}"),
     }
