@@ -1479,10 +1479,17 @@ fn claim_notices(dir: &Utf8Path, claim: &str) -> Result<Vec<Notice>, String> {
     }
     let mut out = Vec::new();
     for path in notice_files(dir) {
-        match read_json::<Notice>(&path) {
-            Some(n) if n.claim == claim => out.push(n),
-            Some(_) => {}
-            None => return Err(format!("{path} could not be read")),
+        let unread = || format!("{path} could not be read");
+        let bytes = std::fs::read(&path).map_err(|_| unread())?;
+        if crate::hotline::is_posted_notice(&path, &bytes) {
+            continue;
+        }
+        let n: Notice = serde_json::from_slice(&bytes).map_err(|_| unread())?;
+        if n.schema != NOTICE_SCHEMA {
+            return Err(unread());
+        }
+        if n.claim == claim {
+            out.push(n);
         }
     }
     Ok(out)
