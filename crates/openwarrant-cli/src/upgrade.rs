@@ -1517,88 +1517,6 @@ fn retired(root: &Path, p: &mut Plan) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_template_in_the_manifest_is_recognized_and_owner_text_is_not() {
-        let current = include_str!("../templates/AGENTS.md.tmpl");
-        let rendered = crate::init::render_agents_md("ZQX");
-        let norm = normalize(&rendered, "ZQX");
-        assert_eq!(norm, normalize(current, "ZQX"));
-        let (n, _) = template_prefix(&norm).expect("the current template is 1.x's");
-        assert_eq!(n, norm.len());
-        // Owner text after the template is the remainder.
-        let more = format!("{rendered}\n## Ours\nKeep this.\n");
-        let norm = normalize(&more, "ZQX");
-        let (n, _) = template_prefix(&norm).unwrap();
-        assert_eq!(&norm[n..], "\n## Ours\nKeep this.\n");
-        // An edit inside the template text is not 1.x's.
-        let edited = rendered.replacen("Ordinary", "Our ordinary", 1);
-        assert!(template_prefix(&normalize(&edited, "ZQX")).is_none());
-        assert!(template_prefix("# Mine\n").is_none());
-    }
-
-    #[test]
-    fn obligations_map_to_claims_with_a_command_or_an_agent() {
-        let text = "# Assurance\n\n### OBL-001 — it builds\n- **scope:** the crate.\n- **evidence:** exit status.\n- **gate:** `gate://nope@1.0.0`\n\n### OBL-002 — refuses a repeat\n- **scope:** one charge.\n";
-        let got = obligations(text, Path::new("/nonexistent"), "docs/gates");
-        assert_eq!(got.len(), 2);
-        assert_eq!(got[0].claim, "it builds; scope: the crate.");
-        assert_eq!(got[0].cmd, None, "an unknown gate is no command");
-        assert_eq!(got[0].agent, "Confirm from the change: exit status.");
-        assert_eq!(got[1].claim, "refuses a repeat; scope: one charge.");
-        assert_eq!(got[1].agent, "Confirm from the change: refuses a repeat");
-    }
-
-    #[test]
-    fn allowed_signers_reads_keys_and_skips_comments() {
-        let dir = std::env::temp_dir().join(format!("ow-upgrade-signers-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("docs/authority")).unwrap();
-        std::fs::write(
-            dir.join("docs/authority/allowed_signers"),
-            "# a comment\ncasey,ops namespaces=\"git\" ssh-ed25519 AAAAkey casey@x\nbroken line\n",
-        )
-        .unwrap();
-        let s = allowed_signers(&dir);
-        assert_eq!(s["casey"], vec!["ssh-ed25519 AAAAkey".to_owned()]);
-        assert_eq!(s["ops"], vec!["ssh-ed25519 AAAAkey".to_owned()]);
-        assert_eq!(s.len(), 2);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_header_reads_back_and_validates() {
-        let c = Conv {
-            title: "Export \"CSV\"".into(),
-            owns: vec!["src/**".into()],
-            run: vec!["make test".into()],
-            prove: vec![Prove {
-                claim: "a claim".into(),
-                cmd: None,
-                agent: "check it".into(),
-            }],
-            ..Conv::default()
-        };
-        let text = format!(
-            "+++\n{}+++\nBody.\n",
-            header("LD-7K3Q", &c, &["LD-AAAA".into()], true, None)
-        );
-        let doc = Doc::parse(&text).unwrap();
-        doc.validate(true).unwrap();
-        assert_eq!(doc.title(), Some("Export \"CSV\""));
-        assert_eq!(doc.distinct(), Some(DISTINCT));
-        assert!(!text.contains("sign"));
-    }
-
-    #[test]
-    fn signing_lines_skip_the_block() {
-        let t = "A person signs.\n<!-- openwarrant:begin -->\nnever sign\n<!-- openwarrant:end -->\nok\n";
-        assert_eq!(signing_lines(t), vec![1]);
-    }
-}
-
 // ── convert once (#523) ────────────────────────────────────────────────────
 
 /// `war upgrade --from <kind> [--path P] [--dry-run]` in a 2.0 repository:
@@ -1722,5 +1640,87 @@ pub fn from(root: &Path, kind: &str, path: Option<&str>, dry_run: bool) -> Reply
             None,
             format!("{lines}upgrade.commit: git commit refused; the changes are in the tree\n"),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_template_in_the_manifest_is_recognized_and_owner_text_is_not() {
+        let current = include_str!("../templates/AGENTS.md.tmpl");
+        let rendered = crate::init::render_agents_md("ZQX");
+        let norm = normalize(&rendered, "ZQX");
+        assert_eq!(norm, normalize(current, "ZQX"));
+        let (n, _) = template_prefix(&norm).expect("the current template is 1.x's");
+        assert_eq!(n, norm.len());
+        // Owner text after the template is the remainder.
+        let more = format!("{rendered}\n## Ours\nKeep this.\n");
+        let norm = normalize(&more, "ZQX");
+        let (n, _) = template_prefix(&norm).unwrap();
+        assert_eq!(&norm[n..], "\n## Ours\nKeep this.\n");
+        // An edit inside the template text is not 1.x's.
+        let edited = rendered.replacen("Ordinary", "Our ordinary", 1);
+        assert!(template_prefix(&normalize(&edited, "ZQX")).is_none());
+        assert!(template_prefix("# Mine\n").is_none());
+    }
+
+    #[test]
+    fn obligations_map_to_claims_with_a_command_or_an_agent() {
+        let text = "# Assurance\n\n### OBL-001 — it builds\n- **scope:** the crate.\n- **evidence:** exit status.\n- **gate:** `gate://nope@1.0.0`\n\n### OBL-002 — refuses a repeat\n- **scope:** one charge.\n";
+        let got = obligations(text, Path::new("/nonexistent"), "docs/gates");
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].claim, "it builds; scope: the crate.");
+        assert_eq!(got[0].cmd, None, "an unknown gate is no command");
+        assert_eq!(got[0].agent, "Confirm from the change: exit status.");
+        assert_eq!(got[1].claim, "refuses a repeat; scope: one charge.");
+        assert_eq!(got[1].agent, "Confirm from the change: refuses a repeat");
+    }
+
+    #[test]
+    fn allowed_signers_reads_keys_and_skips_comments() {
+        let dir = std::env::temp_dir().join(format!("ow-upgrade-signers-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs/authority")).unwrap();
+        std::fs::write(
+            dir.join("docs/authority/allowed_signers"),
+            "# a comment\ncasey,ops namespaces=\"git\" ssh-ed25519 AAAAkey casey@x\nbroken line\n",
+        )
+        .unwrap();
+        let s = allowed_signers(&dir);
+        assert_eq!(s["casey"], vec!["ssh-ed25519 AAAAkey".to_owned()]);
+        assert_eq!(s["ops"], vec!["ssh-ed25519 AAAAkey".to_owned()]);
+        assert_eq!(s.len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_header_reads_back_and_validates() {
+        let c = Conv {
+            title: "Export \"CSV\"".into(),
+            owns: vec!["src/**".into()],
+            run: vec!["make test".into()],
+            prove: vec![Prove {
+                claim: "a claim".into(),
+                cmd: None,
+                agent: "check it".into(),
+            }],
+            ..Conv::default()
+        };
+        let text = format!(
+            "+++\n{}+++\nBody.\n",
+            header("LD-7K3Q", &c, &["LD-AAAA".into()], true, None)
+        );
+        let doc = Doc::parse(&text).unwrap();
+        doc.validate(true).unwrap();
+        assert_eq!(doc.title(), Some("Export \"CSV\""));
+        assert_eq!(doc.distinct(), Some(DISTINCT));
+        assert!(!text.contains("sign"));
+    }
+
+    #[test]
+    fn signing_lines_skip_the_block() {
+        let t = "A person signs.\n<!-- openwarrant:begin -->\nnever sign\n<!-- openwarrant:end -->\nok\n";
+        assert_eq!(signing_lines(t), vec![1]);
     }
 }
