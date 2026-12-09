@@ -239,15 +239,20 @@ else
 fi
 # Off, a slow test runs in the foreground: no running line, it waits for the result.
 DB_R="$DB_T/off"
-sed -i 's/^done_test = .*/done_test = "sleep 2"/' "$DB_R/openwarrant.toml"
+# The test logs each run's start and end (ms), outside the work tree, so a
+# pass that came too soon says whether this command ran, when, and for how
+# long (#511: once in CI it passed after 1379 ms).
+printf 'echo "start $(date +%%s%%3N) $$" >> "%s"\nsleep 2\necho "end $(date +%%s%%3N) $$" >> "%s"\n' "$DB_T/off-runs" "$DB_T/off-runs" > "$DB_T/sleep2.sh"
+sed -i "s|^done_test = .*|done_test = \"sh $DB_T/sleep2.sh\"|" "$DB_R/openwarrant.toml"
 echo d > "$DB_R/changed.txt"
 DB_ID6=$(dbw --json create "Off" | db_id)
 dbw start "$DB_ID6" >/dev/null 2>&1
+DB_PRE=$(cat "$DB_T/off-runs" 2>/dev/null | tr '\n' ',')
 DB_0=$(db_ms); DB_OUT=$(dbw done "$DB_ID6" 2>&1); DB_S=$?; DB_MS=$(( $(db_ms) - DB_0 ))
 if [[ $DB_S -eq 0 && $DB_MS -ge 2000 ]] && ! grep -q running <<<"$DB_OUT" && [[ -z "$(db_record)" ]]; then
     db_ok "off, it runs in the foreground" "${DB_MS} ms, ticked, no background run"
 else
-    db_fail "off, it runs in the foreground" "exit $DB_S, ${DB_MS} ms: $(tr '\n' '|' <<<"$DB_OUT" | cut -c1-200)"
+    db_fail "off, it runs in the foreground" "exit $DB_S, ${DB_MS} ms, done began at $DB_0; runs before done: [${DB_PRE}] all runs: [$(tr '\n' ',' < "$DB_T/off-runs" 2>/dev/null)] cached: [$(ls "$DB_R"/.git/openwarrant/done-test/ 2>/dev/null | tr '\n' ' ' | cut -c1-120)]: $(tr '\n' '|' <<<"$DB_OUT" | cut -c1-200)"
 fi
 
 # A done_test that takes the build slot itself runs inside the background
