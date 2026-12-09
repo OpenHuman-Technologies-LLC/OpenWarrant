@@ -92,7 +92,7 @@ fn span_ref(code: &str) -> Option<&str> {
     let last = path.rsplit('/').next()?;
     let ext = last.rsplit_once('.')?;
     let first = path.trim_start_matches("./").split('/').next()?;
-    let domain = first.len() > 1 && first != ".." && first[1..].contains('.');
+    let domain = first != ".." && first.chars().skip(1).any(|c| c == '.');
     (path.contains('/')
         && path.chars().all(ok)
         && !path.starts_with('-')
@@ -295,8 +295,12 @@ pub fn stale(root: &Path, files: &[String]) -> (Vec<Stale>, usize) {
     (out, count)
 }
 
+/// A module's own references: the stale ones in these files, and how many it
+/// read (the docs module's symbols, §12.2 item 4).
+pub type More = fn(&Repo, &[String]) -> (Vec<Stale>, usize);
+
 /// `war check`: documents, then references unless `refs` is false.
-pub fn check(repo: &Repo, refs: bool) -> Reply {
+pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
     let run = || -> Result<Reply, Refusal> {
         let idx = repo.index()?;
         let (open, faults) = repo.open_docs(&idx)?;
@@ -321,18 +325,20 @@ pub fn check(repo: &Repo, refs: bool) -> Reply {
             }
         }
         let (stale_refs, count) = if refs {
-            let listed = repo.git.run(&["ls-files", "-z", "--", "*.md"], None)?;
-            let mut files: Vec<String> = listed
-                .split('\0')
-                .filter(|f| !f.is_empty())
-                .map(str::to_owned)
-                .collect();
+            let mut files = repo.tracked(&["*.md"])?;
             for o in open.iter().filter(|o| o.here && !o.foreign) {
                 if !files.contains(&o.rel) {
                     files.push(o.rel.clone());
                 }
             }
-            stale(&repo.root, &files)
+            let (mut out, mut count) = stale(&repo.root, &files);
+            if let Some(more) = more {
+                let (found, read) = more(repo, &files);
+                out.extend(found);
+                out.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+                count += read;
+            }
+            (out, count)
         } else {
             (vec![], 0)
         };
@@ -404,7 +410,7 @@ mod tests {
         let text = "See [the guide](docs/guide.md#Tokens) and `src/a.rs:12`.\n\
                     Not `war new \"x\"`, not `src/**`, not `example.com/a.md`, not [web](https://x.y/a.md).\n\
                     ```\n[in a fence](gone.md)\n```\n\
-                    `work/<slug>.md` `.github/ci.yml` [anchor](#here)\n";
+                    `§4.2` `work/<slug>.md` `.github/ci.yml` [anchor](#here)\n";
         let got: Vec<String> = scan(text).into_iter().map(|r| r.1).collect();
         assert_eq!(
             got,

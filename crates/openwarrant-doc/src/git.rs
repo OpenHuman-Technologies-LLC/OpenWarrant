@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Git by subprocess. Every call drops `SSH_AUTH_SOCK` and `SSH_AGENT_PID`,
-//! and every commit this crate writes passes `--no-gpg-sign`: nothing here can
-//! reach a signing agent or a key (§9.2).
+//! and every commit this crate writes passes `--no-gpg-sign`, except
+//! [`Git::commit_signed`], `war sign`'s batch: it alone reaches the signer's
+//! agent, by its public key. Nothing here reads a private key (§9.2).
 
 use crate::Refusal;
 use std::io::Write;
@@ -123,6 +124,60 @@ impl Git {
             args.extend(["-p", p]);
         }
         self.run(&args, Some(message.as_bytes()))
+    }
+
+    /// An empty-tree commit with no parent, signed through git's SSH signing
+    /// with `key`, a signer's PUBLIC key (`ssh-ed25519 AAAA…`), given to git
+    /// as a literal (`key::…`) so ssh-keygen asks the running agent for the
+    /// signature (§9.2). The only call here that keeps `SSH_AUTH_SOCK`: it
+    /// is how the signer's own agent is reached. No private key is read.
+    pub(crate) fn commit_signed(&self, key: &str, message: &str) -> Result<String, Refusal> {
+        let tree = self.run(&["mktree"], Some(b""))?;
+        let signing = format!("user.signingkey=key::{key}");
+        let mut c = self.cmd(&[
+            "-c",
+            "gpg.format=ssh",
+            "-c",
+            "gpg.ssh.program=ssh-keygen",
+            "-c",
+            &signing,
+            "commit-tree",
+            "-S",
+            &tree,
+        ]);
+        if let Some(sock) = std::env::var_os("SSH_AUTH_SOCK") {
+            c.env("SSH_AUTH_SOCK", sock);
+        }
+        c.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c.spawn().map_err(|e| fail("cannot run git", e))?;
+        let mut pipe = child.stdin.take().expect("piped");
+        pipe.write_all(message.as_bytes())
+            .map_err(|e| fail("git stdin", e))?;
+        drop(pipe);
+        let out = child.wait_with_output().map_err(|e| fail("git", e))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(Refusal::new(
+                "sign.failed",
+                format!("the agent did not sign: {}", err.trim()),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+
+    /// A commit's parents, whether it carries a signature, and its message.
+    /// None when it cannot be read here.
+    pub(crate) fn commit_parts(&self, oid: &str) -> Option<(Vec<String>, bool, String)> {
+        let raw = self.run(&["cat-file", "commit", oid], None).ok()?;
+        let (head, msg) = raw.split_once("\n\n").unwrap_or((&raw, ""));
+        let parents = head
+            .lines()
+            .filter_map(|l| l.strip_prefix("parent "))
+            .map(str::to_owned)
+            .collect();
+        Some((parents, head.contains("\ngpgsig "), msg.to_owned()))
     }
 
     /// The text of each blob, in order, through one `cat-file --batch`.

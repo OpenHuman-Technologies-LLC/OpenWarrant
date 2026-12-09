@@ -266,7 +266,7 @@ usage: tokens=812345 cost_usd=1.92 minutes=14
 - A verifier's verdict (§4.4.1) is a `result` event with `by: verifier`, `verifier:` naming the argv's program, the condition (`prove: <claim> | FAIL`), and `why:` the reason's first line, capped. The first verdict of a run MAY carry `usage:` when the verifier reports it.
 - The `tree:` line binds an event to content, not to a commit, so squash merges and clean rebases do not break the record.
 - Results keep a digest and at most 20 lines of output tail, one `tail:` line each, with control characters replaced. Full logs are never recorded.
-- A `signed` event carries `phase:` (`start` or `done`), `covers:` (the blob or tree hash) and `by:` (the signer's name).
+- A `signed` event carries `phase:` (`start` or `done`), `covers:` (the blob or tree hash) and `by:` (the signer's name). When it was signed in a batch (§9.2) it also carries `batch:`, the batch commit's hash, and its commit has the batch as its second parent (its only parent, when it starts the chain). Readers walk a chain by first parents, and a batch commit is never an event.
 - A `superseded` event carries `superseded-by:` naming the document that replaced it.
 - Lines not defined here MUST be kept by readers. Extensions use `ext.<name>.<field>:`.
 
@@ -310,16 +310,30 @@ owner = ["ssh-ed25519 AAAA… desktop", "ssh-ed25519 AAAA… laptop"]
   - for `start`, the document's blob hash;
   - for `done`, the finished tree hash.
 - A tool SHOULD gather everything waiting on one signer into one sitting: one screen, one confirmation, one signature per batch.
-  - The batch is one signed commit listing each covered document and hash.
-  - Each covered document's chain gets an event that references the batch.
+  - The batch is one signed commit with the empty tree and no parent. Its message:
+    ```
+    ow-batch: signed
+    by: owner
+    at: 2026-12-09T18:22:04Z
+    item: OW-7K3Q | start | 9a0e…
+    item: OW-2M4D | done | 3f1c…
+    ```
+    One `item: <id> | <phase> | <covers>` line per covered document and phase.
+  - Each covered document's chain gets an unsigned `signed` event with the same `phase:`, `covers:` and `by:`, and `batch: <the batch's hash>`. Its commit takes the batch as its second parent, so the batch stays reachable from the chain, and from the archive once the chain is folded, and survives `git gc`.
 - A tool MUST NOT read, hold or use private keys itself. It asks the signer's own agent, which SHOULD require a confirmation (`ssh-add -c`).
 - A tool MAY deliver a signing request through the question queue (§10.2). Answering that question signs nothing; only the key does.
 
 ### 9.3 Verification
 
 A reader verifies a `sign` condition by checking that:
-1. the signed event's signature is valid for a key listed for that signer;
+1. the signed event's signature is valid for a key listed for that signer; or, when the event has `batch:`:
+   - the batch is a parent of the event's commit;
+   - the batch's signature is valid for a key listed for that signer;
+   - the batch's `by:` equals the event's `by:`;
+   - the batch lists exactly `item: <the event's id> | <its phase> | <its covers>`;
 2. the covered hash equals the document's current blob (for `start`) or the finished tree (for `done`).
+
+Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, `sign.batch-mismatch` or `sign.covers-other`. A check that cannot run (no `ssh-keygen`, an object not fetched) is UNKNOWN.
 
 ## 10. Coordination (outside the record)
 
@@ -456,6 +470,7 @@ slots = { build = 2, bench = 1 }
 - A tool adds header keys under `[ext.<name>]`, conditions under `[done.ext.<name>]` and event lines as `ext.<name>.<field>:`. `<name>` is a dotted reverse domain or a registered short prefix (GOVERNANCE.md).
 - Readers keep what they do not understand. Unknown conditions are UNKNOWN (§4.7).
 - The header has a JSON Schema (`schemas/format/2/header.json`) and the event message a grammar (Appendix A). Conformance cases with pass and refuse examples are in `conformance/format-2/`.
+- The reference tool's `--json` replies (`oh.war/report/v1`) have a JSON Schema per verb under `schemas/format/2/report/`. The schemas, the MCP tool lists and the event grammar are pinned: a change that is not purely an addition needs a new version of `conformance/format-2/interop/VERSION`. `docs/format/INTEROP.md` is how a tool reads documents, state and the record.
 - An implementation is **core-conforming** when it reads and writes §3–§9 and refuses what §6 and §4 refuse. It is **module-conforming** per module.
 
 ### 13.1 Importing Beads, OpenSpec and Spec Kit

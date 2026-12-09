@@ -129,6 +129,14 @@ impl Repo {
         Ok(shown.display().to_string())
     }
 
+    /// The tracked files matching `specs` (git pathspecs), in order.
+    pub fn tracked(&self, specs: &[&str]) -> Result<Vec<String>, Refusal> {
+        let args = [&["ls-files", "-z", "--"], specs].concat();
+        let listed = self.git.run(&args, None)?;
+        let files = listed.split('\0').filter(|f| !f.is_empty());
+        Ok(files.map(str::to_owned).collect())
+    }
+
     /// An id as written, or a bare code (`7K3Q`) in this namespace (§5.1).
     pub fn full_id(&self, s: &str) -> String {
         if s.contains('-') {
