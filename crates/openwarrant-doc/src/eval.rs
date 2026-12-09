@@ -378,7 +378,7 @@ impl Evaluator<'_> {
                 output: output.into_bytes(),
             })
         };
-        match sh(cmd, self.root, limit, true) {
+        match sh(cmd, self.root, limit, None) {
             Ok((true, out)) => {
                 if let Some((cache, tree, _)) = reuse {
                     cache.store(cmd, tree);
@@ -424,7 +424,7 @@ impl Evaluator<'_> {
         ) else {
             return unknown("bench needs cmd, metric, target and direction");
         };
-        let stdout = match sh(cmd, self.root, limit, false) {
+        let stdout = match sh(cmd, self.root, limit, Some(Stdio::null())) {
             Ok((true, out)) => out,
             Ok((false, _)) => return (Outcome::Fail, format!("{cmd}: nonzero exit"), None),
             Err(e) => return unknown(&format!("{cmd}: {e}")),
@@ -450,7 +450,7 @@ impl Evaluator<'_> {
 
 /// A phase's `timeout` (§4.8): `"20m"` or whole seconds, at most a week.
 /// None when absent or not one; [`Doc::validate`] refuses the latter.
-pub(crate) fn phase_timeout(t: &toml::Table) -> Option<Duration> {
+pub fn phase_timeout(t: &toml::Table) -> Option<Duration> {
     let secs = match t.get("timeout")? {
         Value::String(s) => crate::ask::parse_duration(s)?,
         Value::Integer(n) => u64::try_from(*n).ok()?,
@@ -497,22 +497,26 @@ fn metric_value(stdout: &str, metric: &str) -> Option<f64> {
 }
 
 /// Keep at most this much of a command's stdout: enough for a metric line.
-const KEEP: usize = 64 * 1024;
+pub const KEEP: usize = 64 * 1024;
 
 /// Run `sh -c cmd` in `root`. Ok((success, output tail)), or Err when it could
-/// not start or did not finish in time. With `merge` the tail is stdout and
+/// not start or did not finish in time. With no `err` the tail is stdout and
 /// stderr interleaved, as a terminal shows them (what `war done` prints on a
-/// FAIL); without it, stdout alone (a bench's metric line). On timeout its
+/// FAIL); with one, stdout alone (a bench's metric line), and stderr goes there. On timeout its
 /// process group is killed, so a command's own children do not outlive it.
-fn sh(cmd: &str, root: &Path, timeout: Duration, merge: bool) -> Result<(bool, String), String> {
+pub fn sh(
+    cmd: &str,
+    root: &Path,
+    timeout: Duration,
+    err: Option<Stdio>,
+) -> Result<(bool, String), String> {
     let (reader, writer) = std::io::pipe().map_err(|e| format!("could not start: {e}"))?;
-    let err: Stdio = if merge {
-        writer
+    let err: Stdio = match err {
+        Some(err) => err,
+        None => writer
             .try_clone()
             .map_err(|e| format!("could not start: {e}"))?
-            .into()
-    } else {
-        Stdio::null()
+            .into(),
     };
     let mut command = Command::new("sh");
     command

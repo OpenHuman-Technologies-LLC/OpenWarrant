@@ -1003,6 +1003,7 @@ dependencies = [
  "openwarrant-compiler",
  "openwarrant-core",
  "openwarrant-doc",
+ "openwarrant-docs",
  "qrcodegen",
  "ratatui",
  "ring",
@@ -1058,6 +1059,17 @@ dependencies = [
  "sha2",
  "toml 1.1.8+spec-1.1.0",
  "toml_edit",
+]
+
+[[package]]
+name = "openwarrant-docs"
+version = "1.0.0"
+dependencies = [
+ "openwarrant-doc",
+ "proc-macro2",
+ "serde_json",
+ "syn 3.0.3",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]

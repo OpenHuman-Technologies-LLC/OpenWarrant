@@ -8,6 +8,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- The docs module (#519, FORMAT-2.0 §12.2, `docs/format/DOCS-MODULE.md`), in the new crate
+  `crates/openwarrant-docs`, which the core never depends on. `war docs` refreshes `<!-- ow:gen … -->` blocks in
+  tracked markdown: `run=` a command's stdout, `extract=` a declaration and its doc comment (Rust, Python, TypeScript,
+  Go), `include=` a section of another file. `war docs --check` writes nothing and fails on a stale block or a changed
+  `ow:example`; a missing toolchain or a timeout is UNKNOWN. `war docs --views <dir>` writes a board, a dependency
+  graph and a changelog. These commands run only under `war docs`: `war check` and every other verb run none. With
+  `[docs]` in `openwarrant.toml`, `war check` also reports `krate::item` and `pkg.func` references that are gone.
+  Plants 423-425.
+
 - Outward interop for Format 2.0 (#534): other tools can read OpenWarrant, and what they read cannot change by
   accident. `schemas/format/2/header.json` is the JSON Schema of a document's header (unknown keys allowed; the
   refusals it cannot express are named in its `$comment`), and `schemas/format/2/report/` holds the
