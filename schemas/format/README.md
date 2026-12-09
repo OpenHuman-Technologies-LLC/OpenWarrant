@@ -36,6 +36,14 @@ The rest of `schemas/` is generated, never edited by hand:
 | `records/sas-revision.v1.json` | a SAS revision, `docs/sas/revisions/*.toml` | `oh.war/sas-revision/v1` |
 | `records/amendment.v1.json` | a section 31 amendment, `docs/warrants/*/amendments/*.yaml` | `oh.war/amendment/v1` |
 | `records/plan.v1.json` | a plan as `war plan lane show --json` reads it, `docs/plans/<name>.md` (OW-ADR-0040) | `oh.war/plan/v1` |
+| `2/header.json` | a Format 2.0 document's header, the TOML between the `+++` lines, parsed to JSON ([`docs/format/FORMAT-2.0.md`](../../docs/format/FORMAT-2.0.md) sections 3.3, 4) | `openwarrant/2#header` |
+| `2/report/<verb>.json` | `war <verb> --json` in a 2.0 repository: the `oh.war/report/v1` envelope (`envelope.json`), a refusal (`refusal.json`) and one schema per verb | `openwarrant/2#report-<verb>` |
+
+Format 2.0's schemas are pinned: plant 422 snapshots them, with the MCP tool
+lists and the event grammar, under `conformance/format-2/interop/`, and fails on
+any change that is not an addition unless that directory's `VERSION` is bumped
+in the same change. `docs/format/INTEROP.md` is the page for a tool that reads
+OpenWarrant.
 
 The authored surfaces have no wire id of their own (a document names its
 `format`, not a schema), so the registry names them `openwarrant/1.0#<surface>`.

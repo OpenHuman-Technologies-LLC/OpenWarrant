@@ -469,6 +469,7 @@ slots = { build = 2, bench = 1 }
 - A tool adds header keys under `[ext.<name>]`, conditions under `[done.ext.<name>]` and event lines as `ext.<name>.<field>:`. `<name>` is a dotted reverse domain or a registered short prefix (GOVERNANCE.md).
 - Readers keep what they do not understand. Unknown conditions are UNKNOWN (§4.7).
 - The header has a JSON Schema (`schemas/format/2/header.json`) and the event message a grammar (Appendix A). Conformance cases with pass and refuse examples are in `conformance/format-2/`.
+- The reference tool's `--json` replies (`oh.war/report/v1`) have a JSON Schema per verb under `schemas/format/2/report/`. The schemas, the MCP tool lists and the event grammar are pinned: a change that is not purely an addition needs a new version of `conformance/format-2/interop/VERSION`. `docs/format/INTEROP.md` is how a tool reads documents, state and the record.
 - An implementation is **core-conforming** when it reads and writes §3–§9 and refuses what §6 and §4 refuse. It is **module-conforming** per module.
 
 ## 14. Commands (informative)

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwarrant.dev/schemas/format/2/report/init.json",
+  "title": "OpenWarrant Format 2.0: war init --json",
+  "description": "Hand-written and normative for docs/format/FORMAT-2.0.md section 14 and crates/openwarrant-cli/src/v2.rs (`envelope`). Where this schema and the prose disagree, the prose wins and this schema is the defect. `war init --json`: sets a repository up for 2.0. A reply is a success (`exit_code` 0, no diagnostics) or a refusal (refusal.json). On success `result.id` is null or the id the reply is about; the content is in `result.text`.",
+  "allOf": [
+    {
+      "$ref": "envelope.json"
+    }
+  ],
+  "properties": {
+    "command": {
+      "const": "init"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ok"
+    },
+    {
+      "$ref": "refusal.json"
+    }
+  ],
+  "$defs": {
+    "ok": {
+      "properties": {
+        "exit_code": {
+          "const": 0
+        },
+        "verdict": {
+          "const": "well_formed"
+        },
+        "diagnostics": {
+          "maxItems": 0
+        },
+        "counts": {
+          "properties": {
+            "error": {
+              "const": 0
+            },
+            "unknown": {
+              "const": 0
+            },
+            "worst": {
+              "const": "pass"
+            }
+          }
+        }
+      }
+    }
+  }
+}
