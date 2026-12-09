@@ -379,6 +379,7 @@ Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, 
 | `[defaults]` | header defaults by path or `kind` (`[defaults."releases/**"] done.sign = ["owner"]`). A document's own header wins. |
 | `[standing]` | conditions waived for paths or kinds (`[standing."docs/**"] start = {}`). Changing it requires a signature. |
 | `[resources]` | §12.3 |
+| `[[import]]` | `kind` (`beads`, `openspec` or `speckit`) and `path`: another tool's work, read in place as open documents (§13.1). |
 
 A repository with only `[project]` is complete. Every other table is optional and has no effect until written.
 
@@ -472,6 +473,12 @@ slots = { build = 2, bench = 1 }
 - The reference tool's `--json` replies (`oh.war/report/v1`) have a JSON Schema per verb under `schemas/format/2/report/`. The schemas, the MCP tool lists and the event grammar are pinned: a change that is not purely an addition needs a new version of `conformance/format-2/interop/VERSION`. `docs/format/INTEROP.md` is how a tool reads documents, state and the record.
 - An implementation is **core-conforming** when it reads and writes §3–§9 and refuses what §6 and §4 refuse. It is **module-conforming** per module.
 
+### 13.1 Importing Beads, OpenSpec and Spec Kit
+
+`[[import]]` reads one source that stays where it is and is never written. Each Beads issue, OpenSpec change or Spec Kit feature with open work is one document: its `id` is derived from the source's id (the same source gives the same id, so its record stays attached); its title and description are the title and body; each open task is a `[[done.prove]]` `agent` claim, or a `cmd` claim where the task says ``run `cmd` ``; a Beads `blocks` is `after`. A closed issue, a ticked task, an archived change, an open epic nothing blocks and a `blocks` on any of those make nothing. A source that does not read is refused by name, writing nothing: a custom Beads status; a type, label or dependency with no place; an unknown field with a value; a `blocks` on an issue not in the file; a malformed task list; a folder that is neither format; an unknown `kind`.
+
+`war upgrade --from <kind> [--path <source>] [--dry-run]` converts once: the same documents are written as `work/*.md` in one commit, and a document already written or closed is left alone. Without `--path` the kind's `[[import]]` names the source.
+
 ## 14. Commands (informative)
 
 These are the reference tool's verbs. Other tools may name them differently; the document and the record are the standard.
@@ -488,7 +495,7 @@ These are the reference tool's verbs. Other tools may name them differently; the
 | `war questions`, `war answer` | the orchestrator's queue (§10.2) |
 | `war check [--ci]` | validate documents; stale references; CI re-evaluation |
 | `war run <slot> -- <cmd>` | resources (§12.3) |
-| `war init`, `war upgrade [--dry-run]` | set up; migrate any 1.0-era repository (§15) |
+| `war init`, `war upgrade [--dry-run] [--from <kind>]` | set up; migrate any 1.0-era repository (§15); convert a Beads, OpenSpec or Spec Kit source (§13.1) |
 
 The CLI is the interface. MCP serves `war_ask` for workers, and, for a harness with no shell (`war mcp --all`), the same verbs with the same output. It serves no signing tool.
 

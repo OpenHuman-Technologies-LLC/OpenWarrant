@@ -581,7 +581,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         ));
     }
     // #515: answers given on this work become its `Decisions:`.
-    crate::ask::fold_decisions(repo, &id, &o.rel)?;
+    crate::ask::fold_decisions(repo, &id, if o.foreign { "" } else { &o.rel })?;
     let s = Subject::new(repo, &idx, o)?;
     let Some(performer) = s.performer() else {
         return Err(Refusal::new(
@@ -609,7 +609,11 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         config,
         id: id.clone(),
         rel: o.rel.clone(),
-        text: std::fs::read_to_string(repo.root.join(&o.rel)).unwrap_or_default(),
+        text: if o.foreign {
+            o.doc.render()
+        } else {
+            std::fs::read_to_string(repo.root.join(&o.rel)).unwrap_or_default()
+        },
         base: base.clone(),
     });
     let results = s.evaluate(
@@ -677,7 +681,13 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if let Some(u) = spent.as_ref().and_then(usage::event_value) {
                 e = e.with("usage", &u);
             }
-            close(repo, &id, &o.rel, &e, &format!("{id}: done {title}"))?;
+            close(
+                repo,
+                &id,
+                if o.foreign { "" } else { &o.rel },
+                &e,
+                &format!("{id}: done {title}"),
+            )?;
             Ok(Reply::ok(Some(&id), format!("{id} done\n{meter}")))
         }
         State::Waiting => {
@@ -887,7 +897,11 @@ pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
         let e = stamp(Event::new("dropped", &id), me)
             .with("title", &title)
             .with("why", why.trim());
-        let rel = if o.here { o.rel.as_str() } else { "" };
+        let rel = if o.here && !o.foreign {
+            o.rel.as_str()
+        } else {
+            ""
+        };
         close(repo, &id, rel, &e, &format!("{id}: dropped {title}"))?;
         Ok(Reply::ok(Some(&id), format!("{id} dropped")))
     };

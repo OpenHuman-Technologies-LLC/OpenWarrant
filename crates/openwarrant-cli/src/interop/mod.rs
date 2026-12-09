@@ -22,6 +22,7 @@
 
 pub mod adapters;
 pub mod beads;
+pub mod f2;
 pub mod openspec;
 pub mod speckit;
 pub mod table;
@@ -77,11 +78,29 @@ impl Fault {
     }
 }
 
+/// Where paths are shown from: a repository's root, or a root alone (a 2.0
+/// repository, which has no 1.x [`Repository`]).
+pub trait Base {
+    fn base(&self) -> &Utf8Path;
+}
+
+impl Base for Repository {
+    fn base(&self) -> &Utf8Path {
+        &self.root
+    }
+}
+
+impl Base for Utf8PathBuf {
+    fn base(&self) -> &Utf8Path {
+        self
+    }
+}
+
 /// `path` as a message shows it: relative to the repository root when it is
 /// inside it.
 #[must_use]
-pub fn shown(repo: &Repository, path: &Utf8Path) -> String {
-    path.strip_prefix(&repo.root)
+pub fn shown(repo: &impl Base, path: &Utf8Path) -> String {
+    path.strip_prefix(repo.base())
         .map_or_else(|_| path.to_string(), ToString::to_string)
 }
 

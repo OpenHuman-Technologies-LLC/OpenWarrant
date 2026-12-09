@@ -310,7 +310,7 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
             .collect();
         let mut ids: HashMap<&str, &str> = HashMap::new();
         let mut docs = 0;
-        for o in open.iter().filter(|o| o.here) {
+        for o in open.iter().filter(|o| o.here && !o.foreign) {
             docs += 1;
             if let Err(r) = o.doc.validate(true) {
                 problems.push(format!("{}: {}: {}", o.rel, r.code, r.detail));
@@ -326,7 +326,7 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
         }
         let (stale_refs, count) = if refs {
             let mut files = repo.tracked(&["*.md"])?;
-            for o in open.iter().filter(|o| o.here) {
+            for o in open.iter().filter(|o| o.here && !o.foreign) {
                 if !files.contains(&o.rel) {
                     files.push(o.rel.clone());
                 }

@@ -190,6 +190,13 @@ enum Cmd {
         /// Carry 1.x sign-off across as `sign` (needs keys in [signers]).
         #[arg(long)]
         keep_signing: bool,
+        /// Convert once: the open work of a `beads`, `openspec` or `speckit`
+        /// source into `work/*.md` (#523).
+        #[arg(long, value_name = "KIND")]
+        from: Option<String>,
+        /// With `--from`: the source, when no `[[import]]` of that kind names it.
+        #[arg(long, value_name = "PATH", requires = "from")]
+        path: Option<String>,
     },
     #[command(hide = true)]
     Mcp {
@@ -257,6 +264,10 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
         Ok(r) => r,
         Err(r) => return verbs::refused(r),
     };
+    match crate::interop::f2::load(root, repo.ns(), &repo.config) {
+        Ok(docs) => repo.imported = docs,
+        Err(faults) => return crate::interop::f2::refused(&faults),
+    }
     repo.usage = Utf8Path::from_path(root)
         .is_some_and(crate::session_usage::enabled)
         .then_some(crate::session_usage::spent_since);
@@ -630,10 +641,15 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
         Cmd::Check { no_refs } => match Repo::open(&root) {
-            Ok(repo) => {
-                let more = openwarrant_docs::used(&repo).then_some(openwarrant_docs::stale as _);
-                ("check", openwarrant_doc::refs::check(&repo, !no_refs, more))
-            }
+            Ok(mut repo) => match crate::interop::f2::load(&root, repo.ns(), &repo.config) {
+                Ok(docs) => {
+                    repo.imported = docs;
+                    let more =
+                        openwarrant_docs::used(&repo).then_some(openwarrant_docs::stale as _);
+                    ("check", openwarrant_doc::refs::check(&repo, !no_refs, more))
+                }
+                Err(faults) => ("check", crate::interop::f2::refused(&faults)),
+            },
             Err(r) => ("check", verbs::refused(r)),
         },
         Cmd::Docs { check, views } => match Repo::open(&root) {
@@ -703,8 +719,18 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         Cmd::Hook { kind, harness } => return hook(&root, &kind, &harness),
         Cmd::Sign { signer, list, yes } => ("sign", sign(&root, signer, list, yes)),
         Cmd::Upgrade {
+            from: Some(kind),
+            path,
+            dry_run,
+            ..
+        } => (
+            "upgrade",
+            crate::upgrade::from(&root, &kind, path.as_deref(), dry_run),
+        ),
+        Cmd::Upgrade {
             dry_run,
             keep_signing,
+            ..
         } => (
             "upgrade",
             crate::upgrade::run(

@@ -8,6 +8,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- Format 2.0 importers (#523): Beads, OpenSpec and Spec Kit work as documents. `[[import]] kind = "beads"|"openspec"|"speckit"`
+  `path = "..."` in `openwarrant.toml` reads a source in place: its open items show in `war ls`, `take` and `done` work on
+  them (a task becomes a `[[done.prove]]` `agent` claim, or a `cmd` where it says ``run `cmd` ``; a Beads `blocks` becomes
+  `after`), the duplicate and `owns` checks cover them, and only `refs/ow` is written, never the foreign files.
+  `war upgrade --from <kind> [--path P] [--dry-run]` converts once, writing `work/*.md` in one commit. Ids are derived
+  from the source ids, so the record stays attached. The 1.x refusals carry over, each naming its rule and writing
+  nothing: a custom Beads status, an unmapped type, label or dependency, an unknown field with a value, a dangling
+  `blocks`, a malformed task list, a folder that is neither format, an unknown kind. Plant 427.
+
 - `war sign` for Format 2.0 repositories (FORMAT-2.0 §9.2, §9.3): one sitting, one confirmation, one signature. It
   gathers every open document whose `[start] sign` (over its bytes) or `[done] sign` (over the finished tree, once
   nothing else is left) names the signer, shows them on one screen, asks once, and makes one batch commit signed by
