@@ -31,7 +31,11 @@ dbw() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u OPENWARRANT_VERBOSE OPENWARRANT
     "$DB_WAR" --root "$DB_R" "$@" </dev/null; }
 db_id() { python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["id"])'; }
 db_state() { dbw --json view show "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["ticket"]["state"])'; }
-db_ms() { date +%s%3N; }
+# Milliseconds on a monotonic clock (CLOCK_BOOTTIME), for durations: the wall
+# clock (`date`) can be stepped backwards by NTP on a CI VM mid-test, which made
+# a 2 s foreground run read as 1612 ms (#511). Wall time only where a run logs
+# its own start, for the diagnostic.
+db_ms() { if [[ -r /proc/uptime ]]; then awk '{printf "%d\n", $1 * 1000}' /proc/uptime; else date +%s%3N; fi; }
 db_runs() { if [[ -f "$DB_T/count" ]]; then wc -l < "$DB_T/count" | tr -d ' '; else echo 0; fi; }
 # The run record of the one background run, while there is one.
 db_record() { ls "$DB_R"/.git/openwarrant/done-test/run-*.json 2>/dev/null | grep -v '\.result\.json$' | head -n 1; }
@@ -239,15 +243,20 @@ else
 fi
 # Off, a slow test runs in the foreground: no running line, it waits for the result.
 DB_R="$DB_T/off"
-sed -i 's/^done_test = .*/done_test = "sleep 2"/' "$DB_R/openwarrant.toml"
+# The test logs each run's start and end (ms), outside the work tree, so a
+# pass that came too soon says whether this command ran, when, and for how
+# long (#511: once in CI it passed after 1379 ms).
+printf 'echo "start $(date +%%s%%3N) $(cut -d\\  -f1 /proc/uptime) $$" >> "%s"\nsleep 2\necho "end $(date +%%s%%3N) $(cut -d\\  -f1 /proc/uptime) $$" >> "%s"\n' "$DB_T/off-runs" "$DB_T/off-runs" > "$DB_T/sleep2.sh"
+sed -i "s|^done_test = .*|done_test = \"sh $DB_T/sleep2.sh\"|" "$DB_R/openwarrant.toml"
 echo d > "$DB_R/changed.txt"
 DB_ID6=$(dbw --json create "Off" | db_id)
 dbw start "$DB_ID6" >/dev/null 2>&1
+DB_PRE=$(cat "$DB_T/off-runs" 2>/dev/null | tr '\n' ',')
 DB_0=$(db_ms); DB_OUT=$(dbw done "$DB_ID6" 2>&1); DB_S=$?; DB_MS=$(( $(db_ms) - DB_0 ))
 if [[ $DB_S -eq 0 && $DB_MS -ge 2000 ]] && ! grep -q running <<<"$DB_OUT" && [[ -z "$(db_record)" ]]; then
     db_ok "off, it runs in the foreground" "${DB_MS} ms, ticked, no background run"
 else
-    db_fail "off, it runs in the foreground" "exit $DB_S, ${DB_MS} ms: $(tr '\n' '|' <<<"$DB_OUT" | cut -c1-200)"
+    db_fail "off, it runs in the foreground" "exit $DB_S, ${DB_MS} ms, done began at $DB_0; runs before done: [${DB_PRE}] all runs: [$(tr '\n' ',' < "$DB_T/off-runs" 2>/dev/null)] cached: [$(ls "$DB_R"/.git/openwarrant/done-test/ 2>/dev/null | tr '\n' ' ' | cut -c1-120)]: $(tr '\n' '|' <<<"$DB_OUT" | cut -c1-200)"
 fi
 
 # A done_test that takes the build slot itself runs inside the background
