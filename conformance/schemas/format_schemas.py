@@ -565,8 +565,12 @@ def main():
     )
     # A schema that could not be loaded leaves its key mapped to None: every
     # instance of it then fails by name instead of the run stopping.
+    # The Format 2.0 schemas (schemas/format/2/) are valid and say prose wins
+    # here, like the rest; their instances are plant 422's (the conformance
+    # cases, and every verb's real --json output).
     validators = {e["key"]: (Draft202012Validator(contents[e["$id"]], registry=resources)
-                             if e["$id"] in contents else None) for e in normative}
+                             if e["$id"] in contents else None)
+                  for e in normative if not e["schema"].startswith("format/2/")}
     counts = {key: [0, 0] for key in validators}
 
     # ---- 3. instances.
