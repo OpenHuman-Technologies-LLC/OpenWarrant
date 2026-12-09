@@ -158,9 +158,20 @@ enum Cmd {
         #[arg(long, value_name = "NS")]
         namespace: Option<String>,
     },
-    /// Human only; a later stage. Hidden: no default command names it (#512).
+    /// Human only: sign everything waiting on you, in one batch (§9.2).
+    /// Hidden: no default command names it (#512).
     #[command(hide = true)]
-    Sign,
+    Sign {
+        /// The signer (default: the one whose listed key your agent holds).
+        #[arg(long = "as", value_name = "NAME")]
+        signer: Option<String>,
+        /// Print what is waiting and sign nothing.
+        #[arg(long, visible_alias = "dry-run")]
+        list: bool,
+        /// Do not ask on the terminal; your agent still confirms (ssh-add -c).
+        #[arg(long)]
+        yes: bool,
+    },
     /// Move a 1.x repository to 2.0 in one commit.
     Upgrade {
         /// Print every change and write nothing.
@@ -545,13 +556,33 @@ fn upgrade1(args: Vec<OsString>, root: &Path) -> ExitCode {
     print("upgrade", &r, cli.json)
 }
 
-fn later(what: &str) -> Reply {
-    Reply::not(
-        2,
-        "v2.later",
-        None,
-        format!("war {what}: coming in a later stage of Format 2.0"),
-    )
+/// `war sign`: human only, so it is here and nowhere in [`exec`], which the
+/// MCP server serves (§14: it serves no signing tool). The confirmation is
+/// asked on the terminal, on stderr, so `--json` stays one envelope.
+fn sign(root: &Path, signer: Option<String>, list: bool, yes: bool) -> Reply {
+    use std::io::{BufRead as _, IsTerminal as _, Write as _};
+    if std::env::var_os(openwarrant_doc::verify::MARK).is_some() {
+        let line = "verify.read-only: war sign refused inside a blind verifier";
+        return Reply::not(1, "verify.read-only", None, line);
+    }
+    let repo = match Repo::open(root) {
+        Ok(r) => r,
+        Err(r) => return verbs::refused(r),
+    };
+    let a = verbs::SignArgs {
+        signer,
+        list,
+        yes,
+        terminal: std::io::stdin().is_terminal(),
+    };
+    let mut confirm = |screen: &str| {
+        eprint!("{screen}sign these with your key? [y/N] ");
+        let _ = std::io::stderr().flush();
+        let mut answer = String::new();
+        let _ = std::io::stdin().lock().read_line(&mut answer);
+        matches!(answer.trim(), "y" | "Y" | "yes")
+    };
+    verbs::sign(&repo, &a, &lease::detect(), &mut confirm)
 }
 
 fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
@@ -647,7 +678,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             ("answer", answer_exec(&root, &id, &choice.join(" "), owner))
         }
         Cmd::Hook { kind, harness } => return hook(&root, &kind, &harness),
-        Cmd::Sign => ("sign", later("sign")),
+        Cmd::Sign { signer, list, yes } => ("sign", sign(&root, signer, list, yes)),
         Cmd::Upgrade {
             dry_run,
             keep_signing,

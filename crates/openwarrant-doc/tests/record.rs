@@ -811,6 +811,163 @@ fn a_sign_condition_verifies_the_key_and_the_covered_hash() {
     );
 }
 
+/// A batch commit (§9.2) with `msg`, signed with `key`'s scratch file, or
+/// unsigned with None. `war sign` asks the signer's agent instead.
+fn batch_commit(r: &Repo, msg: &str, key: Option<&Key>) -> String {
+    let empty = sh(sealed("git", &r.work(), &r.home())
+        .args(["mktree"])
+        .stdin(std::process::Stdio::null()));
+    let mut c = sealed("git", &r.work(), &r.home());
+    c.args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+    match key {
+        Some(k) => {
+            c.arg("-c")
+                .arg(format!("user.signingkey={}", k.private.display()))
+                .args(["-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen"])
+                .args(["commit-tree", "-S"]);
+        }
+        None => {
+            c.args(["commit-tree", "--no-gpg-sign"]);
+        }
+    }
+    c.args([&empty, "-m", msg.trim_end()]);
+    sh(&mut c)
+}
+
+/// The `signed` event `war sign` appends for one item of `batch`, with
+/// `parent` as its extra parent (the batch itself, unless forged).
+fn via_batch(r: &Repo, id: &str, phase: &str, covers: &str, batch: &str, parent: &str) {
+    let e = Event::new("signed", id)
+        .with("phase", phase)
+        .with("covers", covers)
+        .with("by", "owner")
+        .with("batch", batch);
+    record::append_with(&r.git, id, &e, Some(parent)).unwrap();
+}
+
+#[test]
+fn a_batch_signature_counts_only_for_what_it_lists() {
+    let r = repo();
+    let owner = key(&r, "owner");
+    let stranger = key(&r, "stranger");
+    let config: toml::Table = format!("[signers]\nowner = [{:?}]\n", owner.public)
+        .parse()
+        .unwrap();
+    let signers = sign::signers(&config);
+    let blob = r.git.blob_of(&r.work().join("work/a.md")).unwrap();
+    let tree = r.git.tree_of("HEAD").unwrap();
+    let check = |id: &str, signers: &Signers| {
+        let evs = record::events(&r.git, id).unwrap();
+        sign::evaluate(&r.git, &evs, signers, "owner", Phase::Start, Some(&blob))
+    };
+    let item = |id: &str, phase: &str, covers: &str| format!("item: {id} | {phase} | {covers}");
+    let msg = |by: &str, items: &[String]| {
+        format!(
+            "{}\nby: {by}\nat: 2026-12-09T00:00:00Z\n{}\n",
+            sign::BATCH,
+            items.join("\n")
+        )
+    };
+
+    // PASS: one signed batch lists two documents; each event names it and
+    // takes it as a parent. The batch is not an event, and the PASS
+    // survives the archive fold.
+    let good = batch_commit(
+        &r,
+        &msg(
+            "owner",
+            &[
+                item("OW-B001", "start", &blob),
+                item("OW-B009", "done", &tree),
+            ],
+        ),
+        Some(&owner),
+    );
+    via_batch(&r, "OW-B001", "start", &blob, &good, &good);
+    via_batch(&r, "OW-B009", "done", &tree, &good, &good);
+    let (o, why, _) = check("OW-B001", &signers);
+    assert_eq!(o, Outcome::Pass, "{why}");
+    let evs = record::events(&r.git, "OW-B009").unwrap();
+    let done = sign::evaluate(&r.git, &evs, &signers, "owner", Phase::Done, Some(&tree));
+    assert_eq!(done.0, Outcome::Pass, "{}", done.1);
+    assert_eq!(
+        kinds(&record::events(&r.git, "OW-B001").unwrap()),
+        ["signed"]
+    );
+    assert!(
+        !r.raw(&good).contains("ow-event"),
+        "the batch is one commit, not an event"
+    );
+    record::fold(&r.git, "OW-B001").unwrap();
+    assert_eq!(
+        check("OW-B001", &signers).0,
+        Outcome::Pass,
+        "after the fold"
+    );
+
+    // Refusals: the batch lists another hash, another id, another phase.
+    let cases = [
+        ("OW-B002", item("OW-B002", "start", &tree)),
+        ("OW-B003", item("OW-B999", "start", &blob)),
+        ("OW-B004", item("OW-B004", "done", &blob)),
+    ];
+    for (id, listed) in cases {
+        let b = batch_commit(&r, &msg("owner", &[listed]), Some(&owner));
+        via_batch(&r, id, "start", &blob, &b, &b);
+        let (o, why, code) = check(id, &signers);
+        assert_eq!(
+            (o, code),
+            (Outcome::Fail, Some("sign.batch-mismatch")),
+            "{id}: {why}"
+        );
+    }
+
+    // Refusal: the batch names another signer than the event.
+    let b = batch_commit(
+        &r,
+        &msg("lead", &[item("OW-B008", "start", &blob)]),
+        Some(&owner),
+    );
+    via_batch(&r, "OW-B008", "start", &blob, &b, &b);
+    let (o, _, code) = check("OW-B008", &signers);
+    assert_eq!((o, code), (Outcome::Fail, Some("sign.batch-mismatch")));
+
+    // Refusal: signed by a key not listed for the owner.
+    let b = batch_commit(
+        &r,
+        &msg("owner", &[item("OW-B005", "start", &blob)]),
+        Some(&stranger),
+    );
+    via_batch(&r, "OW-B005", "start", &blob, &b, &b);
+    let (o, _, code) = check("OW-B005", &signers);
+    assert_eq!((o, code), (Outcome::Fail, Some("sign.unlisted-key")));
+
+    // Refusal: `batch:` names a good batch that is not a parent of the event.
+    let b = batch_commit(
+        &r,
+        &msg("owner", &[item("OW-B006", "start", &blob)]),
+        Some(&owner),
+    );
+    via_batch(&r, "OW-B006", "start", &blob, &b, &good);
+    let (o, why, code) = check("OW-B006", &signers);
+    assert_eq!(
+        (o, code),
+        (Outcome::Fail, Some("sign.batch-mismatch")),
+        "{why}"
+    );
+    assert!(why.contains("not a parent"), "{why}");
+
+    // Refusal: an unsigned batch.
+    let b = batch_commit(&r, &msg("owner", &[item("OW-B007", "start", &blob)]), None);
+    via_batch(&r, "OW-B007", "start", &blob, &b, &b);
+    let (o, _, code) = check("OW-B007", &signers);
+    assert_eq!((o, code), (Outcome::Fail, Some("sign.unsigned")));
+
+    // UNKNOWN, never PASS, with no signer configured, even over a good batch.
+    let (o, _, code) = check("OW-B001", &Signers::new());
+    assert_eq!((o, code), (Outcome::Unknown, None));
+}
+
 // ── Derived state (§7.1) ───────────────────────────────────────────────────
 
 fn cond(kind: &str, outcome: Outcome) -> CondResult {

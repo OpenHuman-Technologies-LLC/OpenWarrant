@@ -8,6 +8,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- `war sign` for Format 2.0 repositories (FORMAT-2.0 §9.2, §9.3): one sitting, one confirmation, one signature. It
+  gathers every open document whose `[start] sign` (over its bytes) or `[done] sign` (over the finished tree, once
+  nothing else is left) names the signer, shows them on one screen, asks once, and makes one batch commit signed by
+  the signer's own ssh-agent through git (`key::<public key>`; the tool never reads a private key). Each document's
+  chain gets an unsigned `signed` event with `batch:` and the batch as a parent, so the batch survives the archive
+  fold. `--list` signs nothing; with no terminal it refuses unless `--yes`; `--as` picks the signer, otherwise the one
+  whose listed key the agent holds. A reader accepts a batch only when it is a parent, is signed by a listed key of
+  `by`, and lists exactly that id, phase and hash (`sign.batch-mismatch`). Human only: MCP serves no signing tool.
+  Plant 426.
 - The lean surface (#532), for Format 2.0 repositories. What a model is given on every turn is capped by plant 419:
   `war mcp` serves `war_ask` and `war_prompt` in 842 bytes of tool list (was ten tools in 5,890) and one line of
   instructions; `war mcp --all` adds the verbs for a harness with no shell; the agent block is 310 bytes and points at
