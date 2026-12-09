@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwarrant.dev/schemas/format/2/report/refusal.json",
+  "title": "OpenWarrant Format 2.0: a verb that did not succeed",
+  "description": "Hand-written and normative for docs/format/FORMAT-2.0.md section 14 and crates/openwarrant-cli/src/v2.rs (`envelope`). Where this schema and the prose disagree, the prose wins and this schema is the defect. The shape of every reply with a non-zero exit status, for any verb: exit 1 is a refusal or a failed condition (severity error), exit 2 is UNKNOWN (severity unknown: the work could not be judged, which is never a failure and never a pass, FORMAT-2.0 section 4.1). There is exactly one diagnostic. Its `rule` is the stable code (`work.unknown-id`, `done.fail`, `new.similar`, ...); `message` is the reply's first line, which starts with the code; `result.text` holds the whole reply.",
+  "allOf": [
+    {
+      "$ref": "envelope.json"
+    }
+  ],
+  "type": "object",
+  "properties": {
+    "exit_code": {
+      "minimum": 1
+    },
+    "verdict": {
+      "const": "not_ready"
+    },
+    "diagnostics": {
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "properties": {
+          "rule": {
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "exit_code": {
+        "const": 2
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "counts": {
+        "properties": {
+          "unknown": {
+            "const": 1
+          },
+          "error": {
+            "const": 0
+          },
+          "pass": {
+            "const": 0
+          },
+          "worst": {
+            "const": "unknown"
+          }
+        }
+      },
+      "diagnostics": {
+        "items": {
+          "properties": {
+            "severity": {
+              "const": "unknown"
+            }
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "counts": {
+        "properties": {
+          "error": {
+            "const": 1
+          },
+          "unknown": {
+            "const": 0
+          },
+          "pass": {
+            "const": 0
+          },
+          "worst": {
+            "const": "error"
+          }
+        }
+      },
+      "diagnostics": {
+        "items": {
+          "properties": {
+            "severity": {
+              "const": "error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

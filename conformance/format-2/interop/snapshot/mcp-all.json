@@ -1,0 +1,264 @@
+{
+  "tools": [
+    {
+      "description": "Answer a worker's pending question.",
+      "inputSchema": {
+        "properties": {
+          "choice": {
+            "description": "An option's number or label, or free text.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "owner": {
+            "description": "The owner chose this.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "choice"
+        ],
+        "type": "object"
+      },
+      "name": "war_answer"
+    },
+    {
+      "description": "Ask the user a question; blocks until it is answered.",
+      "inputSchema": {
+        "properties": {
+          "for": {
+            "description": "\"human\": only the owner may answer.",
+            "type": "string"
+          },
+          "header": {
+            "type": "string"
+          },
+          "multi": {
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          },
+          "recommended": {
+            "description": "An option's label.",
+            "type": "string"
+          },
+          "resume": {
+            "description": "A question already asked.",
+            "type": "string"
+          },
+          "wait": {
+            "description": "How long to block, e.g. 20m.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "war_ask"
+    },
+    {
+      "description": "Run [done]; close the work, or say what fails or waits.",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "description": "Default: the work this session holds.",
+            "type": "string"
+          },
+          "json": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "war_done"
+    },
+    {
+      "description": "Close work as dropped, with the reason.",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "why"
+        ],
+        "type": "object"
+      },
+      "name": "war_drop"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "Finished work, matching words, or one id's events.",
+      "inputSchema": {
+        "properties": {
+          "full": {
+            "type": "boolean"
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "query": {
+            "description": "Words to match, or one id for its events.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "name": "war_log"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "Open work, its state, and the next ready item.",
+      "inputSchema": {
+        "properties": {
+          "full": {
+            "type": "boolean"
+          },
+          "graph": {
+            "type": "boolean"
+          },
+          "json": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "war_ls"
+    },
+    {
+      "description": "Write a work document and take it.",
+      "inputSchema": {
+        "properties": {
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "distinct": {
+            "description": "Why this is not a duplicate.",
+            "type": "string"
+          },
+          "done": {
+            "description": "Commands that must pass.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "owns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "name": "war_new"
+    },
+    {
+      "description": "Claude Code's --permission-prompt-tool.",
+      "inputSchema": {
+        "properties": {
+          "input": {},
+          "tool_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_name"
+        ],
+        "type": "object"
+      },
+      "name": "war_prompt"
+    },
+    {
+      "description": "Workers' pending questions, and who answers them.",
+      "inputSchema": {
+        "properties": {
+          "json": {
+            "type": "boolean"
+          },
+          "wait": {
+            "description": "Block this long, e.g. 20m, until there is one.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "war_questions"
+    },
+    {
+      "description": "Take open work; returns the document.",
+      "inputSchema": {
+        "properties": {
+          "full": {
+            "description": "Reprint what this session was already given.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "json": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "war_take"
+    }
+  ]
+}

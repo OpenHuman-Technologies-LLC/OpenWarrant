@@ -11,12 +11,21 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// A case is a directory named `NNN-name`; anything else beside them (such
+/// as `interop/`, the outward snapshots) is not a case. A numbered directory
+/// missing its `expected.json` still fails loudly in `run`.
+fn is_case(p: &Path) -> bool {
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let b = name.as_bytes();
+    p.is_dir() && b.len() > 4 && b[..3].iter().all(u8::is_ascii_digit) && b[3] == b'-'
+}
+
 fn cases() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/format-2");
     let mut dirs: Vec<_> = std::fs::read_dir(root)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.is_dir())
+        .filter(|p| is_case(p))
         .collect();
     dirs.sort();
     dirs

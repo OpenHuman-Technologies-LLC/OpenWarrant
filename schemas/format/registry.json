@@ -293,6 +293,111 @@
       "schema": "format/1.0/ticket.json",
       "$id": "https://openwarrant.dev/schemas/format/1.0/ticket.json",
       "authority": "normative"
+    },
+    {
+      "key": "format-2-header",
+      "id": "openwarrant/2#header",
+      "schema": "format/2/header.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/header.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-answer",
+      "id": "openwarrant/2#report-answer",
+      "schema": "format/2/report/answer.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/answer.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-ask",
+      "id": "openwarrant/2#report-ask",
+      "schema": "format/2/report/ask.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/ask.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-check",
+      "id": "openwarrant/2#report-check",
+      "schema": "format/2/report/check.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/check.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-done",
+      "id": "openwarrant/2#report-done",
+      "schema": "format/2/report/done.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/done.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-drop",
+      "id": "openwarrant/2#report-drop",
+      "schema": "format/2/report/drop.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/drop.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-envelope",
+      "id": "openwarrant/2#report-envelope",
+      "schema": "format/2/report/envelope.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/envelope.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-init",
+      "id": "openwarrant/2#report-init",
+      "schema": "format/2/report/init.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/init.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-log",
+      "id": "openwarrant/2#report-log",
+      "schema": "format/2/report/log.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/log.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-ls",
+      "id": "openwarrant/2#report-ls",
+      "schema": "format/2/report/ls.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/ls.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-new",
+      "id": "openwarrant/2#report-new",
+      "schema": "format/2/report/new.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/new.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-questions",
+      "id": "openwarrant/2#report-questions",
+      "schema": "format/2/report/questions.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/questions.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-refusal",
+      "id": "openwarrant/2#report-refusal",
+      "schema": "format/2/report/refusal.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/refusal.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-take",
+      "id": "openwarrant/2#report-take",
+      "schema": "format/2/report/take.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/take.json",
+      "authority": "normative"
+    },
+    {
+      "key": "format-2-report-upgrade",
+      "id": "openwarrant/2#report-upgrade",
+      "schema": "format/2/report/upgrade.json",
+      "$id": "https://openwarrant.dev/schemas/format/2/report/upgrade.json",
+      "authority": "normative"
     }
   ]
 }
