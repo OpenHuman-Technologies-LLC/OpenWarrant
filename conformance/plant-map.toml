@@ -685,6 +685,16 @@ paths = [
 plants = ["423-docs-blocks.sh", "424-docs-extract.sh", "425-docs-safety.sh"]
 
 [[rule]]
+name = "the interop surface (#534)"
+paths = [
+    "schemas/format/2/**", "docs/format/INTEROP.md", "docs/format/FORMAT-2.0.md",
+    "conformance/format-2/**", "crates/openwarrant-doc/src/lib.rs",
+    "crates/openwarrant-doc/src/verbs.rs", "crates/openwarrant-doc/src/record.rs",
+    "crates/openwarrant-cli/src/v2.rs", "crates/openwarrant-cli/src/mcp/v2.rs",
+]
+plants = ["182-format-schemas.sh", "422-interop-snapshot.sh"]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]

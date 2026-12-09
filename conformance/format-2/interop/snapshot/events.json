@@ -1,0 +1,19 @@
+{
+  "header-line": "ow-event: ",
+  "separator": ": ",
+  "types": [
+    "created",
+    "edited",
+    "started",
+    "result",
+    "review",
+    "signed",
+    "question-decision",
+    "done",
+    "dropped",
+    "superseded",
+    "reopened"
+  ],
+  "key": "1*( ALPHA / DIGIT / \"-\" / \".\" )",
+  "value": "*( VCHAR / SP )"
+}

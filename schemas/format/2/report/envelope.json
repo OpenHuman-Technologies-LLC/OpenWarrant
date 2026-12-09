@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openwarrant.dev/schemas/format/2/report/envelope.json",
+  "title": "OpenWarrant Format 2.0: the oh.war/report/v1 envelope every verb's --json prints",
+  "description": "Hand-written and normative for docs/format/FORMAT-2.0.md section 14 and crates/openwarrant-cli/src/v2.rs (`envelope`). Where this schema and the prose disagree, the prose wins and this schema is the defect. One JSON object on stdout, whatever the verb and whatever the outcome. `result.text` is exactly what the verb prints without --json, byte for byte; `result.id` is the work item or question the reply is about, or null. A 2.0 verb gives no further structure: state is read from `result.text` (docs/format/INTEROP.md). Unknown members are allowed: a reader ignores what it does not know. The exit status of the process equals `exit_code`.",
+  "type": "object",
+  "required": [
+    "schema",
+    "command",
+    "diagnostics",
+    "notes",
+    "counts",
+    "verdict",
+    "verdict_line",
+    "exit_code",
+    "result"
+  ],
+  "properties": {
+    "schema": {
+      "const": "oh.war/report/v1"
+    },
+    "command": {
+      "type": "string",
+      "minLength": 1
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": [
+        "pass",
+        "warn",
+        "unknown",
+        "error",
+        "worst"
+      ],
+      "properties": {
+        "pass": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "worst": {
+          "enum": [
+            "pass",
+            "warn",
+            "unknown",
+            "error"
+          ]
+        }
+      }
+    },
+    "verdict": {
+      "enum": [
+        "well_formed",
+        "not_ready"
+      ]
+    },
+    "verdict_line": {
+      "type": "string"
+    },
+    "exit_code": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "text",
+        "id"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "severity",
+        "rule",
+        "file",
+        "message",
+        "remedy"
+      ],
+      "properties": {
+        "severity": {
+          "enum": [
+            "error",
+            "unknown",
+            "warn"
+          ]
+        },
+        "rule": {
+          "type": "string"
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "remedy": {
+          "type": [
+            "object",
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

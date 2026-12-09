@@ -17,6 +17,18 @@ Notable changes to OpenWarrant. Format loosely follows
   `[docs]` in `openwarrant.toml`, `war check` also reports `krate::item` and `pkg.func` references that are gone.
   Plants 423-425.
 
+- Outward interop for Format 2.0 (#534): other tools can read OpenWarrant, and what they read cannot change by
+  accident. `schemas/format/2/header.json` is the JSON Schema of a document's header (unknown keys allowed; the
+  refusals it cannot express are named in its `$comment`), and `schemas/format/2/report/` holds the
+  `oh.war/report/v1` envelope, the refusal shape and one schema per verb (`new`, `take`, `done`, `ls`, `log`, `drop`,
+  `check`, `questions`, `answer`, `ask`, `init`, `upgrade`), all registered in `schemas/format/registry.json`.
+  `docs/format/INTEROP.md` is the page for an integrator: documents, state, the record with plain git, and MCP, with
+  examples that run. Plant 422 validates every conformance header, each verb's real `--json` and every event in a real
+  record, runs the page's examples, and pins the header schema, the report schemas, the tool lists of `war mcp` and
+  `war mcp --all` and the event grammar under `conformance/format-2/interop/`: it fails on a removed key, tool,
+  parameter or event type, a type change or a newly required field, unless `conformance/format-2/interop/VERSION` is
+  bumped in the same change.
+
 - The lean surface (#532), for Format 2.0 repositories. What a model is given on every turn is capped by plant 419:
   `war mcp` serves `war_ask` and `war_prompt` in 842 bytes of tool list (was ten tools in 5,890) and one line of
   instructions; `war mcp --all` adds the verbs for a harness with no shell; the agent block is 310 bytes and points at
