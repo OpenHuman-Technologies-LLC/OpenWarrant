@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.12] — 2026-12-09
+
 ### Added
 
 - Format 2.0 importers (#523): Beads, OpenSpec and Spec Kit work as documents. `[[import]] kind = "beads"|"openspec"|"speckit"`
