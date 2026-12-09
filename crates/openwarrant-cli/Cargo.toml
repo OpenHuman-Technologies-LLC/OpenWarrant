@@ -69,6 +69,8 @@ openwarrant-compiler = { path = "../openwarrant-compiler", version = "1.0.0" }
 openwarrant-core = { path = "../openwarrant-core", version = "1.0.0" }
 # Format 2.0 (#517): the reader, the record and the verbs; `src/v2.rs` only formats.
 openwarrant-doc = { path = "../openwarrant-doc", version = "1.0.0" }
+# The docs module (#519): `war docs`, and `war check`'s symbol references.
+openwarrant-docs = { path = "../openwarrant-docs", version = "1.0.0" }
 camino = { workspace = true }
 ureq = { workspace = true }
 clap = { workspace = true }

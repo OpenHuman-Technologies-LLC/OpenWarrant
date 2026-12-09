@@ -151,6 +151,16 @@ enum Cmd {
         #[arg(long)]
         no_refs: bool,
     },
+    /// Refresh the generated blocks in committed markdown (runs their commands).
+    #[command(hide = true)]
+    Docs {
+        /// Write nothing: fail on a stale block or a changed example.
+        #[arg(long)]
+        check: bool,
+        /// Write the board, graph and changelog into DIR instead.
+        #[arg(long, value_name = "DIR", conflicts_with = "check")]
+        views: Option<PathBuf>,
+    },
     /// Set up this repository for 2.0.
     Init {
         #[arg(long, value_name = "N")]
@@ -589,8 +599,21 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
         Cmd::Check { no_refs } => match Repo::open(&root) {
-            Ok(repo) => ("check", openwarrant_doc::refs::check(&repo, !no_refs)),
+            Ok(repo) => {
+                let more = openwarrant_docs::used(&repo).then_some(openwarrant_docs::stale as _);
+                ("check", openwarrant_doc::refs::check(&repo, !no_refs, more))
+            }
             Err(r) => ("check", verbs::refused(r)),
+        },
+        Cmd::Docs { check, views } => match Repo::open(&root) {
+            Ok(repo) => (
+                "docs",
+                match views {
+                    Some(dir) => openwarrant_docs::views(&repo, &dir),
+                    None => openwarrant_docs::docs(&repo, check),
+                },
+            ),
+            Err(r) => ("docs", verbs::refused(r)),
         },
         Cmd::Init { format, namespace } => match format {
             Some(f) if f != 2 => {

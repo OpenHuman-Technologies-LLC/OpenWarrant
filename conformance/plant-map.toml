@@ -676,6 +676,15 @@ paths = [
 plants = ["419-lean-surface.sh", "420-one-wait-one-call.sh", "421-usage-meter.sh"]
 
 [[rule]]
+name = "the docs module (#519)"
+paths = [
+    "crates/openwarrant-docs/**", "crates/openwarrant-doc/src/refs.rs",
+    "crates/openwarrant-doc/src/eval.rs", "crates/openwarrant-cli/src/v2.rs",
+    "conformance/format-2/lib.sh", "docs/format/DOCS-MODULE.md",
+]
+plants = ["423-docs-blocks.sh", "424-docs-extract.sh", "425-docs-safety.sh"]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]

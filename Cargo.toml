@@ -6,6 +6,7 @@ members = [
     "crates/openwarrant-agent",
     "crates/openwarrant-cli",
     "crates/openwarrant-doc",
+    "crates/openwarrant-docs",
     "xtask",
 ]
 

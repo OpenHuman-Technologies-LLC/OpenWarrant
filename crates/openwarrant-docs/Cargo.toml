@@ -1,0 +1,23 @@
+[package]
+name = "openwarrant-docs"
+description = "Format 2.0 docs module: generated blocks, extraction, examples, symbol references and views."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# FORMAT-2.0 §12.2 (#519). `war` depends on it; openwarrant-doc never does.
+
+[dependencies]
+openwarrant-doc = { path = "../openwarrant-doc", version = "1.0.0" }
+serde_json = { workspace = true }
+toml = { workspace = true }
+# Reads Rust source without running anything. Both are already in Cargo.lock,
+# for the derive macros; `span-locations` gives byte ranges into the source.
+syn = { version = "=3.0.3", default-features = false, features = ["full", "parsing", "printing", "clone-impls"] }
+proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
