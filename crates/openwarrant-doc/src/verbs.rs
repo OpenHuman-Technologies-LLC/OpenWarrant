@@ -14,7 +14,7 @@
 
 use crate::lease::{self, Session, Took};
 use crate::record::{self, Event, PassCache, Recorded};
-use crate::sign::Signers;
+use crate::sign::{self, Signers};
 use crate::usage::{self, Budget};
 use crate::work::{Index, Open, Repo, utc};
 use crate::{
@@ -405,6 +405,49 @@ impl<'a> Subject<'a> {
     }
 }
 
+/// One open document read without running anything: `[start]`, and
+/// `[done]` over the finished tree with that tree when it can wait on
+/// someone else and the work was taken (what tells `waiting` from `taken`).
+struct Read {
+    start: Vec<CondResult>,
+    done: Option<(String, Vec<CondResult>)>,
+}
+
+impl Subject<'_> {
+    fn read(&self, me: &Session) -> Result<Read, Refusal> {
+        let (repo, o) = (self.repo, self.o);
+        let lease_root = lease::lease(&repo.git, self.id)?
+            .map(|(l, _)| l.worktree)
+            .filter(|w| w.exists());
+        let root = lease_root.or_else(|| o.here.then(|| repo.root.clone()));
+        let at = root.as_deref().unwrap_or(&repo.root);
+        let (me, performer) = (who(me), self.performer().unwrap_or(""));
+        let head_tree = repo.git.tree_of("HEAD").ok();
+        let start = self.evaluate(
+            Phase::Start,
+            at,
+            head_tree.as_deref(),
+            &me,
+            performer,
+            None,
+            None,
+        );
+        let waits = o
+            .doc
+            .phase(Phase::Done)
+            .is_some_and(|t| ["sign", "review", "ci"].iter().any(|k| t.contains_key(*k)));
+        let done_tree = match (&root, waits && self.performer().is_some()) {
+            (Some(r), true) => crate::Git::new(r).work_tree().ok(),
+            _ => None,
+        };
+        let done = done_tree.map(|t| {
+            let d = self.evaluate(Phase::Done, at, Some(&t), &me, performer, None, None);
+            (t, d)
+        });
+        Ok(Read { start, done })
+    }
+}
+
 /// §7.1 for one open document, without running anything.
 fn state_of(open: &[Open], s: &Subject, me: &Session) -> Result<Derived, Refusal> {
     let (repo, o) = (s.repo, s.o);
@@ -412,35 +455,8 @@ fn state_of(open: &[Open], s: &Subject, me: &Session) -> Result<Derived, Refusal
         .iter()
         .any(|x| x.doc.header.get("supersedes").and_then(Value::as_str) == Some(s.id));
     let held = lease::held(&repo.git, s.id)?;
-    let lease_root = lease::lease(&repo.git, s.id)?
-        .map(|(l, _)| l.worktree)
-        .filter(|w| w.exists());
-    let root = lease_root.or_else(|| o.here.then(|| repo.root.clone()));
-    let at = root.as_deref().unwrap_or(&repo.root);
-    let (me, performer) = (who(me), s.performer().unwrap_or(""));
-    let head_tree = repo.git.tree_of("HEAD").ok();
-    let start = s.evaluate(
-        Phase::Start,
-        at,
-        head_tree.as_deref(),
-        &me,
-        performer,
-        None,
-        None,
-    );
-    // [done] is read only when it waits on someone else, and the work was
-    // taken: it is what tells `waiting` from `taken`.
-    let waits = o
-        .doc
-        .phase(Phase::Done)
-        .is_some_and(|t| ["sign", "review", "ci"].iter().any(|k| t.contains_key(*k)));
-    let done_tree = match (&root, waits && s.performer().is_some()) {
-        (Some(r), true) => crate::Git::new(r).work_tree().ok(),
-        _ => None,
-    };
-    let done = done_tree
-        .as_deref()
-        .map(|t| s.evaluate(Phase::Done, at, Some(t), &me, performer, None, None));
+    let Read { start, done } = s.read(me)?;
+    let done = done.map(|(_, d)| d);
     Ok(derive(&Facts {
         events: &s.events,
         superseded,
@@ -874,6 +890,116 @@ pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
         let rel = if o.here { o.rel.as_str() } else { "" };
         close(repo, &id, rel, &e, &format!("{id}: dropped {title}"))?;
         Ok(Reply::ok(Some(&id), format!("{id} dropped")))
+    };
+    run().unwrap_or_else(refused)
+}
+
+// ── sign (human only; never served over MCP) ───────────────────────────────
+
+/// How `war sign` was asked.
+pub struct SignArgs {
+    /// The signer; otherwise the one whose listed key the agent holds.
+    pub signer: Option<String>,
+    /// Print the batch and sign nothing: the request half.
+    pub list: bool,
+    /// Sign without asking on the terminal (the agent still confirms).
+    pub yes: bool,
+    /// Stdin is a terminal a person can answer on.
+    pub terminal: bool,
+}
+
+/// Whether a `sign` result names `name` (`"owner"` or `"a|b"`).
+fn names(r: &CondResult, name: &str) -> bool {
+    r.kind == "sign" && r.subject.split('|').any(|n| n.trim() == name)
+}
+
+/// Everything waiting on `name` (§9.2): each open document's `[start]`
+/// over its blob, and its `[done]` over the finished tree when nothing but
+/// someone else's act is left, wherever a `sign` naming `name` is not PASS.
+fn waiting_on(repo: &Repo, name: &str, me: &Session) -> Result<Vec<sign::Item>, Refusal> {
+    let idx = repo.index()?;
+    let (open, _) = repo.open_docs(&idx)?;
+    let mut items = Vec::new();
+    for o in &open {
+        let Some(id) = o.doc.id().filter(|_| o.doc.validate(true).is_ok()) else {
+            continue;
+        };
+        let s = Subject::new(repo, &idx, o)?;
+        let read = s.read(me)?;
+        let item = |phase, covers: &str| sign::Item {
+            id: id.to_owned(),
+            title: o.doc.title().unwrap_or("").to_owned(),
+            phase,
+            covers: covers.to_owned(),
+        };
+        let unsigned = |r: &CondResult| names(r, name) && r.outcome != Outcome::Pass;
+        if let Some(blob) = &s.blob
+            && read.start.iter().any(unsigned)
+        {
+            items.push(item(Phase::Start, blob));
+        }
+        if let Some((tree, done)) = &read.done {
+            let rest: Vec<CondResult> = done.iter().filter(|r| !unsigned(r)).cloned().collect();
+            if done.iter().any(unsigned) && state_after_done(&rest) != State::Taken {
+                items.push(item(Phase::Done, tree));
+            }
+        }
+    }
+    Ok(items)
+}
+
+/// `war sign`: one sitting, one confirmation, one signature (§9.2).
+pub fn sign(
+    repo: &Repo,
+    a: &SignArgs,
+    me: &Session,
+    confirm: &mut dyn FnMut(&str) -> bool,
+) -> Reply {
+    let mut run = || -> Result<Reply, Refusal> {
+        let signers = repo.signers();
+        let agent = if a.list && a.signer.is_some() {
+            None
+        } else {
+            Some(sign::agent_keys()?)
+        };
+        let (name, key) = sign::choose(&signers, agent.as_deref(), a.signer.as_deref())?;
+        let items = waiting_on(repo, &name, me)?;
+        if items.is_empty() {
+            return Ok(Reply::ok(None, format!("nothing waits on {name}")));
+        }
+        let mut screen = format!("{} waiting on {name}:\n", items.len());
+        for i in &items {
+            let short = &i.covers[..i.covers.len().min(12)];
+            let _ = writeln!(
+                screen,
+                "  {}  {:<5}  {short}  {}",
+                i.id,
+                i.phase.key(),
+                i.title
+            );
+        }
+        if a.list {
+            screen.push_str("signed nothing (--list)\n");
+            return Ok(Reply::ok(None, screen));
+        }
+        if !a.yes && !a.terminal {
+            return Err(Refusal::new(
+                "sign.not-a-terminal",
+                "stdin is not a terminal to confirm on; run war sign in one, or --yes",
+            ));
+        }
+        if !a.yes && !confirm(&screen) {
+            return Err(Refusal::new("sign.declined", "signed nothing"));
+        }
+        let batch = sign::sign_batch(&repo.git, &name, &key, &utc(lease::now()), &items)?;
+        Ok(Reply::ok(
+            None,
+            format!(
+                "{name} signed {} in one batch {}",
+                items.len(),
+                &batch[..batch.len().min(12)]
+            ),
+        ))
     };
     run().unwrap_or_else(refused)
 }

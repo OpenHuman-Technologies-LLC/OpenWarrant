@@ -125,6 +125,18 @@ fn chain_ref(id: &str) -> String {
 /// Append an event to `refs/ow/<id>`; the new event commit's id. Refused
 /// for a document whose chain is already in the archive (`record.closed`).
 pub fn append(git: &Git, id: &str, event: &Event) -> Result<String, Refusal> {
+    append_with(git, id, event, None)
+}
+
+/// [`append`], the event commit taking `extra` as its last parent: a
+/// `signed` event's batch (§9.2), kept reachable by the chain and, once
+/// folded, by the archive. Readers walk first parents only.
+pub fn append_with(
+    git: &Git,
+    id: &str,
+    event: &Event,
+    extra: Option<&str>,
+) -> Result<String, Refusal> {
     let r = chain_ref(id);
     let msg = event.render();
     for _ in 0..RETRIES {
@@ -135,7 +147,7 @@ pub fn append(git: &Git, id: &str, event: &Event) -> Result<String, Refusal> {
                 format!("{id} is closed; its chain is archived"),
             );
         }
-        let parents: Vec<&str> = old.iter().map(String::as_str).collect();
+        let parents: Vec<&str> = old.iter().map(String::as_str).chain(extra).collect();
         let new = git.commit(&parents, &msg)?;
         if git.swap(&r, &new, old.as_deref())? {
             return Ok(new);
@@ -185,7 +197,17 @@ pub fn events(git: &Git, id: &str) -> Result<Vec<Recorded>, Refusal> {
         None => archived(git, id)?
             .ok_or_else(|| Refusal::new("record.not-fetched", format!("no record of {id} here")))?,
     };
-    let out = git.output(&["log", "--reverse", "-z", "--format=%H%n%B", &head], None)?;
+    let out = git.output(
+        &[
+            "log",
+            "--first-parent",
+            "--reverse",
+            "-z",
+            "--format=%H%n%B",
+            &head,
+        ],
+        None,
+    )?;
     if !out.status.success() {
         return refuse(
             "git",
@@ -198,6 +220,10 @@ pub fn events(git: &Git, id: &str) -> Result<Vec<Recorded>, Refusal> {
         .filter(|c| !c.is_empty())
         .filter_map(|c| {
             let (oid, msg) = c.split_once('\n')?;
+            // A batch (§9.2) is a parent of its events, never an event.
+            if msg.starts_with(crate::sign::BATCH) {
+                return None;
+            }
             Some(Recorded {
                 oid: oid.to_owned(),
                 event: Event::parse(msg),

@@ -8,6 +8,16 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- `war sign` for Format 2.0 repositories (FORMAT-2.0 §9.2, §9.3): one sitting, one confirmation, one signature. It
+  gathers every open document whose `[start] sign` (over its bytes) or `[done] sign` (over the finished tree, once
+  nothing else is left) names the signer, shows them on one screen, asks once, and makes one batch commit signed by
+  the signer's own ssh-agent through git (`key::<public key>`; the tool never reads a private key). Each document's
+  chain gets an unsigned `signed` event with `batch:` and the batch as a parent, so the batch survives the archive
+  fold. `--list` signs nothing; with no terminal it refuses unless `--yes`; `--as` picks the signer, otherwise the one
+  whose listed key the agent holds. A reader accepts a batch only when it is a parent, is signed by a listed key of
+  `by`, and lists exactly that id, phase and hash (`sign.batch-mismatch`). Human only: MCP serves no signing tool.
+  Plant 426.
+
 - The docs module (#519, FORMAT-2.0 §12.2, `docs/format/DOCS-MODULE.md`), in the new crate
   `crates/openwarrant-docs`, which the core never depends on. `war docs` refreshes `<!-- ow:gen … -->` blocks in
   tracked markdown: `run=` a command's stdout, `extract=` a declaration and its doc comment (Rust, Python, TypeScript,
