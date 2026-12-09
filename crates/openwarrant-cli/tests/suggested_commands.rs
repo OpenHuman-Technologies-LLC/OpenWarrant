@@ -383,9 +383,10 @@ fn every_suggested_command_in_the_source_parses_as_printed() {
             .into_iter()
             // `war {command}`: a command built at run time, not a suggestion.
             .filter(|(_, span, _)| !span["war ".len()..].starts_with('{'))
-            // `war init --format 2` is answered by the 2.0 front end
-            // (`v2::intercept`) before this parser sees it.
-            .filter(|(_, span, _)| span != "war init --format 2")
+            // `war init --format 2` and `war upgrade` are answered by the 2.0
+            // front end (`v2::intercept`) before this parser sees them, in a
+            // 1.x repository too (#512).
+            .filter(|(_, span, _)| span != "war init --format 2" && span != "war upgrade")
             // `war schemas` exists only in a build with the `schema` feature.
             .filter(|(_, span, _)| {
                 cfg!(feature = "schema")
