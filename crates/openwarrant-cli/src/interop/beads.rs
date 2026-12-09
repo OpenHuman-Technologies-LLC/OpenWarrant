@@ -47,6 +47,9 @@ use crate::diagnostic::Diagnostic;
 use crate::repo::{RepoError, Repository};
 use crate::ticket::{Store, Ticket};
 
+/// The kind: `[[import]] kind` and `war upgrade --from`.
+pub const KIND: &str = "beads";
+
 /// `beads:` in `imported_from`.
 pub const PREFIX: &str = "beads:";
 
@@ -138,6 +141,22 @@ fn note_stamp(ts: &str) -> String {
 
 /// Read `path` and map every issue in it, or name every fault.
 pub fn read(repo: &Repository, store: &Store, path: &Utf8Path) -> Result<Import, Vec<Fault>> {
+    read_with(
+        repo,
+        path,
+        &|k| store.definition.fields.refuse_type(k),
+        &|l| store.definition.fields.refuse_label(l),
+    )
+}
+
+/// [`read`] with the type and label policy given: each says why a value is
+/// refused, or `None`. A 2.0 repository has no ticket profile.
+pub fn read_with(
+    repo: &impl super::Base,
+    path: &Utf8Path,
+    refuse_type: &dyn Fn(&str) -> Option<String>,
+    refuse_label: &dyn Fn(&str) -> Option<String>,
+) -> Result<Import, Vec<Fault>> {
     let file = super::shown(repo, path);
     let bytes = crate::vfs::read(path).map_err(|e| {
         vec![Fault::new(
@@ -258,7 +277,7 @@ pub fn read(repo: &Repository, store: &Store, path: &Utf8Path) -> Result<Import,
         };
         let kind = text(o, "issue_type");
         if let Some(k) = &kind
-            && let Some(why) = store.definition.fields.refuse_type(k)
+            && let Some(why) = refuse_type(k)
         {
             faults.push(fault(
                 "beads.type-unmapped",
@@ -287,7 +306,7 @@ pub fn read(repo: &Repository, store: &Store, path: &Utf8Path) -> Result<Import,
                          [a-z0-9_-], 1 to 40)"
                     ),
                 ));
-            } else if let Some(why) = store.definition.fields.refuse_label(l) {
+            } else if let Some(why) = refuse_label(l) {
                 faults.push(fault("beads.label-unmapped", format!("{id}: {why}")));
             } else {
                 labels.insert(l.to_owned());

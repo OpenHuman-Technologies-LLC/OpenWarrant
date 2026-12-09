@@ -51,6 +51,10 @@ pub struct Repo {
     /// How a harness session's usage is read ([`crate::usage`]); None reads
     /// none.
     pub usage: Option<crate::usage::Reader>,
+    /// Documents read from another tool's files, kept where they are (#523):
+    /// open beside `work/*.md`, never written. The reader of those files
+    /// lives in the CLI; this is the seam it hands them through.
+    pub imported: Vec<Doc>,
 }
 
 /// An open document and where it was read.
@@ -63,6 +67,9 @@ pub struct Open {
     pub here: bool,
     /// The `work/<id>` branch it was read from, when not from this checkout.
     pub branch: Option<String>,
+    /// Read from another tool's files ([`Repo::imported`]): no file of ours
+    /// to rewrite, remove or validate.
+    pub foreign: bool,
 }
 
 /// Work files that do not read, by path, with why.
@@ -89,6 +96,7 @@ impl Repo {
             git: Git::new(root),
             config,
             usage: None,
+            imported: Vec::new(),
         })
     }
 
@@ -203,9 +211,28 @@ impl Repo {
                         rel,
                         here: true,
                         branch: None,
+                        foreign: false,
                     });
                 }
                 Err(r) => faults.push((rel, r)),
+            }
+        }
+        for doc in &self.imported {
+            let Some(id) = doc.id() else { continue };
+            if seen.insert(id.to_owned()) {
+                docs.push(Open {
+                    rel: format!(
+                        "import:{}",
+                        doc.header
+                            .get("ext")
+                            .and_then(|e| e.get("import")?.get("source")?.as_str())
+                            .unwrap_or(&doc.slug)
+                    ),
+                    doc: doc.clone(),
+                    here: true,
+                    branch: None,
+                    foreign: true,
+                });
             }
         }
         let branches = self.git.run(
@@ -248,6 +275,7 @@ impl Repo {
                     rel: (*path).to_owned(),
                     here: false,
                     branch: Some(branch.to_owned()),
+                    foreign: false,
                 });
             }
         }

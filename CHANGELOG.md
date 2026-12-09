@@ -8,6 +8,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Added
 
+- Format 2.0 importers (#523): Beads, OpenSpec and Spec Kit work as documents. `[[import]] kind = "beads"|"openspec"|"speckit"`
+  `path = "..."` in `openwarrant.toml` reads a source in place: its open items show in `war ls`, `take` and `done` work on
+  them (a task becomes a `[[done.prove]]` `agent` claim, or a `cmd` where it says ``run `cmd` ``; a Beads `blocks` becomes
+  `after`), the duplicate and `owns` checks cover them, and only `refs/ow` is written, never the foreign files.
+  `war upgrade --from <kind> [--path P] [--dry-run]` converts once, writing `work/*.md` in one commit. Ids are derived
+  from the source ids, so the record stays attached. The 1.x refusals carry over, each naming its rule and writing
+  nothing: a custom Beads status, an unmapped type, label or dependency, an unknown field with a value, a dangling
+  `blocks`, a malformed task list, a folder that is neither format, an unknown kind. Plant 427.
+
 - The lean surface (#532), for Format 2.0 repositories. What a model is given on every turn is capped by plant 419:
   `war mcp` serves `war_ask` and `war_prompt` in 842 bytes of tool list (was ten tools in 5,890) and one line of
   instructions; `war mcp --all` adds the verbs for a harness with no shell; the agent block is 310 bytes and points at

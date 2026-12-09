@@ -1598,3 +1598,129 @@ mod tests {
         assert_eq!(signing_lines(t), vec![1]);
     }
 }
+
+// ── convert once (#523) ────────────────────────────────────────────────────
+
+/// `war upgrade --from <kind> [--path P] [--dry-run]` in a 2.0 repository:
+/// the open Beads, OpenSpec or Spec Kit work as `work/*.md` documents, in one
+/// commit. The source is the kind's `[[import]]` entry unless `--path` names
+/// one. Ids are derived from the source's, so a document already written or
+/// already closed is left alone. Refused, writing nothing, by the readers'
+/// rules.
+#[must_use]
+pub fn from(root: &Path, kind: &str, path: Option<&str>, dry_run: bool) -> Reply {
+    use crate::interop::f2;
+    let Ok(repo) = openwarrant_doc::work::Repo::open(root) else {
+        return fail(1, "upgrade.no-config", "no readable openwarrant.toml here");
+    };
+    if !openwarrant_doc::work::is_format2(root) {
+        return fail(
+            1,
+            "import.not-format-2",
+            "this repository is on 1.x; `war upgrade` moves it to 2.0 first, and `war admin import` reads these formats into 1.x",
+        );
+    }
+    if !f2::KINDS.contains(&kind) {
+        return f2::refused(&[crate::interop::Fault::new(
+            "import.kind-unknown",
+            kind,
+            0,
+            format!("kind {kind:?} is not one of {}", f2::KINDS.join(", ")),
+        )]);
+    }
+    let chosen = match path {
+        Some(p) => p.to_owned(),
+        None => match f2::sources(&repo.config) {
+            Ok(s) => match s.into_iter().find(|s| s.kind == kind) {
+                Some(s) => s.path,
+                None => {
+                    return fail(
+                        1,
+                        "import.no-source",
+                        format!("no [[import]] of kind {kind} in openwarrant.toml; give --path"),
+                    );
+                }
+            },
+            Err(f) => return f2::refused(&f),
+        },
+    };
+    let docs = match f2::read(root, repo.ns(), kind, &chosen) {
+        Ok((d, _)) => d,
+        Err(f) => return f2::refused(&f),
+    };
+    let idx = match repo.index() {
+        Ok(i) => i,
+        Err(r) => return verbs::refused(r),
+    };
+    let mut p = Plan::default();
+    let dir = repo.work_dir().to_owned();
+    for mut doc in docs {
+        let id = doc.id().unwrap_or_default().to_owned();
+        let title = doc.title().unwrap_or_default().to_owned();
+        if idx.archived.contains_key(&id) && !idx.chains.contains(&id) {
+            p.lines
+                .push(format!("keep {id}: already closed in the record"));
+            continue;
+        }
+        let mut rel = format!("{dir}/{}.md", doc.slug);
+        match Doc::read(&root.join(&rel)) {
+            Ok(old) if old.id() == Some(id.as_str()) => {
+                p.lines.push(format!("keep {rel}: {id} is already here"));
+                continue;
+            }
+            _ if root.join(&rel).exists() => {
+                doc.slug = format!("{}-{}", doc.slug, id.to_ascii_lowercase());
+                rel = format!("{dir}/{}.md", doc.slug);
+            }
+            _ => {}
+        }
+        p.lines.push(format!("write {rel}: {id} {title}"));
+        p.writes.push((rel, Some(doc.render())));
+    }
+    let lines: String = p.lines.iter().map(|l| format!("{l}\n")).collect();
+    if dry_run {
+        return Reply::ok(
+            None,
+            format!("{lines}dry run: {} changes; nothing written\n", p.changes()),
+        );
+    }
+    if p.writes.is_empty() {
+        return Reply::ok(None, format!("{lines}nothing to convert\n"));
+    }
+    let dirty = match dirty_paths(root) {
+        Ok(d) => d,
+        Err(e) => return fail(2, "upgrade.git", e),
+    };
+    let mine: Vec<String> = dirty
+        .into_iter()
+        .filter(|d| p.writes.iter().any(|(w, _)| w == d))
+        .collect();
+    if !mine.is_empty() {
+        return refuse_dirty(&mine);
+    }
+    if let Err(r) = openwarrant_doc::capture::apply(root, &p.writes) {
+        return fail(1, "upgrade.io", r.detail);
+    }
+    let paths: Vec<&str> = p.writes.iter().map(|(w, _)| w.as_str()).collect();
+    match openwarrant_doc::Git::new(root).commit_paths(&paths, &format!("war upgrade: from {kind}"))
+    {
+        Ok(true) => {
+            let sha = git_out(root, &["rev-parse", "--short", "HEAD"])
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            Reply::ok(
+                None,
+                format!(
+                    "{lines}converted {} documents in commit {sha}; undo: git revert {sha}\n",
+                    p.writes.len()
+                ),
+            )
+        }
+        _ => Reply::not(
+            1,
+            "upgrade.commit",
+            None,
+            format!("{lines}upgrade.commit: git commit refused; the changes are in the tree\n"),
+        ),
+    }
+}

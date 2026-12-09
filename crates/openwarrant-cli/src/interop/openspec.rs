@@ -136,7 +136,7 @@ fn named_line(line: &str) -> Option<(&'static str, String)> {
 
 /// Read the OpenSpec folder at `root` (already located).
 #[must_use]
-pub fn read(repo: &Repository, root: &Utf8Path) -> Tree {
+pub fn read(repo: &impl super::Base, root: &Utf8Path) -> Tree {
     let mut tree = Tree {
         kind: KIND,
         root: root.to_owned(),

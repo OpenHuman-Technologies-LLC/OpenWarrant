@@ -676,6 +676,16 @@ paths = [
 plants = ["419-lean-surface.sh", "420-one-wait-one-call.sh", "421-usage-meter.sh"]
 
 [[rule]]
+name = "Format 2.0 importers (#523)"
+paths = [
+    "crates/openwarrant-cli/src/interop/**", "conformance/fixtures/interop/**",
+    "crates/openwarrant-cli/src/upgrade.rs", "crates/openwarrant-cli/src/v2.rs",
+    "crates/openwarrant-doc/src/work.rs", "crates/openwarrant-doc/src/verbs.rs",
+    "crates/openwarrant-doc/src/refs.rs", "conformance/format-2/lib.sh",
+]
+plants = ["427-import-2.sh"]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]

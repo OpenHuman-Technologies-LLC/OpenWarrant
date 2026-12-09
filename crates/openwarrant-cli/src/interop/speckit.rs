@@ -193,7 +193,7 @@ fn summary(plan: &str) -> String {
 
 /// Read the Spec Kit folder of features at `root` (already located).
 #[must_use]
-pub fn read(repo: &Repository, root: &Utf8Path) -> Tree {
+pub fn read(repo: &impl super::Base, root: &Utf8Path) -> Tree {
     let mut tree = Tree {
         kind: KIND,
         root: root.to_owned(),
