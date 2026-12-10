@@ -101,6 +101,10 @@ fn git(root: &Path) -> Command {
     let mut c = Command::new("git");
     c.arg("-C").arg(root);
     c.env_remove("SSH_AUTH_SOCK").env_remove("SSH_AGENT_PID");
+    // No optional locks: a `git status` that refreshed the index's stat data
+    // rewrote `.git/index` as a side effect, so `--dry-run` wrote (plant 405).
+    // A write (`add`, `commit`) still takes the locks it needs.
+    c.env("GIT_OPTIONAL_LOCKS", "0");
     c.stdin(Stdio::null());
     c
 }
@@ -1691,6 +1695,59 @@ mod tests {
         assert_eq!(s["casey"], vec!["ssh-ed25519 AAAAkey".to_owned()]);
         assert_eq!(s["ops"], vec!["ssh-ed25519 AAAAkey".to_owned()]);
         assert_eq!(s.len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The status a dry run reads leaves `.git/index` byte for byte; the same
+    /// status with optional locks on rewrites it (plant 405).
+    #[test]
+    fn the_status_a_dry_run_reads_leaves_the_index_alone() {
+        let dir = std::env::temp_dir().join(format!("ow-upgrade-locks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sh = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .env_remove("SSH_AUTH_SOCK")
+                .env_remove("SSH_AGENT_PID")
+                .env_remove("GIT_OPTIONAL_LOCKS")
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        sh(&["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+        sh(&["add", "-A"]);
+        sh(&["commit", "-qm", "seed"]);
+        // The same bytes with another mtime: a status that may refresh the
+        // index's stat data rewrites it.
+        let when =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options()
+            .write(true)
+            .open(dir.join("a.txt"))
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+        let index = dir.join(".git/index");
+        let before = std::fs::read(&index).unwrap();
+        assert_eq!(dirty_paths(&dir).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            std::fs::read(&index).unwrap(),
+            before,
+            "the read rewrote .git/index"
+        );
+        sh(&["status", "--porcelain"]);
+        assert_ne!(
+            std::fs::read(&index).unwrap(),
+            before,
+            "the refusal: optional locks on, it is rewritten"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

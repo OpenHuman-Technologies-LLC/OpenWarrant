@@ -6,6 +6,15 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `war upgrade --dry-run` wrote `.git/index`: its `git status` refreshed the index's stat data as a side effect, so a
+  dry run rewrote the index (same entries, new stat data) and touched the git directory. Every git read in `war upgrade`
+  now runs with optional locks off (`GIT_OPTIONAL_LOCKS=0`). Plant 405 saw the write only when a minute turned between
+  its two listings, through the `..` line of `ls -la .git/hooks`, which is how the full gate's tickets shard caught
+  it and the fast gate did not. It now compares every path under `.git` (type, mode, size, mtime) and refuses a
+  planted mtime-only change to `.git/index`.
+
 ## [1.0.0-alpha.12] — 2026-12-09
 
 ### Added
