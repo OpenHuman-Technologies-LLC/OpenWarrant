@@ -136,3 +136,9 @@ next-work-stop decision, and keep required old rules until the affected writer
 stops. Harness updates apply before the next affected tool action; hard
 permission revocations and limits come first. Keep progress durable when
 interrupted.
+
+<!-- openwarrant:begin -->
+Work items are `work/*.md` (OpenWarrant 2.0), handled by the `war` CLI: `ls`, `take <id>`,
+`new "<title>" --owns <glob> --done "<test>"`, `done`, `drop <id> "<why>"`.
+`war done` runs the checks; it refuses changes outside `owns`, and a worker's own verdict.
+<!-- openwarrant:end -->

@@ -1,1 +1,0 @@
-{"case":"FOOTER07-schema","dialect":"rc3","passed":true,"observed":{"parse":"refused","diagnostic":{"code":"schema-unsupported","severity":"error","message":"Declared schema does not match the selected dialect","span":[479,622]}},"source_ref":"conformance/sdk/document/wrong-schema.md"}

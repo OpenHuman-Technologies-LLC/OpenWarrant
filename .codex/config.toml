@@ -1,0 +1,9 @@
+# openwarrant:begin (war installs this block; war upgrade replaces or removes it)
+[features]
+default_mode_request_user_input = true
+
+[mcp_servers.openwarrant]
+command = "war"
+args = ["mcp"]
+tool_timeout_sec = 600
+# openwarrant:end

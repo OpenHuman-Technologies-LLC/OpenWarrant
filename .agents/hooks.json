@@ -1,0 +1,16 @@
+{
+  "openwarrant-ask": {
+    "PreToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "war hook ask antigravity",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

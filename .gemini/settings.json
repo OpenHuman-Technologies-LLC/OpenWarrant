@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "ask_user",
+        "hooks": [
+          {
+            "name": "openwarrant-ask",
+            "type": "command",
+            "command": "war hook ask gemini",
+            "timeout": 600000
+          }
+        ]
+      }
+    ]
+  },
+  "mcpServers": {
+    "openwarrant": {
+      "command": "war",
+      "args": [
+        "mcp"
+      ],
+      "timeout": 600000
+    }
+  }
+}

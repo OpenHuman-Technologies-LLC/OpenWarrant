@@ -1,1 +1,0 @@
-{"case":"T02-duplicate-key","dialect":"rc3","passed":true,"observed":{"parse":"refused","diagnostic":{"code":"source-invalid","severity":"error","message":"duplicate key `revision` in document root","span":[577,578]}},"source_ref":"conformance/sdk/document/duplicate-key.md"}
