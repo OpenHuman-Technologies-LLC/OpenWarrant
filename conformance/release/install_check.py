@@ -101,15 +101,14 @@ def extract_source(data,destination):
                 raise ValueError('Unsupported SDK source member')
             names.add(path);members.append(member)
         required={'crates/openwarrant-core/Cargo.toml','conformance/sdk/document/minimal-rc3.md',
-                  '.claude/skills/openwarrant/LICENSE.mattpocock','.claude/skills/openwarrant/references/sdk-artifacts.md',
+                  '.claude/skills/war-grill/LICENSE.mattpocock',
                   'docs/sas/drafts/1.0.0-rc.3/format-contract.md','docs/sas/drafts/1.0.0-rc.2/format-contract.md',
                   'conformance/sdk/cli/README.md','conformance/skills/check_skills.py'}
         if not required.issubset(names):raise ValueError('Required canonical source components missing')
         source.extractall(destination,members=members,filter='data')
     # These exact dependencies caught the original relocation defect. The complete
     # canonical workspace also retains the remaining source context.
-    pairs=[('.claude/skills/openwarrant/references/sdk-artifacts.md','../../../../conformance/sdk/cli/README.md'),
-           ('docs/sas/drafts/1.0.0-rc.3/format-contract.md','../1.0.0-rc.2/format-contract.md'),
+    pairs=[('docs/sas/drafts/1.0.0-rc.3/format-contract.md','../1.0.0-rc.2/format-contract.md'),
            ('docs/sas/drafts/1.0.0-rc.3/sdk-contract.md','../../../../conformance/sdk/cli/README.md')]
     for page,target in pairs:
         file=destination/page

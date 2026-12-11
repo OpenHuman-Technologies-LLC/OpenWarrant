@@ -3,10 +3,12 @@
 OpenWarrant defines a document standard and SDK for describing work, recording
 results and assessing assurance. It compiles required documents; LAMU and other
 providers can enrich context; apps and harnesses run workflows; it integrates
-with existing agent guidance. For a prompt using `war` as an OpenWarrant intent
-cue, read the [war router](.claude/skills/war/SKILL.md). Bare `war` means a
+with existing agent guidance. This repository is on 1.x: for a prompt using
+`war` as an OpenWarrant intent cue, use the commands below. Bare `war` means a
 read-only overview; explicit execution requests permit scoped unverified work
-subject to named gates.
+subject to named gates. The plugin's [war skill](.claude/skills/war/SKILL.md)
+describes Format 2.0 work documents, which this repository reaches with
+`war upgrade`.
 
 ## Read the context the task needs
 

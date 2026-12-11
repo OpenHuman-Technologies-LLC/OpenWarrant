@@ -916,12 +916,10 @@ observed. It never refuses anything. `[warrants] hints = false` in
 
 ### Harness bridges
 
-- **The `TaskCompleted` hook** (`.claude/hooks/task-completed.sh`, in the
-  plugin's `hooks.json`): when Claude Code marks one of its tasks completed
-  and the task's subject or description names an item, it runs `war admin bridge
-  claude-tasks --event - --apply`. It exits 0 on every path and writes
-  nothing on stdout, so it never holds a task; a task naming nothing does
-  nothing. Long-running checks run inside the hook's own timeout.
+- **A `TaskCompleted` hook** can pipe Claude Code's event to `war admin bridge
+  claude-tasks --event - --apply`: a task whose subject or description names an
+  item ticks it, and a task naming nothing does nothing. The plugin shipped
+  such a hook in 1.x; it is retired with the 1.x plugin.
 - **`war admin bridge claude-tasks`** reads a Claude Code task list: `--dir`,
   `--file`, or `~/.claude/tasks/$CLAUDE_CODE_TASK_LIST_ID/` (Claude Code
   keeps one directory per list there; its hook input names `task_id`,

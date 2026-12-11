@@ -2,8 +2,10 @@
 # After the harness compacts its context, the next call is full (#484).
 #
 # A repeat `war status` by one session prints `unchanged (<digest>)`. Once the
-# harness has compacted, the model no longer holds what was printed, so the
-# plugin runs `war admin seen --reset` and the next call must print in full.
+# harness has compacted, the model no longer holds what was printed, so a
+# compaction hook runs `war admin seen --reset` for its session (1.x) and the
+# next call must print in full. (The 2.0 plugin's loader forgets the same way
+# on compaction; plant 73 tests it.)
 #
 # Each claim beside its refusal:
 # - After `--reset`, the next status is the full answer.
@@ -12,8 +14,10 @@
 # - A reset with no record is silent and exits 0.
 # - `war admin cleanup --apply` removes records untouched for over 7 days.
 #   Refused: a recent record stays, and the dry run removes nothing.
-# - The Claude Code hook (matcher `compact`) resets the session named on its
-#   stdin; with no session on stdin it does nothing.
+# - A reset names its session by CLAUDE_CODE_SESSION_ID, as the retired 1.x
+#   compact hook passed it: another session's reset leaves this one alone.
+# - The 2.0 plugin's hooks.json runs its loader on `compact`, and the opencode
+#   plugin 1.x init installs resets on session.compaction.ended.
 
 echo "== a reset makes the next call full; pruning removes only old records (#484) =="
 unset OPENWARRANT_SESSION_ID KATANA_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID OPENCODE_SESSION_ID OPENCODE
@@ -64,34 +68,32 @@ else
     sr_fail "a reset with no record is silent" "rc=$SR_RC out=$SR_OUT noenv=$SR_NOENV"
 fi
 
-# ---- the Claude Code hook ------------------------------------------------------------
-SR_HOOK="$REPO_ROOT/.claude/hooks/reset-seen.sh"
-sr_hook() { # JSON: the hook's stdin, in the fixture
-    (cd "$SR_T/repo" && PATH="$(dirname "$SR_WAR"):$PATH" "${SR_ENV[@]}" bash "$SR_HOOK" <<<"$1" 2>&1)
+# ---- a reset names its session, as the compact hook passed it -------------------------
+sr_hook() { # <session>: what the 1.x compact hook ran for the session on its stdin
+    (cd "$SR_T/repo" && "${SR_ENV[@]}" CLAUDE_CODE_SESSION_ID="$1" "$SR_WAR" admin seen --reset </dev/null 2>&1)
 }
 # The session id Claude Code sends is the one `war` reads from CLAUDE_CODE_SESSION_ID.
 sr_cc() { (cd "$SR_T/repo" && "${SR_ENV[@]}" CLAUDE_CODE_SESSION_ID=cc-1 "$SR_WAR" "$@" </dev/null 2>&1); }
 sr_cc status >/dev/null
 SR_CC2=$(sr_cc status)
-SR_H1=$(sr_hook '{"session_id":"cc-other","cwd":"'"$SR_T/repo"'","source":"compact"}')
+SR_H1=$(sr_hook cc-other)
 SR_CC3=$(sr_cc status)
-SR_H2=$(sr_hook '{"cwd":"'"$SR_T/repo"'","source":"compact"}')
-SR_CC4=$(sr_cc status)
-SR_H3=$(sr_hook '{"session_id":"cc-1","cwd":"'"$SR_T/repo"'","source":"compact"}')
+SR_H3=$(sr_hook cc-1)
 SR_CC5=$(sr_cc status)
-if [[ "$SR_CC2" == "status: unchanged ("* && "$SR_CC3" == "status: unchanged ("* && "$SR_CC4" == "status: unchanged ("* \
-    && -z "$SR_H1$SR_H2$SR_H3" && "$SR_CC5" == "$SR_FIRST" ]]; then
-    sr_ok "the compact hook resets its own session" "another session or none on stdin: unchanged; cc-1: full"
+if [[ "$SR_CC2" == "status: unchanged ("* && "$SR_CC3" == "status: unchanged ("* \
+    && -z "$SR_H1$SR_H3" && "$SR_CC5" == "$SR_FIRST" ]]; then
+    sr_ok "a reset is its own session's" "another session's reset: unchanged; cc-1's: full"
 else
-    sr_fail "the compact hook resets its own session" "$(head -c 100 <<<"$SR_CC3" | tr '\n' '|') / $(head -c 100 <<<"$SR_CC4" | tr '\n' '|') / $(head -c 100 <<<"$SR_CC5" | tr '\n' '|')"
+    sr_fail "a reset is its own session's" "$(head -c 100 <<<"$SR_CC3" | tr '\n' '|') / $(head -c 100 <<<"$SR_CC5" | tr '\n' '|')"
 fi
-if grep -q '"matcher": "compact"' "$REPO_ROOT/.claude/hooks/hooks.json" \
-    && grep -q 'reset-seen.sh' "$REPO_ROOT/.claude/hooks/hooks.json" \
-    && cmp -s "$REPO_ROOT/.opencode/plugins/war-annotate/server.js" "$REPO_ROOT/crates/openwarrant-cli/templates/opencode-annotate.js" \
-    && grep -q 'session.compaction.ended' "$REPO_ROOT/.opencode/plugins/war-annotate/server.js"; then
-    sr_ok "both plugins are wired to compaction" "hooks.json matcher compact; opencode plugin on session.compaction.ended, template identical"
+SR_HOOKS="$REPO_ROOT/.claude/hooks/hooks.json"
+SR_COMPACT=$(python3 -c 'import json,sys
+c = json.load(open(sys.argv[1]))["hooks"].get("SessionStart", [])
+print(any("compact" in g.get("matcher", "compact").split("|") and any("load-context.sh" in h["command"] for h in g["hooks"]) for g in c))' "$SR_HOOKS" 2>&1)
+if [[ "$SR_COMPACT" == True ]] && grep -q 'session.compaction.ended' "$REPO_ROOT/crates/openwarrant-cli/templates/opencode-annotate.js"; then
+    sr_ok "both plugins are wired to compaction" "hooks.json runs the loader on compact; the opencode template on session.compaction.ended"
 else
-    sr_fail "both plugins are wired to compaction" "hooks.json or the opencode plugin lacks the compaction hook, or the template differs"
+    sr_fail "both plugins are wired to compaction" "hooks.json compact loader: $SR_COMPACT; or the opencode template lacks the compaction hook"
 fi
 
 # ---- pruning removes only old records ------------------------------------------------

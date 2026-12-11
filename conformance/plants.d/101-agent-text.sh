@@ -38,7 +38,8 @@ for f in "${AT_SKILLS[@]}"; do AT_ARGS+=("$f=$f"); done
 AT_OUT=$(python3 "$AT_LINT" "${AT_ARGS[@]}" 2>&1)
 AT_RC=$?
 AT_TOOLS=$(wc -l < "$AT_TMP/mcp-tools.md")
-if [[ $AT_RC -eq 0 && ${#AT_SKILLS[@]} -ge 8 && $AT_TOOLS -ge 20 ]] \
+if [[ $AT_RC -eq 0 && ${#AT_SKILLS[@]} -ge 2 && " ${AT_SKILLS[*]} " == *" .claude/skills/war/SKILL.md "* \
+    && " ${AT_SKILLS[*]} " == *" .claude/skills/war-grill/SKILL.md "* && $AT_TOOLS -ge 20 ]] \
     && grep -q 'Ordinary work needs none of this' "$AT_TMP/mcp-instructions.md"; then
     at_ok "shipped agent text is clean" "template, ${#AT_SKILLS[@]} skill files, MCP instructions, $AT_TOOLS tool descriptions"
 else

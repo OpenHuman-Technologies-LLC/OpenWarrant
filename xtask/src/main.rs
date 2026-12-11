@@ -45,7 +45,11 @@ fn main() -> ExitCode {
             let a = check_skill();
             let b = check_agent_docs();
             match (a, b) {
-                (Ok(_), Ok(0)) => ExitCode::SUCCESS,
+                (Ok(0), Ok(0)) => ExitCode::SUCCESS,
+                (Ok(n), Ok(0)) => {
+                    eprintln!("xtask skills: {n} skill problem(s)");
+                    ExitCode::FAILURE
+                }
                 (Ok(_), Ok(n)) => {
                     eprintln!("xtask skills: {n} agent-facing document(s) carry an em-dash");
                     ExitCode::FAILURE
@@ -354,31 +358,83 @@ fn check_agent_docs() -> Result<usize, std::io::Error> {
     Ok(bad)
 }
 
+/// The most one skill's frontmatter may hold, and all of them together: a
+/// harness loads every skill's name and description on every turn.
+const SKILL_FRONTMATTER_BUDGET: usize = 256;
+const SKILLS_FRONTMATTER_BUDGET: usize = 512;
+
+/// Each shipped skill under `<root>/.claude/skills/`: its directory name,
+/// its SKILL.md and the names of its `references/*.md`, sorted by name.
+fn shipped_skills(root: &Path) -> Result<Vec<(String, String, Vec<String>)>, std::io::Error> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(root.join(".claude/skills"))? {
+        let dir = entry?.path();
+        let Ok(skill) = std::fs::read_to_string(dir.join("SKILL.md")) else {
+            continue;
+        };
+        let mut refs: Vec<String> = match std::fs::read_dir(dir.join("references")) {
+            Ok(rd) => rd
+                .filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".md"))
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        refs.sort();
+        let name = dir
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        out.push((name, skill, refs));
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// Text rules, no YAML parse (OW-ADR-0002), so they are testable on strings.
 fn check_skill() -> Result<usize, std::io::Error> {
-    let dir = Path::new(".claude/skills/openwarrant");
-    let skill = std::fs::read_to_string(dir.join("SKILL.md"))?;
-    let mut refs: Vec<String> = match std::fs::read_dir(dir.join("references")) {
-        Ok(rd) => rd
-            .filter_map(Result::ok)
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".md"))
-            .collect(),
-        Err(_) => Vec::new(),
-    };
-    refs.sort();
+    let skills = shipped_skills(Path::new("."))?;
     let mut problems = 0usize;
-    for why in skill_problems(&skill, &refs) {
+    for why in skills_problems(&skills) {
         println!("   {why}");
         problems += 1;
     }
     if problems == 0 {
         println!(
-            "   SKILL.md: frontmatter present, {} reference(s) all linked and present",
-            refs.len()
+            "   {} skill(s): frontmatter within budget, every reference linked and present",
+            skills.len()
         );
     }
     Ok(problems)
+}
+
+/// [`skill_problems`] for each skill, named by its directory, plus the
+/// frontmatter budgets; no skill at all is a problem too.
+fn skills_problems(skills: &[(String, String, Vec<String>)]) -> Vec<String> {
+    let mut out = Vec::new();
+    if skills.is_empty() {
+        out.push("no SKILL.md under .claude/skills/".to_owned());
+    }
+    let mut total = 0;
+    for (name, skill, refs) in skills {
+        let front = skill.split("---\n").nth(1).unwrap_or("").len();
+        total += front;
+        if front > SKILL_FRONTMATTER_BUDGET {
+            out.push(format!(
+                "{name}/SKILL.md: frontmatter is {front} bytes; keep it within {SKILL_FRONTMATTER_BUDGET}"
+            ));
+        }
+        out.extend(
+            skill_problems(skill, refs)
+                .into_iter()
+                .map(|p| format!("{name}/{p}")),
+        );
+    }
+    if total > SKILLS_FRONTMATTER_BUDGET {
+        out.push(format!(
+            "the skills' frontmatter is {total} bytes together; keep it within {SKILLS_FRONTMATTER_BUDGET}"
+        ));
+    }
+    out
 }
 
 /// The rules on text: frontmatter with `name:` and `description:`; every
@@ -676,7 +732,7 @@ fn gate(only: Option<Vec<String>>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{skill_problems, workflow_problems};
+    use super::{shipped_skills, skill_problems, skills_problems, workflow_problems};
 
     #[test]
     fn skill_rules_catch_each_defect_and_pass_the_shipped_file() {
@@ -691,25 +747,33 @@ mod tests {
         assert!(skill_problems(dangling, &refs)[0].contains("gone.md, which does not exist"));
         let no_desc = "---\nname: x\n---\n[a](references/loop.md) [b](references/mcp.md)\n";
         assert!(skill_problems(no_desc, &refs)[0].contains("`description:`"));
-        // The shipped skill passes against the shipped references.
+        // The shipped skills pass, each against its own references.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let skill =
-            std::fs::read_to_string(root.join(".claude/skills/openwarrant/SKILL.md")).unwrap();
-        let mut shipped: Vec<String> =
-            std::fs::read_dir(root.join(".claude/skills/openwarrant/references"))
-                .unwrap()
-                .filter_map(Result::ok)
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect();
-        shipped.sort();
-        // The contract is that every shipped reference is linked and present,
-        // not that the skill can never gain another task-specific reference.
-        assert!(!shipped.is_empty());
+        let shipped = shipped_skills(&root).unwrap();
+        assert!(shipped.iter().any(|(n, _, _)| n == "war"), "{shipped:?}");
         assert!(
-            skill_problems(&skill, &shipped).is_empty(),
+            skills_problems(&shipped).is_empty(),
             "{:?}",
-            skill_problems(&skill, &shipped)
+            skills_problems(&shipped)
         );
+    }
+
+    #[test]
+    fn skill_frontmatter_over_budget_or_no_skill_is_refused() {
+        let skill = |desc: &str| format!("---\nname: x\ndescription: {desc}\n---\nbody\n");
+        let one = |s: String| vec![("x".to_owned(), s, Vec::new())];
+        assert!(skills_problems(&one(skill("short"))).is_empty());
+        let long = skills_problems(&one(skill(&"d".repeat(300))));
+        assert!(
+            long[0].starts_with("x/SKILL.md: frontmatter is "),
+            "{long:?}"
+        );
+        let many: Vec<_> = (0..3)
+            .map(|i| (format!("s{i}"), skill(&"d".repeat(200)), Vec::new()))
+            .collect();
+        let total = skills_problems(&many);
+        assert!(total.iter().any(|p| p.contains("together")), "{total:?}");
+        assert_eq!(skills_problems(&[]), ["no SKILL.md under .claude/skills/"]);
     }
 
     #[test]

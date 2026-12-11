@@ -4,8 +4,9 @@
 # Each claim beside its refusal:
 # - The dry run lists a merged, clean, managed worktree and a merged branch
 #   nothing has checked out, and removes nothing.
-# - The plugin's Stop hook says the leftovers in one line, exit 0; the same
-#   line is not said twice in a session.
+# - `war admin cleanup --line` says the leftovers in one line, exit 0, and
+#   removes nothing. (The 1.x plugin's Stop hook said this line once per
+#   session; the hook is retired with the 1.x plugin.)
 # - `--apply` removes that worktree and its branch, and deletes the merged
 #   branch. Refused: a dirty managed worktree, an unmanaged one, and an
 #   unmerged branch are kept, each with its reason. On a host that hides a
@@ -64,15 +65,13 @@ else
     rc_fail "the dry run lists, removes nothing" "exit $drc: $(tr "\n" "|" <<<"$dry")"
 fi
 
-# The Stop hook says the leftovers in one line, once per session; never a block.
-rc_hook() { printf '{"cwd":"%s","session_id":"plant352"}' "$RC_R" \
-    | (cd "$RC_R" && "${RC_ENV[@]}" PATH="$(dirname "$RC_WAR"):$PATH" bash "$REPO_ROOT/.claude/hooks/stop-check.sh" 2>/dev/null); }
-h1=$(rc_hook); h1rc=$?
-h2=$(rc_hook); h2rc=$?
-if [[ $h1rc -eq 0 && $h2rc -eq 0 && "$(grep -c . <<<"$h1")" -eq 1 && "$h1" == *'"systemMessage"'*"leftovers: "*"merged war-go branch"* && -z "$h2" ]]; then
-    rc_ok "the Stop hook says leftovers once" "one systemMessage line, exit 0; silent the second time"
+# `cleanup --line` says the leftovers in one line; it is a read, never a removal.
+h1=$(cd "$RC_R" && "${RC_ENV[@]}" "$RC_WAR" admin cleanup --line 2>/dev/null </dev/null); h1rc=$?
+if [[ $h1rc -eq 0 && "$(grep -c . <<<"$h1")" -eq 1 && "$h1" == *"leftovers: "*"merged war-go branch"* && -d "$RC_W1" ]] \
+    && rc_in "$RC_R" git rev-parse -q --verify refs/heads/war-go/merged >/dev/null; then
+    rc_ok "cleanup --line says leftovers" "one line, exit 0; the worktree and war-go/merged still there"
 else
-    rc_fail "the Stop hook says leftovers once" "exit $h1rc/$h2rc: $h1 / $h2"
+    rc_fail "cleanup --line says leftovers" "exit $h1rc: $h1"
 fi
 
 app=$(rc_in "$RC_R" "$RC_WAR" cleanup --apply); arc=$?

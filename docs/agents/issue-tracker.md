@@ -10,9 +10,9 @@ alias when work enters the governed workflow. Read `AGENTS.md` and
 `CONTRIBUTING.md` before performing that work.
 
 When a Matt Pocock skill says "publish to the issue tracker", create an issue
-for the requested proposal. For a Warrant draft, use `/war-spec` and `war plan`.
-For stages and blocking edges inside a Warrant, use `/war-tickets` and
-`war plan frontier`. Use `/war-map` for a governed decision map.
+for the requested proposal. For a Warrant draft, use `war plan`. For stages and
+blocking edges inside a Warrant, use `war plan frontier`. To pin down what the
+owner wants first, `/war-grill` grills them and writes a Format 2.0 work doc.
 
 Closing an issue records tracker state; it does not resolve a Warrant. Follow
 `AGENTS.md` for authorization, independent verification, and signing.

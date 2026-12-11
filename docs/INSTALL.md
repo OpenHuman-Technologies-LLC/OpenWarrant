@@ -375,15 +375,15 @@ next" without a call.
 
 ### One line on governed files
 
-Both harnesses can add one line to the agent's own read, grep or glob result
+In a 1.x repository, opencode can add one line to the agent's own read, grep or glob result
 when it touched a governed file: an ADR's rule in force, a file a resolved
 Warrant pins, a path outside the lane the worktree runs, a path another
 workspace's live claim declares. Nothing is added for any other file. The
 line is `war admin annotate <path>...`, answered from a small index under
 `.git/openwarrant/annotate/` that is rebuilt when a record changes.
 
-- Claude Code: the plugin's `PostToolUse` hook on `Read|Grep|Glob`
-  (`.claude/hooks/annotate.sh`).
+- Claude Code: none. The plugin's 1.x `PostToolUse` hook is retired; the
+  plugin is Format 2.0's and loads only the work a session holds, at session start.
 - opencode: `.opencode/plugins/war-annotate/server.js` (an `execute.after` tool hook).
   `war init` writes it when opencode is in use: the repository has `opencode.json`,
   `opencode.jsonc` or `.opencode/`; `$XDG_CONFIG_HOME/opencode` (default

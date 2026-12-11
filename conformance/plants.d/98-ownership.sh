@@ -274,11 +274,21 @@ os_auth_response() {
         "$1" "$digest" "$2" "$3"
 }
 os_set_digest() { os authorize "$1" 2>/dev/null | grep '^deliverable_set_digest' | cut -d'"' -f2; }
-# A hook event: an Edit of <path> in the scratch program.
-os_hook() {
-    printf '{"session_id":"plant","hook_event_name":"PreToolUse","tool_name":"Edit","cwd":"%s","tool_input":{"file_path":"%s","old_string":"a","new_string":"b"}}' \
-        "$OS_ROOT" "$1" \
-        | PATH="$REPO_ROOT/target/debug:$PATH" bash "$REPO_ROOT/.claude/hooks/guard-pins.sh" 2>/dev/null
+# The current pin on <path> (repository-relative), as `war pins
+# --resolved-only` lists it: "<warrant>/<deliverable>", or nothing when the
+# path is unpinned or its pin is historical. The 1.x plugin's edit guard read
+# exactly this; the guard is retired with the 1.x plugin, the list stays.
+os_pin() {
+    os --json pins --resolved-only 2>/dev/null | python3 -c 'import sys, json
+rel = sys.argv[1]
+try:
+    pins = json.load(sys.stdin).get("result", {}).get("pins", [])
+except Exception:
+    sys.exit(0)
+current = [p.get("warrant", "?") + "/" + p.get("deliverable_id", "?") for p in pins
+           if p.get("path") == rel and p.get("historical", False) is not True]
+if current:
+    print(current[0])' "$1"
 }
 
 env -u SSH_AUTH_SOCK -u SSH_AGENT_PID ssh-keygen -q -t ed25519 -N "" -C plant -f "$OS_TMP/id_plant" \
@@ -445,13 +455,13 @@ else
 fi
 os compile >/dev/null 2>&1; os_commit "OS-WAR-0001 resolved"
 
-# While OS-WAR-0001 is the only owner its pin is current: the hook denies the
-# edit and names the correction act.
-OS_HOOK=$(os_hook "$OS_ROOT/ADOPTED.md")
-if grep -q '"permissionDecision":"deny"' <<<"$OS_HOOK" && grep -q "war correct $OS_A D-001" <<<"$OS_HOOK"; then
-    os_ok "the hook denies a current pin" "deny, names war correct $OS_A D-001"
+# While OS-WAR-0001 is the only owner its pin is current: the pin list names
+# it, with the deliverable a correction would name.
+OS_PIN=$(os_pin ADOPTED.md)
+if [[ "$OS_PIN" == "$OS_A/D-001" ]]; then
+    os_ok "the pin list names a current pin" "ADOPTED.md: $OS_PIN"
 else
-    os_fail "the hook denies a current pin" "hook said: $(cut -c1-200 <<<"$OS_HOOK")"
+    os_fail "the pin list names a current pin" "pins said: '$OS_PIN'"
 fi
 
 # OBL-003 over the same program: `war check --json` on a planted drift and on
@@ -499,17 +509,17 @@ fi
 os_commit "OS-WAR-0002 authorized"
 
 # The resolved pin is now historical: the same moved byte that was drift
-# above is passed by name as superseded, and the hook lets through the edit
-# it denied above, on the same path.
+# above is passed by name as superseded, and the pin list no longer names
+# the path it named above.
 printf 'moved\n' >> "$OS_ROOT/ADOPTED.md"
 OS_OUT=$(os check 2>&1)
-OS_HOOK=$(os_hook "$OS_ROOT/ADOPTED.md")
+OS_PIN=$(os_pin ADOPTED.md)
 corpus_reset "$OS_ROOT"
 if line_has -E '^PASS deliverable.superseded-by' -F "$OS_A: D-001" <<<"$OS_OUT" \
-    && ! grep -qE "^ERROR +deliverable\..*$OS_A: D-001" <<<"$OS_OUT" && [[ -z "$OS_HOOK" ]]; then
-    os_ok "the hook permits a historical pin" "superseded-by $OS_B; the edit it denied is let through"
+    && ! grep -qE "^ERROR +deliverable\..*$OS_A: D-001" <<<"$OS_OUT" && [[ -z "$OS_PIN" ]]; then
+    os_ok "the pin list drops a historical pin" "superseded-by $OS_B; ADOPTED.md is no longer listed"
 else
-    os_fail "the hook permits a historical pin" "hook: $(cut -c1-120 <<<"$OS_HOOK"); $(grep -m2 "$OS_A: D-001" <<<"$OS_OUT" | tr '\n' '|')"
+    os_fail "the pin list drops a historical pin" "pins: '$OS_PIN'; $(grep -m2 "$OS_A: D-001" <<<"$OS_OUT" | tr '\n' '|')"
 fi
 
 # `war pins --history`: both owners, oldest first — the order they took it.

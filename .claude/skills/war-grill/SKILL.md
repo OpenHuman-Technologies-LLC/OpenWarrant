@@ -1,29 +1,34 @@
 ---
 name: war-grill
-description: "War grill: investigate a request, ask unresolved outcome or architecture questions, retain answers for a Warrant draft, or batch all open Warrant questions."
+description: "Grill the user about a piece of work until you hold their whole intent, then write it as an OpenWarrant work doc. Use when the user says grill, or before a work doc is written."
 ---
 
 # war-grill
 
-Read [shared workflow](../openwarrant/SKILL.md). Method: Matt Pocock's grilling,
-adapted to durable Warrant questions and decisions; [provenance](../openwarrant/ADAPTATIONS.md).
+The aim is that you hold the user's full intended vision, in their words and
+with their reasons, rather than a summary of a planning document. Adapted
+from Matt Pocock's grilling method (mattpocock/skills at `3cca18b`, MIT:
+[LICENSE.mattpocock](LICENSE.mattpocock)).
 
-For a request to batch all open Warrant questions, first read [batch questions](batch.md).
-Otherwise use the discovery steps below.
-
-1. Read relevant source, existing decisions and open questions. Reuse answered
-   questions. Separate facts the agent can inspect from decisions needing a person.
-   Done when each proposed question has a named uncertainty and affected scope.
-2. Ask only the current decision frontier: short independent questions, each with
-   a recommendation and tradeoff. Use the harness question tool when available.
-   Continue independent investigation while answers are pending.
-3. Persist answers, declared assumptions and unresolved decisions in the draft
-   request/proposal. A governing decision needs an authorized responder; ordinary
-   technical advice can come from another agent and remains advice.
-4. Finish interviewing once the requested outcome and next bounded scope are clear.
-   If drafting is requested, continue with [war-spec](../war-spec/SKILL.md).
-   Completion means a durable question/answer record and explicit remaining gaps.
-
-No repeat approval round when the user already supplied the decision. Routine
-implementation choices within scope belong to the agent. Discovery may finish
-with questions/context before there is enough meaning for a Warrant.
+1. Read first. Inspect the code, the open work (`war ls`), finished work on
+   the same subject (`war log <words>`) and anything the user points at. A
+   question the repository can answer is yours to answer.
+2. Grill. Ask one question at a time, each with your recommended answer and
+   what it trades off. Walk every branch of the design until it is settled:
+   the outcome, who it is for, what is out of scope, the edge cases, what
+   done looks like and how it would be shown. Press on vague answers. Use the
+   harness's question tool where there is one.
+3. Keep going until you can state the intent back and the user agrees with
+   it, with nothing left you would have to guess. Routine choices inside that
+   intent are yours; the user's time is for what only they know.
+4. Write it down. `war new "<title>" --owns "<glob>" --done "<test command>"`
+   writes `work/<slug>.md` and takes it; add `--open` when another session
+   will do the work. If it names a similar document, read that one: extend
+   it, or say why yours differs with `--distinct "<why>"`. Then edit the file:
+   - the body: the problem, the outcome, each decision with the user's
+     reason, what is out of scope, and any question still open;
+   - `[[done.prove]]`: one bounded `claim` per acceptance point, each with a
+     `cmd` or an `agent` instruction, and at least one with `refuses = true`
+     that shows the control turning bad input away;
+   - `after` for work that finishes first, `context` for what to read first.
+5. Run `war check`, show the user the document, and fix what they correct.

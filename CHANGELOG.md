@@ -11,6 +11,31 @@ Notable changes to OpenWarrant. Format loosely follows
 - Per-module line budgets for the 2.0 core replace the flat 3,000-line target (#517). `conformance/budgets/core-lines.toml`
   gives every module of `openwarrant-doc` and `openwarrant-docs` a budget (and `verbs.rs` and `ask.rs` a trim target);
   plant 428 refuses a module over its budget, and a module with no entry.
+- The Claude Code plugin is Format 2.0's (OW-ADR-0042, #532 lean surface). It ships the `war mcp` server, one hook and
+  two optional skills, and nothing per prompt, per tool call or at the end of a turn:
+  - **The context loader** (`.claude/hooks/load-context.sh`, SessionStart on `startup|resume|clear|compact`) puts the
+    work document the session holds in front of the agent with no call: id, title, path, `context` pointers and body,
+    at most 2048 bytes, a longer one cut at a line naming the file. It runs the new hidden verb `war hook context
+    <harness>`, which reads the hook's payload (`session_id`, `cwd`, `source`); after a compaction it also forgets what
+    the session was already given, so the next `war take` or `war ls` prints in full. It prints nothing when nothing
+    is held, for another session's work, in a 1.x repository, outside any repository, and without `war` on PATH.
+  - **Skills**, loaded on demand: `war` (what a work doc is; `new`, `take`, `done`, `drop`, `ls`, `log`, `check`; your
+    own verdict and an UNKNOWN never close work) and `war-grill` (grill the user until you hold their whole intent,
+    then write it with `war new` and the doc's header and body). Their frontmatter, loaded every turn, is 391 bytes
+    together, held to 256 bytes each and 512 together by plant 73 and `cargo xtask skills`.
+  - `.mcp.json` runs `war mcp`, the same entry `war upgrade` writes into a repository, so a harness that matches
+    servers by command can connect once.
+  - Retired: the `openwarrant` skill and its references, `war-spec` (folded into `war-grill`), `war-tickets` (`after`
+    orders work; `war ls` says what is next), `war-map`, `war-migrate` (`war upgrade` replaces it) and `war-review`
+    (2.0's review is `[done.review]`, judged by the blind verifier `war done` starts); the 1.x hooks (edit guard, stop
+    check, prompt brief, task bridge, read annotation, compaction reset); and the repository's copy of the opencode
+    annotate plugin (1.x `war init` still installs it from its template). opencode gets no loader yet.
+- `tools/upgrade-manifest.py` reads plugin history only up to the last commit whose plugin files are 1.x's, and a unit
+  test (`no_file_this_repository_ships_is_a_file_1x_shipped`) fails when a file this repository ships under
+  `.claude/skills`, `.claude/hooks` or `.opencode/plugins` is in `crates/openwarrant-cli/src/upgrade/manifest.txt`, so
+  `war upgrade` never removes the 2.0 plugin's source. Plants 98, 110, 144, 165, 190, 333, 352, 372 and 374 test the 1.x commands the retired hooks
+  called (`war pins`, `war bridge claude-tasks`, `war next`, the `war start` session marker, `war view prime --prompt`,
+  `war lane held`, `war admin cleanup --line`, `war admin annotate`, `war admin seen --reset`) directly.
 
 ### Fixed
 

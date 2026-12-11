@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # OW-WAR-0148 M15 — `war start <id>`: one node, in a worktree of its own,
-# with session-only settings, and the plugin guard inside it.
+# with session-only settings, and the session marker that scopes it.
 #
 # One scratch program (GS), with HOME pointed at a directory of the plant's
 # own that holds a `.claude/settings.json`. Warrant T declares, in
@@ -15,20 +15,22 @@
 # war-go/<node>, and writes `.claude/settings.local.json` there carrying the
 # declared acts as permissions (Read, Edit(/src/**), Bash(make test)) and the
 # claim's actor; the claim's journal line is in the worktree, not the
-# checkout. In the worktree the guard lets an edit under src/ through.
+# checkout. In the worktree the session marker (`.openwarrant/session.json`)
+# puts an edit under src/ inside the declared paths. (The 1.x plugin's edit
+# guard read that marker; the guard is retired with the 1.x plugin, and the
+# marker it read is what is tested, with the guard's own matching.)
 # Refused: no file outside the worktree changes, in the checkout or in
-# $HOME/.claude; the guard turns back an edit outside src/ in T's worktree,
-# and says nothing about one in E's (nothing declared) or in the checkout;
+# $HOME/.claude; the marker puts an edit outside src/ in T's worktree outside
+# its paths, and declares none in E's (nothing declared) or in the checkout;
 # with `declared`, D's worktree gets no settings at all; a Warrant not yet
 # committed is refused (go.start-uncommitted) and no worktree is made.
-# F's `paths:` make the same scoped session, and the guard refuses the same way.
+# F's `paths:` make the same scoped session, and the marker refuses the same way.
 
 echo "== war start: a worktree with session-only settings (M15) =="
 GS_ROOT=$(scratch_corpus GS)
 [[ -d "${GS_ROOT:-}/.git" ]] || { printf 'PLANT SETUP FAILED: no scratch corpus (run through conformance/plant.sh)\n' >&2; exit 9; }
 GS_TMP=$(mktemp -d)
 GS_WAR="$REPO_ROOT/${WAR#./}"
-GS_GUARD="$REPO_ROOT/.claude/hooks/guard-pins.sh"
 gs_ok()   { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
 gs_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
 mkdir -p "$GS_TMP/home/.claude"
@@ -42,9 +44,34 @@ gs_snapshot() {
         | sort -z | xargs -0 sha256sum )
     ( cd "$GS_TMP/home" && find . -type f -print0 | sort -z | xargs -0 sha256sum )
 }
+# gs_guard <checkout> <rel>: when the checkout's session marker declares paths
+# and <rel> is outside them, a "permissionDecision":"deny" line naming them
+# (the retired guard's rule: `**` across directories, `*` and `?` within one).
 gs_guard() {
-    printf '{"session_id":"plant","hook_event_name":"PreToolUse","tool_name":"Edit","cwd":"%s","tool_input":{"file_path":"%s/%s","old_string":"a","new_string":"b"}}\n' \
-        "$1" "$1" "$2" | env -u SSH_AUTH_SOCK -u SSH_AGENT_PID PATH="/usr/bin:/bin" bash "$GS_GUARD" 2>/dev/null
+    [[ -f "$1/.openwarrant/session.json" ]] || return 0
+    python3 - "$1/.openwarrant/session.json" "$2" <<'PYGLOB'
+import json, re, sys
+try:
+    s = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+paths = s.get("paths") or []
+rel = sys.argv[2]
+def rx(glob):
+    out, i = "", 0
+    while i < len(glob):
+        if glob.startswith("**", i):
+            out += ".*"; i += 2
+        elif glob[i] == "*":
+            out += "[^/]*"; i += 1
+        elif glob[i] == "?":
+            out += "[^/]"; i += 1
+        else:
+            out += re.escape(glob[i]); i += 1
+    return re.compile(out + r"\Z")
+if paths and not any(rx(p.lstrip("/")).match(rel) for p in paths):
+    print('"permissionDecision":"deny" %s: %s is outside %s' % (s.get("node", "?"), rel, ", ".join(paths)))
+PYGLOB
 }
 
 GS_T=$(gs_new "Parser fix" --legacy -i "Fix the parser")
@@ -82,19 +109,19 @@ else
     gs_fail "nothing written outside the worktree" "changed: $(diff <(echo "$GS_BEFORE") <(echo "$GS_AFTER") | head -3 | tr '\n' ' ') status: $GS_STATUS"
 fi
 
-# The guard: inside T's worktree, src/ passes and docs/ is turned back.
+# The marker: inside T's worktree, src/ is inside and docs/ is outside.
 GS_IN=$(gs_guard "$GS_WT" src/parser.rs)
 GS_OUTSIDE=$(gs_guard "$GS_WT" docs/notes.md)
 if [[ -z "$GS_IN" && "$GS_OUTSIDE" == *'"permissionDecision":"deny"'* && "$GS_OUTSIDE" == *"src/**"* ]]; then
-    gs_ok "the guard keeps to declared paths" "src/parser.rs passes; docs/notes.md is turned back, naming src/**"
+    gs_ok "the marker keeps to declared paths" "src/parser.rs inside; docs/notes.md outside, naming src/**"
 else
-    gs_fail "the guard keeps to declared paths" "src: '$GS_IN'; docs: '$GS_OUTSIDE'"
+    gs_fail "the marker keeps to declared paths" "src: '$GS_IN'; docs: '$GS_OUTSIDE'"
 fi
 GS_E_WT=$(gs_field "$(gsw --json start --worktree "$GS_E" --print 2>/dev/null)" 'v["result"]["worktree"]')
 GS_E_EDIT=$(gs_guard "$GS_E_WT" docs/notes.md)
 GS_ROOT_EDIT=$(gs_guard "$GS_ROOT" docs/notes.md)
 if [[ -n "$GS_E_WT" && -z "$GS_E_EDIT" && -z "$GS_ROOT_EDIT" ]]; then
-    gs_ok "no declared paths, no path rule" "an edit in E's worktree, and in the checkout, passes in silence"
+    gs_ok "no declared paths, no path rule" "an edit in E's worktree, and in the checkout, is inside"
 else
     gs_fail "no declared paths, no path rule" "E: '$GS_E_EDIT'; checkout: '$GS_ROOT_EDIT'"
 fi
@@ -109,7 +136,7 @@ GS_F_IN=$(gs_guard "$GS_F_WT" src/parser.rs)
 GS_F_OUTSIDE=$(gs_guard "$GS_F_WT" docs/notes.md)
 if [[ $GS_F_RC -eq 0 && "$GS_F_ALLOW" == "['Edit(/src/**)']" && "$GS_F_CLAIM" == "1" && -z "$GS_F_IN" \
     && "$GS_F_OUTSIDE" == *'"permissionDecision":"deny"'* && "$GS_F_OUTSIDE" == *"src/**"* ]]; then
-    gs_ok "a single-file ticket's paths scope it" "Edit(/src/**) from paths:, claimed there; docs/notes.md is turned back"
+    gs_ok "a single-file ticket's paths scope it" "Edit(/src/**) from paths:, claimed there; docs/notes.md is outside"
 else
     gs_fail "a single-file ticket's paths scope it" "exit $GS_F_RC; allow '$GS_F_ALLOW'; claim lines $GS_F_CLAIM; src: '$GS_F_IN'; docs: '$GS_F_OUTSIDE'"
 fi
@@ -150,7 +177,7 @@ fi
 
 for w in "$GS_WT" "$GS_E_WT" "$GS_D_WT" "$GS_F_WT"; do git -C "$GS_ROOT" worktree remove --force "$w" >/dev/null 2>&1; done
 command rm -rf "$GS_TMP"
-unset GS_ROOT GS_TMP GS_WAR GS_GUARD GS_T GS_E GS_D GS_U GS_BEFORE GS_OUT GS_RC GS_WT GS_SETTINGS GS_BRANCH \
+unset GS_ROOT GS_TMP GS_WAR GS_T GS_E GS_D GS_U GS_BEFORE GS_OUT GS_RC GS_WT GS_SETTINGS GS_BRANCH \
     GS_WT_CLAIM GS_COMMON GS_AFTER GS_STATUS GS_IN GS_OUTSIDE GS_E_WT GS_E_EDIT GS_ROOT_EDIT GS_D_OUT GS_D_WT \
     GS_U_OUT GS_U_RC GS_U_RULE GS_F GS_F_OUT GS_F_RC GS_F_WT GS_F_ALLOW GS_F_CLAIM GS_F_IN GS_F_OUTSIDE
 unset -f gs_ok gs_fail gsw gs_field gs_new gs_snapshot gs_guard

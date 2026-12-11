@@ -469,3 +469,98 @@ fn init_writes_a_detected_verifier_once() {
     let v = openwarrant_doc::verify::config(&c.config).unwrap().unwrap();
     assert_eq!(v.argv, ["claude", "-p"]);
 }
+
+// ── the session-start brief (`war hook context`) ───────────────────────────
+
+#[test]
+fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
+    let (_s, repo) = repo();
+    let me = session("holder");
+    assert_eq!(
+        verbs::held(&repo, &me, verbs::HELD_BUDGET),
+        "",
+        "nothing held"
+    );
+    let id = id_of(&new(
+        &repo,
+        &me,
+        "Refresh expired tokens",
+        &["src/**"],
+        &["true"],
+    ));
+    let rel = "work/refresh-expired-tokens.md";
+    let path = repo.root.join(rel);
+    // `context` goes at the top of the header: after `[done]` it would be
+    // `done.context`.
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text.replacen("+++\n", "+++\ncontext = [\"src/a.txt\"]\n", 1);
+    std::fs::write(&path, format!("{text}MARKER-BODY why it matters.\n")).unwrap();
+    let brief = verbs::held(&repo, &me, verbs::HELD_BUDGET);
+    assert_eq!(
+        brief,
+        format!(
+            "OpenWarrant: this session holds {id}: Refresh expired tokens ({rel})\n\
+             context: src/a.txt\nMARKER-BODY why it matters.\n"
+        )
+    );
+    // Refusals: another session, open work nobody took, and closed work
+    // all print nothing.
+    assert_eq!(
+        verbs::held(&repo, &session("other"), verbs::HELD_BUDGET),
+        ""
+    );
+    let a = NewArgs {
+        title: "Write the changelog".into(),
+        done: vec!["true".into()],
+        open: true,
+        ..NewArgs::default()
+    };
+    id_of(&verbs::new(&repo, &a, &session("other")));
+    assert_eq!(
+        verbs::held(&repo, &session("other"), verbs::HELD_BUDGET),
+        ""
+    );
+    let d = verbs::drop(&repo, &id, "superseded by a plan", &me);
+    assert_eq!(d.code, 0, "{}", d.text);
+    assert_eq!(verbs::held(&repo, &me, verbs::HELD_BUDGET), "", "closed");
+}
+
+#[test]
+fn a_long_brief_is_cut_at_a_line_and_says_where_the_rest_is() {
+    let (_s, repo) = repo();
+    let me = session("holder");
+    id_of(&new(&repo, &me, "Long plan", &["src/**"], &["true"]));
+    let path = repo.root.join("work/long-plan.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let line = "A line of a long plan, which no session start needs whole.\n";
+    std::fs::write(&path, format!("{text}{}", line.repeat(200))).unwrap();
+    for budget in [verbs::HELD_BUDGET, 300] {
+        let brief = verbs::held(&repo, &me, budget);
+        assert!(brief.len() <= budget, "{} > {budget}", brief.len());
+        assert!(
+            brief.ends_with(&format!(
+                "needs whole.\n… cut to {budget} bytes; the rest is in work/long-plan.md\n"
+            )),
+            "{brief}"
+        );
+        assert!(brief.starts_with("OpenWarrant: this session holds "));
+    }
+}
+
+#[test]
+fn forgetting_makes_the_next_repeat_print_in_full() {
+    let (_s, repo) = repo();
+    let me = session("s1");
+    verbs::repeat(&repo, &me, "ls", "listing\n", false);
+    assert!(verbs::repeat(&repo, &me, "ls", "listing\n", false).starts_with("unchanged ("));
+    verbs::forget(&repo, &session("s2"));
+    assert!(
+        verbs::repeat(&repo, &me, "ls", "listing\n", false).starts_with("unchanged ("),
+        "another session's forget leaves this one's record"
+    );
+    verbs::forget(&repo, &me);
+    assert_eq!(
+        verbs::repeat(&repo, &me, "ls", "listing\n", false),
+        "listing\n"
+    );
+}

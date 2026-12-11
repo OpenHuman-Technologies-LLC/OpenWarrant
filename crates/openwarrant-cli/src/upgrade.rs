@@ -1651,6 +1651,60 @@ pub fn from(root: &Path, kind: &str, path: Option<&str>, dry_run: bool) -> Reply
 mod tests {
     use super::*;
 
+    /// Every file under `dir`, relative to `root`, with its bytes.
+    fn files_under(root: &Path, dir: &str) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut todo = vec![root.join(dir)];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else if let (Ok(rel), Ok(bytes)) = (p.strip_prefix(root), std::fs::read(&p)) {
+                    out.push((rel.to_string_lossy().replace('\\', "/"), bytes));
+                }
+            }
+        }
+        out
+    }
+
+    /// This repository is the Claude Code plugin's source, and its plugin is
+    /// Format 2.0's: no file it ships under the directories `war upgrade`
+    /// retires is a file 1.x shipped, so upgrading this repository keeps the
+    /// plugin. The refusal beside it: a 1.x-era fixture of the same kind is
+    /// in the manifest, so the same lookup does find what 1.x shipped.
+    #[test]
+    fn no_file_this_repository_ships_is_a_file_1x_shipped() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let line = |rel: &str, bytes: &[u8]| format!("file {} {rel}", sha256_hex(bytes));
+        let shipped: Vec<_> = SHIPPED_DIRS
+            .iter()
+            .flat_map(|d| files_under(&root, d))
+            .collect();
+        assert!(
+            shipped
+                .iter()
+                .any(|(r, _)| r == ".claude/skills/war/SKILL.md"),
+            "the walk found the plugin: {:?}",
+            shipped.iter().map(|(r, _)| r).collect::<Vec<_>>()
+        );
+        for (rel, bytes) in &shipped {
+            assert!(
+                !MANIFEST.lines().any(|l| l == line(rel, bytes)),
+                "{rel} is in upgrade/manifest.txt, so war upgrade would remove it"
+            );
+        }
+        let fixture =
+            root.join("conformance/fixtures/upgrade/alpha7/dot-claude/skills/war/SKILL.md");
+        let old = std::fs::read(fixture).unwrap();
+        assert!(
+            MANIFEST
+                .lines()
+                .any(|l| l == line(".claude/skills/war/SKILL.md", &old)),
+            "the 1.x war skill is in the manifest"
+        );
+    }
+
     #[test]
     fn every_template_in_the_manifest_is_recognized_and_owner_text_is_not() {
         let current = include_str!("../templates/AGENTS.md.tmpl");

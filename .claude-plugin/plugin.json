@@ -2,7 +2,7 @@
   "name": "openwarrant",
   "displayName": "OpenWarrant",
   "version": "1.0.0-alpha.12",
-  "description": "OpenWarrant: optional planning and tracking for agents. Ordinary coding needs none of it. Skills, the war MCP server, an edit guard for generated and pinned files in OpenWarrant repositories, and an end-of-turn check that reports without blocking.",
+  "description": "OpenWarrant 2.0, all optional: the war MCP server, a session-start hook that puts the work document a session holds in front of the agent (silent when it holds none), and two skills: war (the work-doc workflow) and war-grill (grill the user, then write a work doc). Ordinary coding needs none of it.",
   "author": {
     "name": "OpenWarrant"
   },

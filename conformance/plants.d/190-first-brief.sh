@@ -1,20 +1,22 @@
 # shellcheck shell=bash
-# t-3c16c W4.1 — an agent starts with its work.
+# t-3c16c W4.1: an agent starts with its work.
 #
 # The adoption study: a plain agent has its item's text before turn 0, and an
-# OpenWarrant agent spent turns finding it. The plugin's UserPromptSubmit hook
-# puts the brief of the item a prompt names in context, through the real hook
-# script. A wrong brief is worse than none, so each claim has its refusal:
+# OpenWarrant agent spent turns finding it. `war view prime --prompt` (1.x)
+# gives the brief of the item a prompt names. The 1.x plugin's
+# UserPromptSubmit hook added it to every prompt; that hook is retired with
+# the 1.x plugin (#532: no per-turn bytes the agent did not ask for), and the
+# 2.0 plugin loads held work once, at session start (plant 73). A wrong brief
+# is worse than none, so each claim has its refusal:
 #
-# - A prompt naming an item gets its brief, within 6,144 bytes, and nothing is
-#   claimed. Naming nothing, or a word that only resembles a name, adds nothing.
-# - Several matches add one line and no brief, on the first prompt only.
-# - The same brief is added once a session; a changed item is added again.
+# - A prompt naming an item gets its brief, within 1,024 bytes, and nothing is
+#   claimed. Naming nothing, or a word that only resembles a name, gives nothing.
+# - Several matches give one line and no brief.
+# - A changed item's brief carries the change.
+# - A long item is cut to 6,144 bytes and says so.
 # - `[tickets] session_start = false` is silent, on a real match too.
-# - A failing, hanging or missing `war`, malformed input and an unreadable
-#   directory all exit 0 and add nothing: a hook failure never holds a prompt.
-# - Every command in hooks.json names a script that exists, this one among them;
-#   the same check fails on a hooks.json without it, and on a dangling one.
+# - The plugin registers no per-prompt hook; the same check fails on a
+#   hooks.json that adds one.
 # - `agents-md --block --ready` writes the list to AGENTS.md only, between the
 #   markers, and only when asked: a ticket write leaves the file alone, a title
 #   cannot close the block, claims do not move the list, plain `--block` keeps
@@ -23,7 +25,6 @@
 echo "== an agent starts with its work (t-3c16c W4.1) =="
 FB_TMP=$(mktemp -d)
 FB_WAR="$REPO_ROOT/${WAR#./}"
-FB_HOOK="$REPO_ROOT/.claude/hooks/user-prompt-submit.sh"
 fb_ok()   { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
 fb_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
 fb_war() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_ACTOR=agent "$FB_WAR" --root "$FB_ROOT" "$@"; }
@@ -40,14 +41,11 @@ if [[ -z "$FB_T8" || -z "$FB_T9" || -z "$FB_LONG" ]]; then
     printf 'PLANT SETUP FAILED: tickets not created\n' >&2; exit 9
 fi
 
-# fb_hook <session> <prompt>: the hook as Claude Code runs it, stdout to
-# $FB_OUT, its exit in $FB_RC. FB_PATH picks the `war` it finds.
+# fb_hook <session> <prompt>: `war view prime --prompt -` with the prompt on
+# stdin, as the retired 1.x hook ran it; stdout to $FB_OUT, exit in $FB_RC.
 fb_hook() {
-    local event
-    event=$(python3 -c 'import json,sys; print(json.dumps({"session_id":sys.argv[1],"hook_event_name":"UserPromptSubmit","cwd":sys.argv[2],"prompt":sys.argv[3]}))' \
-        "$1" "${FB_CWD:-$FB_ROOT}" "$2")
-    FB_OUT=$(printf '%s' "$event" | env -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_ACTOR=agent \
-        PATH="${FB_PATH:-$FB_TMP/bin:$PATH}" timeout 20 bash "$FB_HOOK" 2>/dev/null)
+    FB_OUT=$(cd "$FB_ROOT" && printf '%s' "$2" | env -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_ACTOR=agent \
+        OPENWARRANT_NO_NOTICES=1 OPENWARRANT_NO_UPDATE_CHECK=1 timeout 20 "$FB_WAR" view prime --prompt - 2>/dev/null)
     FB_RC=$?
 }
 
@@ -67,19 +65,13 @@ else
     fb_fail "an id names it too" "exit $FB_RC: $(cut -c1-300 <<<"$FB_OUT")"
 fi
 
-# --- the same brief once; a changed one again -------------------------------------
-fb_hook s1 "T8 again, the rest of it"
-if [[ $FB_RC -eq 0 && -z $FB_OUT ]]; then
-    fb_ok "the same brief is added once" "0 bytes on the follow-up"
-else
-    fb_fail "the same brief is added once" "exit $FB_RC: $(cut -c1-200 <<<"$FB_OUT")"
-fi
+# --- a changed item: its brief carries the change ---------------------------------
 fb_war note "$FB_T8" "MARKER-NOTE a late answer" >/dev/null 2>&1
 fb_hook s1 "T8 once more"
 if [[ $FB_RC -eq 0 && $FB_OUT == *MARKER-NOTE* ]]; then
-    fb_ok "a changed item is added again" "$(printf '%s' "$FB_OUT" | wc -c) bytes"
+    fb_ok "a changed item's brief carries it" "$(printf '%s' "$FB_OUT" | wc -c) bytes"
 else
-    fb_fail "a changed item is added again" "exit $FB_RC: $(cut -c1-200 <<<"$FB_OUT")"
+    fb_fail "a changed item's brief carries it" "exit $FB_RC: $(cut -c1-200 <<<"$FB_OUT")"
 fi
 
 # --- names nothing: nothing -------------------------------------------------------
@@ -94,19 +86,12 @@ else
     fb_fail "a prompt naming nothing adds nothing" "$FB_BAD"
 fi
 
-# --- several: a line, first prompt only --------------------------------------------
+# --- several: a line, no brief ----------------------------------------------------
 fb_hook s3 "T8 and T9"
 if [[ $FB_RC -eq 0 && $FB_OUT == *"$FB_T8"* && $FB_OUT == *"$FB_T9"* && $FB_OUT != *MARKER* && $(wc -l <<<"$FB_OUT") -eq 1 ]]; then
     fb_ok "several matches never guess" "$(printf '%s' "$FB_OUT" | wc -c) bytes, one line, no brief"
 else
     fb_fail "several matches never guess" "exit $FB_RC: $(cut -c1-300 <<<"$FB_OUT")"
-fi
-fb_hook s4 "hello"
-fb_hook s4 "T8 and T9, compared"
-if [[ $FB_RC -eq 0 && -z $FB_OUT ]]; then
-    fb_ok "a later turn lists nothing" "0 bytes"
-else
-    fb_fail "a later turn lists nothing" "exit $FB_RC: $(cut -c1-200 <<<"$FB_OUT")"
 fi
 
 # --- the budget ------------------------------------------------------------------
@@ -131,65 +116,24 @@ else
     fb_fail "session_start = false is silent" "off: exit $FB_RC_OFF, $(cut -c1-200 <<<"$FB_OFF"); on: $(cut -c1-100 <<<"$FB_OUT")"
 fi
 
-# --- a failure never holds a prompt -------------------------------------------------
-mkdir -p "$FB_TMP/fail" "$FB_TMP/hang" "$FB_TMP/none"
-printf '#!/bin/sh\necho boom; exit 2\n' > "$FB_TMP/fail/war"
-printf '#!/bin/sh\nexec sleep 30\n' > "$FB_TMP/hang/war"
-chmod +x "$FB_TMP/fail/war" "$FB_TMP/hang/war"
-for tool in bash python3 git cat cut cksum mkdir grep sed timeout sleep; do
-    for d in fail hang none; do
-        ln -sf "$(command -v "$tool")" "$FB_TMP/$d/$tool"
-    done
-done
-FB_BAD=""
-for d in fail hang none; do
-    FB_PATH="$FB_TMP/$d" fb_hook "s7-$d" "Do backlog item T8"
-    [[ $FB_RC -eq 0 && -z $FB_OUT ]] || FB_BAD="$FB_BAD [$d: exit $FB_RC, $(cut -c1-120 <<<"$FB_OUT")]"
-done
-FB_OUT=$(printf 'not json at all' | timeout 20 bash "$FB_HOOK" 2>/dev/null); FB_RC=$?
-[[ $FB_RC -eq 0 && -z $FB_OUT ]] || FB_BAD="$FB_BAD [malformed: exit $FB_RC]"
-FB_OUT=$(timeout 20 bash "$FB_HOOK" 2>/dev/null </dev/null); FB_RC=$?
-[[ $FB_RC -eq 0 && -z $FB_OUT ]] || FB_BAD="$FB_BAD [empty: exit $FB_RC]"
-FB_CWD="$FB_TMP/nowhere" fb_hook s7b "T8"
-[[ $FB_RC -eq 0 && -z $FB_OUT ]] || FB_BAD="$FB_BAD [no cwd: exit $FB_RC]"
-printf 'not [ toml' > "$FB_ROOT/openwarrant.toml"
-fb_hook s7c "T8"
-[[ $FB_RC -eq 0 && -z $FB_OUT ]] || FB_BAD="$FB_BAD [corrupt config: exit $FB_RC, $(cut -c1-120 <<<"$FB_OUT")]"
-cp "$FB_TMP/config" "$FB_ROOT/openwarrant.toml"
-if [[ -z $FB_BAD ]]; then
-    fb_ok "a hook failure never holds a prompt" "failing, hanging, missing war; bad input; bad cwd; bad config"
-else
-    fb_fail "a hook failure never holds a prompt" "$FB_BAD"
-fi
-
-# --- hooks.json ------------------------------------------------------------------
+# --- hooks.json: no per-prompt hook ---------------------------------------------------
 cat > "$FB_TMP/hooks-check.py" <<'PY'
-import json, os, re, sys
-path, root = sys.argv[1], sys.argv[2]
-config = json.load(open(path, encoding="utf-8"))["hooks"]
-scripts = {}
-for event, groups in config.items():
-    for group in groups:
-        for hook in group["hooks"]:
-            found = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"]+)", hook["command"])
-            if not found or not os.path.isfile(os.path.join(root, found.group(1))):
-                sys.exit(f"{event}: no script for {hook['command']}")
-            scripts.setdefault(event, []).append(os.path.basename(found.group(1)))
-if "user-prompt-submit.sh" not in scripts.get("UserPromptSubmit", []):
-    sys.exit("UserPromptSubmit does not run user-prompt-submit.sh")
-print(len(sum(scripts.values(), [])))
+import json, sys
+config = json.load(open(sys.argv[1], encoding="utf-8"))["hooks"]
+per_turn = sorted(set(config) & {"UserPromptSubmit", "Stop", "PreToolUse", "PostToolUse"})
+if per_turn:
+    sys.exit(f"per-turn hooks: {per_turn}")
+print(len(config))
 PY
 FB_JSON="$REPO_ROOT/.claude/hooks/hooks.json"
-FB_N=$(python3 "$FB_TMP/hooks-check.py" "$FB_JSON" "$REPO_ROOT" 2>&1); FB_RC=$?
+FB_N=$(python3 "$FB_TMP/hooks-check.py" "$FB_JSON" 2>&1); FB_RC=$?
 python3 -c 'import json,sys
-c=json.load(open(sys.argv[1])); del c["hooks"]["UserPromptSubmit"]; json.dump(c,open(sys.argv[2],"w"))' "$FB_JSON" "$FB_TMP/missing.json"
-sed 's/user-prompt-submit\.sh/not-there.sh/' "$FB_JSON" > "$FB_TMP/dangling.json"
-FB_MISSING=$(python3 "$FB_TMP/hooks-check.py" "$FB_TMP/missing.json" "$REPO_ROOT" 2>&1); FB_RC2=$?
-FB_DANGLING=$(python3 "$FB_TMP/hooks-check.py" "$FB_TMP/dangling.json" "$REPO_ROOT" 2>&1); FB_RC3=$?
-if [[ $FB_RC -eq 0 && $FB_RC2 -ne 0 && $FB_RC3 -ne 0 ]]; then
-    fb_ok "hooks.json runs the script" "$FB_N hooks resolve; refused: $FB_MISSING; $FB_DANGLING"
+c=json.load(open(sys.argv[1])); c["hooks"]["UserPromptSubmit"]=[{"hooks":[{"type":"command","command":"true"}]}]; json.dump(c,open(sys.argv[2],"w"))' "$FB_JSON" "$FB_TMP/prompt.json"
+FB_PROMPT=$(python3 "$FB_TMP/hooks-check.py" "$FB_TMP/prompt.json" 2>&1); FB_RC2=$?
+if [[ $FB_RC -eq 0 && $FB_RC2 -ne 0 && $FB_PROMPT == *UserPromptSubmit* ]]; then
+    fb_ok "the plugin adds nothing per prompt" "$FB_N event(s), none per turn; refused: $FB_PROMPT"
 else
-    fb_fail "hooks.json runs the script" "$FB_RC: $FB_N; missing $FB_RC2; dangling $FB_RC3"
+    fb_fail "the plugin adds nothing per prompt" "$FB_RC: $FB_N; with a prompt hook: $FB_RC2 $FB_PROMPT"
 fi
 
 # --- the list in AGENTS.md, for a harness with no hook ------------------------------
@@ -258,4 +202,4 @@ else
     fb_fail "six rows refused; zero removes" "exit $FB_RC, unmoved $FB_SAME, $(fb_rows) rows"
 fi
 /usr/bin/rm -rf "$FB_TMP"
-unset FB_TMP FB_ROOT FB_WAR FB_HOOK FB_OUT FB_RC FB_B FB_BAD FB_PATH FB_CWD
+unset FB_TMP FB_ROOT FB_WAR FB_OUT FB_RC FB_RC2 FB_B FB_BAD FB_PROMPT FB_N FB_JSON

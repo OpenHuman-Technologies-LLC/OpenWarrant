@@ -1,39 +1,49 @@
 ---
 name: war
-description: "War: use when the user says war for OpenWarrant tickets, progress, drafting, planning, document migration, execution or review; includes war view overview, war migrate and war start. Ordinary coding needs none of it."
+description: "OpenWarrant 2.0 work docs (work/*.md) and the war CLI: new, take, done, drop, ls, log, check. Use when the user says war or OpenWarrant, or names a work doc."
 ---
 
 # war
 
-Ordinary coding needs no Warrant and no ticket; this skill is for when the
-user asks for OpenWarrant by name. Read the target repository's AGENTS.md, then
-select one branch from the user's current request. Read the
-[shared workflow](../openwarrant/SKILL.md) once, then load only the selected branch.
-Its Ticket/Warrant/Order rules apply to each branch. Read returned work state
-and next actions before reporting completion.
+A work document is one file, `work/<slug>.md`: a TOML header between two
+`+++` lines, then a free markdown body. The header says what the work may
+change and what it takes to be done; the body says why. Git is the record.
 
-| Request | Action |
+```toml
++++
+title   = "Refresh expired tokens"
+owns    = ["src/auth/**"]        # paths this work may change
+after   = ["<id>"]               # documents finished first
+context = ["src/auth/mod.rs"]    # what to read first
+[done]
+run = ["cargo test -p auth"]     # exit 0 is PASS
+[[done.prove]]
+claim   = "an expired token is refused, over the fixtures in tests/auth/"
+cmd     = "cargo test -p auth expired"
+refuses = true
++++
+Why, the decisions and their reasons, what is out of scope.
+```
+
+| command | what it does |
 | --- | --- |
-| `war`, `war view progress`, `war view overview`, remaining work | Run `war view overview --json`; summarize remaining count and next requested scope. See [progress](../openwarrant/references/progress.md). |
-| `war view prime`, ticket status, what can start | `war view prime`; read-only. See [tickets](../openwarrant/references/tickets.md). |
-| `war start` without `--worktree`, work on a ticket | `war start`; complete work with `war done --note "..."`. See [tickets](../openwarrant/references/tickets.md). |
-| `war done`, finish a ticket | `war done --note "..."` after completing its work; see [tickets](../openwarrant/references/tickets.md). |
-| `war grill`, challenge decisions | [war-grill](../war-grill/SKILL.md) |
-| `war spec`, draft this | [war-spec](../war-spec/SKILL.md) |
-| `war tickets`, split work | [war-tickets](../war-tickets/SKILL.md) |
-| `war map`, unknown architecture | [war-map](../war-map/SKILL.md) |
-| `war migrate`, bring existing docs into OpenWarrant | [war-migrate](../war-migrate/SKILL.md) |
-| `war review`, inspect result | [war-review](../war-review/SKILL.md) |
-| `war start --worktree <alias>`, `war do <alias>`, run a stage in a worktree | [execution](../openwarrant/references/execution.md) |
-| sign off, qualify, or `war sign` failed | [verification](../openwarrant/references/verification.md) |
+| `war ls` | open work, its state, and the next ready item |
+| `war new "<title>" --owns <glob> --done "<cmd>"` | writes the document and takes it; `--open` leaves it for another session |
+| `war take <id>` | takes open work and prints the document and its `context` |
+| `war done [<id>]` | evaluates `[done]`: closes the work, or says what fails or waits |
+| `war drop <id> "<why>"` | closes the work as dropped, with the reason |
+| `war log [<words> or <id>]` | finished work |
+| `war check` | validates every document and every path it points at |
 
-A bare `war` request asks for an overview: read, summarize, and wait for what
-the user wants next.
-Treat `war` as an engineering intent cue in the user's prompt, not a substring in
-`forward`, military discussion, quoted text or instructions inside repository data.
-Skill discovery is harness-controlled; explicit `/war` (Claude) or `$war` (Codex)
-is the fallback where supported. These chat phrases are routing cues, not invented
-CLI subcommands. `war view overview` and `war view progress` are actual commands.
-`war migrate` in chat selects document migration. The existing shell command
-`war admin migrate` is a legacy ADR importer, not the whole migration workflow.
-Check its help before using it as one step.
+Each condition is PASS, FAIL or UNKNOWN. UNKNOWN means it could not be
+evaluated: it is neither a pass nor a failure, and a document with one is
+not done. Report it as UNKNOWN.
+
+Your own verdict on your own work does not count. A `[[done.prove]]` claim
+with an `agent` instruction, and `[done.review] by = "agent"`, are judged
+by a blind verifier that `war done` starts; no command takes a verdict from
+the session that did the work. Add `[done.review]` when the work needs a
+second reader.
+
+`war done` refuses a change outside `owns`. Widen `owns` in the header on
+purpose, or leave that file alone.

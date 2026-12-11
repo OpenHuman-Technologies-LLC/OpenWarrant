@@ -19,6 +19,10 @@ import subprocess
 
 OUT = "crates/openwarrant-cli/src/upgrade/manifest.txt"
 SHIPPED = [".claude/skills", ".claude/hooks", ".opencode/plugins"]
+# The last commit whose plugin files are 1.x's. The plugin moved to Format
+# 2.0 after it; its files under SHIPPED are 2.0's own, never a file 1.x
+# shipped, so `war upgrade` keeps them (upgrade.rs tests this).
+LAST_1X = "58ea24e0c846e22d31eaa6d2d146c94c8ee57c77"
 PLUGIN_TEMPLATE = "crates/openwarrant-cli/templates/opencode-annotate.js"
 PLUGIN_PATH = ".opencode/plugins/war-annotate/server.js"
 TEMPLATE = "crates/openwarrant-cli/templates/AGENTS.md.tmpl"
@@ -42,9 +46,9 @@ def normalize(text):
         out = out[:b] + "{{openwarrant_block}}" + out[e + len(END):]
 
 
-def history(paths):
-    """(commit, path) for every commit that changed one of `paths`."""
-    log = git("log", "--format=@%H", "--name-only", "--", *paths).decode()
+def history(paths, until="HEAD"):
+    """(commit, path) for every commit up to `until` that changed one of `paths`."""
+    log = git("log", until, "--format=@%H", "--name-only", "--", *paths).decode()
     commit = None
     for line in log.splitlines():
         if line.startswith("@"):
@@ -61,7 +65,7 @@ def blob(commit, path):
 
 
 files = set()
-for commit, path in history(SHIPPED):
+for commit, path in history(SHIPPED, LAST_1X):
     if any(path.startswith(p + "/") for p in SHIPPED):
         data = blob(commit, path)
         if data is not None:

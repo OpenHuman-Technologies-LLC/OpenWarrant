@@ -6,7 +6,7 @@
     {
       "name": "openwarrant",
       "source": "./",
-      "description": "Optional planning and tracking for agents: skills, MCP server, an edit guard for OpenWarrant repositories, an end-of-turn check."
+      "description": "OpenWarrant 2.0, all optional: the war MCP server, a session-start hook that loads the work a session holds, and the war and war-grill skills."
     }
   ]
 }
