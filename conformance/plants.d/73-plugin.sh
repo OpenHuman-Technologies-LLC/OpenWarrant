@@ -28,6 +28,8 @@ pl_ok()   { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
 pl_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
 mkdir -p "$PL_T/bin" "$PL_T/nowar" "$PL_T/outside"
 ln -s "$PL_WAR" "$PL_T/bin/war"
+# Resolved once: the "no war" case runs with a PATH that holds no tool at all.
+PL_TIMEOUT=$(command -v timeout); PL_BASH=$(command -v bash)
 pl_git() { git -C "$1" -c user.email=plant@invalid -c user.name=plant -c commit.gpgsign=false "${@:2}"; }
 pl_repo() { # <dir>: a git repository with one commit
     mkdir -p "$1/src"; printf 'a\n' > "$1/src/a.txt"
@@ -47,7 +49,7 @@ pl_load() {
     local payload
     payload=$(printf '{"session_id":"%s","hook_event_name":"SessionStart","source":"%s","cwd":"%s"}' "$2" "${3:-startup}" "$1")
     PL_OUT=$(cd "$1" && printf '%s' "$payload" | env -u SSH_AUTH_SOCK -u SSH_AGENT_PID \
-        PATH="${4:-$PL_T/bin:/usr/bin:/bin}" timeout 20 bash "$PL_LOADER" 2>/dev/null)
+        PATH="${4:-$PL_T/bin:/usr/bin:/bin}" "$PL_TIMEOUT" 20 "$PL_BASH" "$PL_LOADER" 2>/dev/null)
     PL_RC=$?
 }
 # pl_claude <session> <war args...>: war as Claude Code's Bash tool runs it,
@@ -69,7 +71,7 @@ pl_end() { local p; for p in ${PL_PIDS[@]+"${PL_PIDS[@]}"}; do kill "$p" 2>/dev/
 pl_load "$PL_R" plant-s1
 PL_EMPTY_RC=$PL_RC; PL_EMPTY=$PL_OUT
 pl_claude plant-s1 new "Refresh expired tokens" --owns 'src/**' --done true
-PL_ID=$(grep -o 'PL-[0-9a-z]*' <<<"$PL_OUT" | head -1)
+PL_ID=$(awk 'NR==1 && $2 == "taken" {print $1}' <<<"$PL_OUT")
 PL_DOC="$PL_R/work/refresh-expired-tokens.md"
 python3 - "$PL_DOC" <<'PY'
 import sys
@@ -96,7 +98,7 @@ pl_load "$PL_T/outside" plant-s1
 [[ $PL_RC -eq 0 && -z $PL_OUT ]] || PL_BAD="$PL_BAD [outside: exit $PL_RC, $(cut -c1-80 <<<"$PL_OUT")]"
 pl_load "$PL_R" plant-s1 startup "$PL_T/nowar"
 [[ $PL_RC -eq 0 && -z $PL_OUT ]] || PL_BAD="$PL_BAD [no war: exit $PL_RC, $(cut -c1-80 <<<"$PL_OUT")]"
-PL_OUT=$(cd "$PL_R" && printf 'not json' | PATH="$PL_T/bin:/usr/bin:/bin" timeout 20 bash "$PL_LOADER" 2>/dev/null); PL_RC=$?
+PL_OUT=$(cd "$PL_R" && printf 'not json' | PATH="$PL_T/bin:/usr/bin:/bin" "$PL_TIMEOUT" 20 "$PL_BASH" "$PL_LOADER" 2>/dev/null); PL_RC=$?
 [[ $PL_RC -eq 0 ]] || PL_BAD="$PL_BAD [bad input: exit $PL_RC]"
 if [[ -z $PL_BAD ]]; then
     pl_ok "the loader is silent otherwise" "another session, 1.x, outside, no war on PATH; exit 0 on bad input"
@@ -259,7 +261,7 @@ fi
 
 pl_end
 command rm -rf "$PL_T"
-unset PL_T PL_WAR PL_LOADER PL_R PL_ONE PL_OUT PL_RC PL_RC2 PL_RC3 PL_RC4 PL_ID PL_DOC PL_B PL_BAD PL_FULL \
+unset PL_T PL_WAR PL_LOADER PL_TIMEOUT PL_BASH PL_R PL_ONE PL_OUT PL_RC PL_RC2 PL_RC3 PL_RC4 PL_ID PL_DOC PL_B PL_BAD PL_FULL \
     PL_EMPTY PL_EMPTY_RC PL_LS1 PL_LS2 PL_LS3 PL_LS4 PL_COMPACT PL_JSON PL_HK PL_NC PL_DG PL_ST PL_SKILLS PL_FM \
     PL_LONG PL_SHIPS PL_V PL_V2 PL_MCP PL_TOOLS1 PL_TOOLS2 PL_PIDS
 unset -f pl_ok pl_fail pl_git pl_repo pl_load pl_claude pl_end pl_tools
