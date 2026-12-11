@@ -1,1 +1,1 @@
-{"acts":[],"count":0,"schema":"oh.war/corpus-pending/v1"}
+{"acts":[{"action":"authorize","command":"war sign OW-WAR-0050","warrant":"OW-WAR-0050","why":"revision 2 awaits authorization"}],"count":1,"schema":"oh.war/corpus-pending/v1"}
