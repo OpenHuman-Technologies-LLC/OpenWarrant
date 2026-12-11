@@ -94,7 +94,7 @@ run_layout() {
             && git -C "$clone" checkout -q --detach "$commit" \
             && ln -s "$target" "$clone/target" \
             && cd "$clone" \
-            && OW_DISPOSABLE=1 python3 conformance/as-1x.py view --pins target/debug/war \
+            && { [[ ! -f conformance/as-1x.py ]] || OW_DISPOSABLE=1 python3 conformance/as-1x.py view --pins target/debug/war; } \
             && python3 conformance/views.py fresh --war target/debug/war --commit \
             || { echo "plant-layouts.clone-failed: no prepared clone of $commit for layout $layout"; return 2; }
         CARGO_TARGET_DIR="$target" bash conformance/plant.sh --layout "$layout"
