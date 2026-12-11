@@ -51,6 +51,12 @@ if [[ -n "$target" && -d "$target" ]]; then
     export CARGO_TARGET_DIR="$target"
 fi
 
+# This repository is on Format 2.0; the battery tests the 1.x code on its 1.x
+# corpus, restored as local commits in the clone with each pinned 1.x
+# deliverable at its pinned bytes (conformance/as-1x.py).
+(cd "$clone/r" && OW_DISPOSABLE=1 python3 conformance/as-1x.py view --pins target/debug/war >/dev/null) \
+    || { echo "plant-isolated.as-1x-failed: could not restore the 1.x corpus in the clone" >&2; exit 2; }
+
 # This gate's receipt says "the battery". A selector left in the caller's
 # environment would pass it on a fraction of the plants.
 unset OW_PLANT_SHARD OW_PLANT_FILES OW_PLANT_REPORT

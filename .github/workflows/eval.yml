@@ -26,9 +26,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - name: Build
         run: cargo build -p openwarrant-cli
+      # `war eval` is a 1.x command. This repository is on Format 2.0, so its
+      # 1.x corpus is restored as a local commit in this disposable checkout
+      # (conformance/as-1x.py); never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view --pins target/debug/war
       - name: Run the eval
         env:
           # Read through the environment, never interpolated into the script:

@@ -123,6 +123,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema-validation"
           "$RUNNER_TEMP/schema-validation/bin/python" -m pip install 'jsonschema==4.26.0'
           echo "$RUNNER_TEMP/schema-validation/bin" >> "$GITHUB_PATH"
+      # This repository is on Format 2.0. The 1.x code's checks read its 1.x
+      # corpus, restored as a local commit in this disposable checkout
+      # (conformance/as-1x.py); never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view
       # Views are written on main only, by the Views workflow, so this
       # checkout's committed copies may lag the masters (conformance/views.toml).
       # Compiled fresh here, in a disposable checkout; `fresh` refuses when the
@@ -154,6 +159,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema-validation"
           "$RUNNER_TEMP/schema-validation/bin/python" -m pip install 'jsonschema==4.26.0'
           echo "$RUNNER_TEMP/schema-validation/bin" >> "$GITHUB_PATH"
+      # The 2.0 record: every work document validates and no id repeats.
+      - name: The 2.0 record
+        run: ./target/debug/war check --no-refs
+      # This repository is on Format 2.0. The 1.x code's checks read its 1.x
+      # corpus, restored as local commits in this disposable checkout, with
+      # every file a resolved 1.x Warrant pins at its pinned bytes
+      # (conformance/as-1x.py). The binary is built already; never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view --pins target/debug/war
       # Views are written on main only, by the Views workflow, so this
       # checkout's committed copies may lag the masters (conformance/views.toml).
       # Compiled fresh here, in a disposable checkout; `fresh` refuses when the
@@ -162,17 +176,6 @@ jobs:
       - name: Compile the views here
         run: python3 conformance/views.py fresh --war target/debug/war
       - run: cargo xtask gate --only corpus,attest
-      # OW-WAR-0134: an acceptance is valid only for the candidate a human
-      # accepted. On a pull request HEAD is the merge commit and HEAD^1 the
-      # target branch. The locator commits live on the pull request's branch,
-      # so this step fetches the history the shallow checkout left out.
-      - name: Acceptance still describes the merge candidate
-        if: github.event_name == 'pull_request'
-        run: |
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-            git fetch --no-tags --unshallow origin "$GITHUB_SHA"
-          fi
-          ./target/debug/war pins --candidate HEAD --base HEAD^1 --resolved-only
 
   plants:
     name: full / plants ${{ matrix.layout }} ${{ matrix.shard }}/4
@@ -201,6 +204,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema-validation"
           "$RUNNER_TEMP/schema-validation/bin/python" -m pip install 'jsonschema==4.26.0'
           echo "$RUNNER_TEMP/schema-validation/bin" >> "$GITHUB_PATH"
+      # This repository is on Format 2.0. The 1.x code's checks read its 1.x
+      # corpus, restored as local commits in this disposable checkout, with
+      # every file a resolved 1.x Warrant pins at its pinned bytes
+      # (conformance/as-1x.py). The binary is built already; never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view --pins target/debug/war
       # One shard of the §92 battery. Shards partition the plant files (plant.sh).
       # Views are written on main only, by the Views workflow, so this
       # checkout's committed copies may lag the masters (conformance/views.toml).

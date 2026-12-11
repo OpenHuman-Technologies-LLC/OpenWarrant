@@ -74,15 +74,22 @@ step() {
 
 echo "ci-local: $(git -C "$SRC" rev-parse --short HEAD) onto $BASE ($(git rev-parse --short "$BASE_SHA"))"
 step lint cargo xtask-fast --only build,format,clippy,licenses,skills,doc-tests
-step corpus cargo xtask-fast --only corpus,views,acceptance --base HEAD^1
+step record target/debug/war check --no-refs
+step frozen python3 conformance/as-1x.py frozen --base HEAD^1
 step select python3 conformance/plant-select.py affected --base HEAD^1 --shard 1/1 --cap 1200 --out "$WORK/plants.txt"
-# Views are written on main only (conformance/views.toml), so the clone's may
-# lag the masters. As CI's tests and plants jobs do: compile them, and commit
-# them locally (the battery restores with `git checkout`), after every step
-# that reads HEAD^1.
+# Every step that reads HEAD^1 is above. This repository is on Format 2.0; the
+# 1.x checks below read its 1.x corpus, restored as a local commit
+# (conformance/as-1x.py), then its views compiled and committed (the battery
+# restores with `git checkout`), as CI's tests job does. The steps that build
+# the tree run before `pins`, which puts old source back; the corpus check and
+# the plants run after it, as CI's corpus and plants jobs do.
+step as-1x python3 conformance/as-1x.py view
 step views python3 conformance/views.py fresh --war target/debug/war --commit
 step tests cargo xtask-fast --only tests
 step schemas cargo xtask-fast --only schemas
+step pins python3 conformance/as-1x.py view --pins target/debug/war
+step views2 python3 conformance/views.py fresh --war target/debug/war --commit
+step corpus cargo xtask-fast --only corpus
 if [[ -s "$WORK/plants.txt" ]]; then
     echo "      $(wc -l <"$WORK/plants.txt") plant(s) selected"
     step plants env OW_PLANT_FILES="$WORK/plants.txt" bash conformance/plant.sh

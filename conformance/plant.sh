@@ -30,6 +30,17 @@ if [[ $# -ne 0 ]]; then
     exit 1
 fi
 
+# This repository is on Format 2.0, where every `war` command runs as 2.0. The
+# battery tests the 1.x code on this repository's 1.x corpus, which a
+# disposable checkout gets back with `conformance/as-1x.py view`.
+if grep -qE '^[[:space:]]*format[[:space:]]*=[[:space:]]*("2"|2)([[:space:]]|#|$)' \
+    "$(dirname "${BASH_SOURCE[0]}")/../openwarrant.toml" 2>/dev/null; then
+    echo "plant.format-2: this checkout is on Format 2.0; the battery tests 1.x on this repository's 1.x corpus." >&2
+    echo "  Run conformance/plant-isolated.sh, plant-layouts.sh or ci-local.sh, which restore it in a clone," >&2
+    echo "  or run 'python3 conformance/as-1x.py view --pins target/debug/war' in a disposable checkout first." >&2
+    exit 2
+fi
+
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # lib.sh's positive corpus check is in the tally already, and runs once per

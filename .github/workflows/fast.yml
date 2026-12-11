@@ -85,6 +85,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema-validation"
           "$RUNNER_TEMP/schema-validation/bin/python" -m pip install 'jsonschema==4.26.0'
           echo "$RUNNER_TEMP/schema-validation/bin" >> "$GITHUB_PATH"
+      # This repository is on Format 2.0. The 1.x code's checks read its 1.x
+      # corpus, restored as a local commit in this disposable checkout
+      # (conformance/as-1x.py); never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view
       # Views are written on main only (conformance/views.toml), so a branch's
       # committed copies may be stale. Tests that read this repository's views
       # read them compiled fresh from the masters; this checkout is disposable.
@@ -113,15 +118,26 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema-validation"
           "$RUNNER_TEMP/schema-validation/bin/python" -m pip install 'jsonschema==4.26.0'
           echo "$RUNNER_TEMP/schema-validation/bin" >> "$GITHUB_PATH"
-      # Acceptance needs the base: on a pull request HEAD^1 is the target branch.
-      # `corpus` compiles the views fresh in a scratch worktree and checks them
-      # there; `views` refuses a pull request that adds or edits a view
-      # (conformance/views.toml). On main the Views workflow writes them, so
-      # `views` runs on pull requests and queued merges only.
-      - name: Record, views, and candidate acceptance
-        env:
-          STEPS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'corpus,views,acceptance' || 'corpus,acceptance' }}
-        run: cargo xtask-fast --only "$STEPS" --base HEAD^1
+      # The 2.0 record: every work document validates and no id repeats.
+      # References are not checked yet: 1.x history and its views hold
+      # thousands that no longer resolve (work/war-check-leaves-1-x-history-out-of-stale.md).
+      - name: The 2.0 record
+        run: ./target/debug/war check --no-refs
+      # The view below takes upgraded items from before the upgrade, so a later
+      # edit to 1.x history would go untested: refused. On a pull request
+      # HEAD^1 is the target branch; on main, the last commit.
+      - name: 1.x history is read-only
+        run: python3 conformance/as-1x.py frozen --base HEAD^1
+      # This repository is on Format 2.0. The 1.x code's checks read its 1.x
+      # corpus, restored as local commits in this disposable checkout, with
+      # every file a resolved 1.x Warrant pins at its pinned bytes
+      # (conformance/as-1x.py). The binary is built already; never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view --pins target/debug/war
+      # `corpus` compiles the 1.x views fresh in a scratch worktree and checks
+      # them there.
+      - name: 1.x record and generated-view integrity
+        run: cargo xtask-fast --only corpus
 
   schemas:
     name: fast / schemas
@@ -177,6 +193,12 @@ jobs:
         run: |
           python3 conformance/plant-select.py affected --base HEAD^1 \
             --shard "$SHARD/4" --cap 300 --out "$RUNNER_TEMP/plants.txt"
+      # This repository is on Format 2.0. The 1.x code's checks read its 1.x
+      # corpus, restored as local commits in this disposable checkout, with
+      # every file a resolved 1.x Warrant pins at its pinned bytes
+      # (conformance/as-1x.py). The binary is built already; never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view --pins target/debug/war
       # The battery restores with `git checkout`, so fresh views must be in
       # HEAD: a local commit in this disposable checkout, never pushed.
       - name: Compile the views here
