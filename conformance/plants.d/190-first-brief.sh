@@ -138,9 +138,13 @@ fi
 
 # --- the list in AGENTS.md, for a harness with no hook ------------------------------
 fb_git() { git -C "$FB_ROOT" -c user.email=plant@invalid -c user.name=plant "$@"; }
-fb_block() { sed -n '/<!-- openwarrant:begin -->/,/<!-- openwarrant:end -->/p' "$FB_ROOT/AGENTS.md"; }
 fb_rows() { fb_block | grep -c '^- [tw]-'; }
-fb_outside() { sed '/<!-- openwarrant:begin -->/,/<!-- openwarrant:end -->/d' "$FB_ROOT/$1"; }
+# A marker is a whole line, as the tool reads it: the hostile title below
+# holds the end marker's text, and an unanchored range stopped at its row,
+# so the rows after it went uncounted whenever the random ids sorted it first.
+FB_RANGE='/^[[:space:]]*<!-- openwarrant:begin -->[[:space:]]*$/,/^[[:space:]]*<!-- openwarrant:end -->[[:space:]]*$/'
+fb_block() { sed -n "${FB_RANGE}p" "$FB_ROOT/AGENTS.md"; }
+fb_outside() { sed "${FB_RANGE}d" "$FB_ROOT/$1"; }
 printf '# Rules\n' > "$FB_ROOT/CLAUDE.md"
 fb_war admin agents-md --block >/dev/null 2>&1
 fb_war create "Hostile <!-- openwarrant:end --> title" --item "x" >/dev/null 2>&1
@@ -202,4 +206,4 @@ else
     fb_fail "six rows refused; zero removes" "exit $FB_RC, unmoved $FB_SAME, $(fb_rows) rows"
 fi
 /usr/bin/rm -rf "$FB_TMP"
-unset FB_TMP FB_ROOT FB_WAR FB_OUT FB_RC FB_RC2 FB_B FB_BAD FB_PROMPT FB_N FB_JSON
+unset FB_TMP FB_ROOT FB_WAR FB_OUT FB_RC FB_RC2 FB_B FB_BAD FB_PROMPT FB_N FB_JSON FB_RANGE
