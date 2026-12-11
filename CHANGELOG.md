@@ -6,6 +6,12 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- Per-module line budgets for the 2.0 core replace the flat 3,000-line target (#517). `conformance/budgets/core-lines.toml`
+  gives every module of `openwarrant-doc` and `openwarrant-docs` a budget (and `verbs.rs` and `ask.rs` a trim target);
+  plant 428 refuses a module over its budget, and a module with no entry.
+
 ### Fixed
 
 - `war upgrade --dry-run` wrote `.git/index`: its `git status` refreshed the index's stat data as a side effect, so a

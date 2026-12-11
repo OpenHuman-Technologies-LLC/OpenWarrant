@@ -715,6 +715,14 @@ paths = [
 plants = ["182-format-schemas.sh", "422-interop-snapshot.sh"]
 
 [[rule]]
+name = "per-module line budgets for the 2.0 core (#517)"
+paths = [
+    "crates/openwarrant-doc/src/**", "crates/openwarrant-docs/src/**",
+    "conformance/budgets/**", "conformance/format-2/lib.sh",
+]
+plants = ["428-core-budgets.sh"]
+
+[[rule]]
 name = "design notes"
 paths = ["docs/design/**"]
 plants = ["70-roadmap.sh"]

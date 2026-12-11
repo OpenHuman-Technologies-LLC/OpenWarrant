@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Per-module line budgets for the 2.0 core (replaces the flat 3,000-line target).
+# Enforced by conformance/plants.d/428-core-budgets.sh.
+#
+# What is counted, per .rs file under crates/openwarrant-doc/src/ and
+# crates/openwarrant-docs/src/: every line up to, but not including, the first
+# line that starts at column 0 with `#[cfg(test)]`, minus blank lines and lines
+# whose first non-whitespace characters are `//` (doc comments included).
+# Files that are not .rs are ignored.
+#
+# Each table is keyed by the file's path from the repo root.
+#   budget  the most counted lines the module may have. Enforced.
+#   target  optional trim goal. Reported by the plant, never enforced.
+#
+# Raising a budget means editing this file in the same PR, with a `# why:`
+# comment on that entry. A new module needs an entry here: a .rs file with no
+# entry fails the plant, and so does an entry whose file is gone.
+
+["crates/openwarrant-doc/src/ask.rs"]
+budget = 900
+target = 700
+
+["crates/openwarrant-doc/src/capture.rs"]
+budget = 450
+
+["crates/openwarrant-doc/src/dup.rs"]
+budget = 150
+
+["crates/openwarrant-doc/src/eval.rs"]
+budget = 600
+
+["crates/openwarrant-doc/src/git.rs"]
+budget = 250
+
+["crates/openwarrant-doc/src/id.rs"]
+budget = 100
+
+["crates/openwarrant-doc/src/lease.rs"]
+budget = 550
+
+["crates/openwarrant-doc/src/lib.rs"]
+budget = 350
+
+["crates/openwarrant-doc/src/record.rs"]
+budget = 300
+
+["crates/openwarrant-doc/src/refs.rs"]
+budget = 350
+
+["crates/openwarrant-doc/src/sign.rs"]
+budget = 300
+
+["crates/openwarrant-doc/src/usage.rs"]
+budget = 250
+
+["crates/openwarrant-doc/src/verbs.rs"]
+budget = 1250
+target = 900
+
+["crates/openwarrant-doc/src/verify.rs"]
+budget = 600
+
+["crates/openwarrant-doc/src/work.rs"]
+budget = 300
+
+["crates/openwarrant-docs/src/extract.rs"]
+budget = 250
+
+["crates/openwarrant-docs/src/lib.rs"]
+budget = 300
+
+["crates/openwarrant-docs/src/page.rs"]
+budget = 200
+
+["crates/openwarrant-docs/src/rust.rs"]
+budget = 500
+
+["crates/openwarrant-docs/src/symbols.rs"]
+budget = 100
+
+["crates/openwarrant-docs/src/views.rs"]
+budget = 150
