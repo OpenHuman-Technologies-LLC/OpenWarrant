@@ -404,8 +404,8 @@ fn hook_payload() -> serde_json::Value {
 
 /// `war hook context <harness>`: a session-start payload on stdin
 /// (`session_id`, `cwd`, `source`); prints the work that session holds in
-/// the repository at `cwd`, within [`verbs::HELD_BUDGET`] bytes, or nothing
-/// (`verbs::held`). After a compaction (`source: compact`) it first forgets
+/// the repository at `cwd`, within [`brief::BUDGET`] bytes, or nothing
+/// (`brief::held`). After a compaction (`source: compact`) it first forgets
 /// what the session was already given, so a later `take` or `ls` prints in
 /// full. Never fails the harness: anything wrong prints nothing, exit 0.
 fn context_hook(root: &Path, harness: &str) -> ExitCode {
@@ -447,7 +447,10 @@ fn context_hook(root: &Path, harness: &str) -> ExitCode {
     if text("source") == Some("compact") {
         verbs::forget(&repo, &me);
     }
-    print!("{}", verbs::held(&repo, &me, verbs::HELD_BUDGET));
+    print!(
+        "{}",
+        openwarrant_doc::brief::held(&repo, &me, openwarrant_doc::brief::BUDGET)
+    );
     ExitCode::SUCCESS
 }
 

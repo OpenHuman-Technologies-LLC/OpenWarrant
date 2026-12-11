@@ -4,6 +4,7 @@
 //! performer and a second session are exact. Every repository is a throwaway
 //! one; no call reaches a signing agent.
 
+use openwarrant_doc::brief;
 use openwarrant_doc::lease::Session;
 use openwarrant_doc::verbs::{self, NewArgs, Reply};
 use openwarrant_doc::work::Repo;
@@ -476,11 +477,7 @@ fn init_writes_a_detected_verifier_once() {
 fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
     let (_s, repo) = repo();
     let me = session("holder");
-    assert_eq!(
-        verbs::held(&repo, &me, verbs::HELD_BUDGET),
-        "",
-        "nothing held"
-    );
+    assert_eq!(brief::held(&repo, &me, brief::BUDGET), "", "nothing held");
     let id = id_of(&new(
         &repo,
         &me,
@@ -495,7 +492,7 @@ fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
     let text = std::fs::read_to_string(&path).unwrap();
     let text = text.replacen("+++\n", "+++\ncontext = [\"src/a.txt\"]\n", 1);
     std::fs::write(&path, format!("{text}MARKER-BODY why it matters.\n")).unwrap();
-    let brief = verbs::held(&repo, &me, verbs::HELD_BUDGET);
+    let brief = brief::held(&repo, &me, brief::BUDGET);
     assert_eq!(
         brief,
         format!(
@@ -505,10 +502,7 @@ fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
     );
     // Refusals: another session, open work nobody took, and closed work
     // all print nothing.
-    assert_eq!(
-        verbs::held(&repo, &session("other"), verbs::HELD_BUDGET),
-        ""
-    );
+    assert_eq!(brief::held(&repo, &session("other"), brief::BUDGET), "");
     let a = NewArgs {
         title: "Write the changelog".into(),
         done: vec!["true".into()],
@@ -516,13 +510,10 @@ fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
         ..NewArgs::default()
     };
     id_of(&verbs::new(&repo, &a, &session("other")));
-    assert_eq!(
-        verbs::held(&repo, &session("other"), verbs::HELD_BUDGET),
-        ""
-    );
+    assert_eq!(brief::held(&repo, &session("other"), brief::BUDGET), "");
     let d = verbs::drop(&repo, &id, "superseded by a plan", &me);
     assert_eq!(d.code, 0, "{}", d.text);
-    assert_eq!(verbs::held(&repo, &me, verbs::HELD_BUDGET), "", "closed");
+    assert_eq!(brief::held(&repo, &me, brief::BUDGET), "", "closed");
 }
 
 #[test]
@@ -534,8 +525,8 @@ fn a_long_brief_is_cut_at_a_line_and_says_where_the_rest_is() {
     let text = std::fs::read_to_string(&path).unwrap();
     let line = "A line of a long plan, which no session start needs whole.\n";
     std::fs::write(&path, format!("{text}{}", line.repeat(200))).unwrap();
-    for budget in [verbs::HELD_BUDGET, 300] {
-        let brief = verbs::held(&repo, &me, budget);
+    for budget in [brief::BUDGET, 300] {
+        let brief = brief::held(&repo, &me, budget);
         assert!(brief.len() <= budget, "{} > {budget}", brief.len());
         assert!(
             brief.ends_with(&format!(

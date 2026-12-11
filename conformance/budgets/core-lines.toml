@@ -21,6 +21,10 @@
 budget = 900
 target = 700
 
+["crates/openwarrant-doc/src/brief.rs"]
+# new: the session-start brief (`war hook context`), moved out of verbs.rs so verbs keeps its budget
+budget = 100
+
 ["crates/openwarrant-doc/src/capture.rs"]
 budget = 450
 
