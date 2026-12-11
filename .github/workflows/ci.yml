@@ -291,6 +291,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema-validation"
           "$RUNNER_TEMP/schema-validation/bin/python" -m pip install 'jsonschema==4.26.0'
           echo "$RUNNER_TEMP/schema-validation/bin" >> "$GITHUB_PATH"
+      # `war schemas --check` is a 1.x command.
+      # This repository is on Format 2.0. The 1.x code's checks read its 1.x
+      # corpus, restored as a local commit in this disposable checkout
+      # (conformance/as-1x.py); never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view
       - run: cargo xtask gate --only schemas
 
   # The stable name. Passes only when every job above passed.

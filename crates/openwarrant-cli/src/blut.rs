@@ -727,8 +727,10 @@ mod tests {
     /// a UUIDv7 — and is not the alias, which is what it used to be.
     #[test]
     fn the_stage_identity_is_the_uuid_and_never_the_alias() {
+        // OW-WAR-0047's manifest as it stood before `war upgrade` made it a
+        // 2.0 work document.
         let manifest: Manifest = toml::from_str(include_str!(
-            "../../../docs/warrants/OW-WAR-0047/manifest.toml"
+            "../../../conformance/fixtures/ow-war-0047-manifest.toml"
         ))
         .expect("OW-WAR-0047's manifest parses");
         let validated = manifest.validate(None).expect("and validates");
