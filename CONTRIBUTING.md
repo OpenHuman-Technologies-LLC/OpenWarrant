@@ -20,23 +20,37 @@ impossible for everyone.
 
 ## Checks before merging and releasing
 
-The PR tier runs locally and in Fast CI with the same command:
+The PR tier runs locally, under CI's conditions, with one command:
 
 ```bash
 cargo install cargo-nextest --locked   # once; the tests step needs it
-cargo xtask-fast --base origin/main
+bash conformance/ci-local.sh           # HEAD merged onto origin/main, in a throwaway clone
 ```
 
-CI runs each step on its own runner: `cargo xtask-fast --only <id>[,<id>...]`
-names the steps (`build`, `format`, `clippy`, `tests`, `doc-tests`, `licenses`,
-`corpus`, `skills`, `schemas`, `acceptance`). With no `--only`, every step runs.
+This repository is on Format 2.0, so every `war` command run in it is a 2.0
+command. The 1.x code still serves 1.x repositories, and its checks (the
+workspace tests that read this repository's corpus, `corpus`, `attest`, the
+plants) use this repository's 1.x corpus as their fixture. They run in a
+disposable checkout after `python3 conformance/as-1x.py view`, which restores
+the corpus as it stood before `war upgrade`, as a local commit that is never
+pushed. With `--pins target/debug/war` it also puts each file a resolved 1.x
+Warrant pins back at its pinned bytes, since 2.0 work edits that source; the
+corpus check and the plants need that, and a build must not see it.
+`ci-local.sh`, `plant-isolated.sh` and `plant-layouts.sh` do all this for you;
+`conformance/plant.sh` refuses to run in a 2.0 checkout.
 
-It builds the workspace, checks formatting and linting, runs workspace tests
-including refusals, checks licenses, record/projection integrity, agent guidance,
-schema drift and candidate acceptance. `--base` names the receiving base for
-acceptance checks; CI uses `HEAD^1` on its merge candidate. `--list` prints the
-steps without executing them. This tier does not run the full violation battery
-or establish independent qualification.
+Fast CI runs, each on its own runner:
+- `cargo xtask-fast --only <id>[,<id>...]` for `build`, `format`, `clippy`,
+  `doc-tests`, `licenses`, `skills` and `schemas`, on the tree as it is;
+- `war check --no-refs`, the 2.0 record: every work document validates and no
+  id repeats;
+- `python3 conformance/as-1x.py frozen --base HEAD^1`, which refuses a change
+  to 1.x history (`docs/warrants/`, `docs/tickets/`, `docs/work/`);
+- `tests` on the 1.x view, and `corpus` (1.x record and view integrity, views
+  compiled fresh) and the plants on the 1.x view with pins.
+
+`--list` prints the `xtask-fast` steps without executing them. This tier does
+not run the full violation battery or establish independent qualification.
 
 Fast CI also runs the plants a change touches. `conformance/plant-select.py
 affected` reads the diff and `conformance/plant-map.toml`, then four legs run the
@@ -61,7 +75,7 @@ id that `cargo xtask gate --only <id>[,<id>...]` selects (`spdx`, `workflows`,
 `skill`, `build`, `format`, `clippy`, `tests`, `doc-tests`, `licenses`,
 `corpus`, `attest`, `plants`, `schemas`); CI runs the battery as four shards
 with `OW_PLANT_SHARD=i/4` (locally, `conformance/plant.sh --shard i/4`, each in its
-own clone, since the plants mutate the tree). `plants-total` then requires every
+own clone after `as-1x.py view --pins`, since the plants mutate the tree). `plants-total` then requires every
 plant file exactly once across what the shards report and prints the one total,
 and `full-gate` passes only when every job did. It reports
 every failing step rather than the first. Run it before tags, releases or
@@ -157,23 +171,18 @@ Apache-2.0.
 
 ## Making a change
 
-1. **Open a ticket, or a Warrant.** `war create "<title>"` makes a ticket in one
-   command, and `--test "<command>"` or `--sign` raise it to a Warrant or an Order
-   (docs/TICKETS.md). Governed work in this project is a directory Warrant, built
-   through its own process (SAS §93): `war plan new "<title>"`, then fill in the
-   intent, basis, work order, milestones, and assurance atoms.
+1. **Write a work document.** `war new "<title>" --owns <glob> --done "<test>"`
+   writes `work/<slug>.md` and takes it ([Format 2.0](docs/format/FORMAT-2.0.md));
+   its header says what finishing needs. `war ls` lists open work.
 2. **Write the decision down if it is one.** A normative decision is a
-   first-class ADR under `docs/adr/atoms/` (SAS §19). A choice already
-   authorized by the Warrant's autonomy envelope is an execution choice, not a
-   new decision.
-3. **Build and gate.** `cargo build --workspace && cargo xtask gate`.
-4. **Commit masters, never views.** Views (the paths in
-   `conformance/views.toml`) are written on main only, by the Views workflow
-   after each push (docs/STORAGE.md, "Views on main"). `war compile` still
-   writes them locally for reading; fast CI refuses a pull request that adds
-   or edits one (`views.pr`; deleting one is allowed), and compiles them fresh in a scratch
-   worktree to check them. `python3 conformance/views.py drop --base origin/main`
-   takes them back out of a branch.
+   first-class ADR under `docs/adr/atoms/` (SAS §19). A choice the work
+   document already settles is an execution choice, not a new decision.
+3. **Build and gate.** `cargo build --workspace && bash conformance/ci-local.sh`.
+4. **Leave 1.x history alone.** `docs/warrants/`, `docs/tickets/` and
+   `docs/work/` are what `war upgrade` kept as 1.x history; fast CI refuses a
+   change there (`as-1x.py frozen`). Their views (the paths in
+   `conformance/views.toml`) are no longer written on main: the Views workflow
+   is retired, and CI compiles them fresh in the 1.x view to check them.
 5. **Open a pull request.** Describe the diff you are actually submitting, not
    the state of the tree.
 

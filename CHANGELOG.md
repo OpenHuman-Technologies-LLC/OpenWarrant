@@ -8,6 +8,16 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- This repository runs on Format 2.0. `war upgrade` turned its 136 open 1.x items into `work/*.md` documents and
+  kept 29 resolved Warrants and 138 finished tickets in place as history. The 1.x code's tests, corpus checks and plants
+  use the 1.x corpus as their fixture, so they run in a disposable checkout after `conformance/as-1x.py view`, which
+  restores it as a local commit; with `--pins WAR` it also puts each file a resolved 1.x Warrant pins back at its pinned
+  bytes (2.0 work edits that source), for the corpus check and the plants, never for a build. `ci-local.sh`,
+  `plant-isolated.sh`, `plant-layouts.sh` and every workflow that needs it do this, and `conformance/plant.sh` refuses
+  to run in a 2.0 checkout. `as-1x.py frozen` refuses a change to 1.x
+  history, which the view would otherwise mask. Fast and full CI check the 2.0 record with `war check --no-refs`
+  (references stay off until 1.x history is out of their scope, OW-878E). The 1.x candidate-acceptance step and the
+  Views workflow are retired.
 - Per-module line budgets for the 2.0 core replace the flat 3,000-line target (#517). `conformance/budgets/core-lines.toml`
   gives every module of `openwarrant-doc` and `openwarrant-docs` a budget (and `verbs.rs` and `ask.rs` a trim target);
   plant 428 refuses a module over its budget, and a module with no entry.

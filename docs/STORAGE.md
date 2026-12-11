@@ -196,6 +196,14 @@ wrong reason.
 
 ## Views on main
 
+> **Retired, 2026-12-11.** `war upgrade` moved this repository to Format 2.0,
+> which commits no views. Its 1.x corpus is history, so nothing writes these
+> views on main any more: `.github/workflows/views.yml` is gone. CI still
+> compiles them fresh to check the 1.x code, in a checkout where
+> `conformance/as-1x.py view` has restored the 1.x corpus. The owner can
+> delete the `VIEWS_DEPLOY_KEY` secret, the deploy key and the ruleset's
+> bypass actor. What follows is how it worked.
+
 Owner decision, 2026-11-07: masters are edited in pull requests; views are
 written on main only. `conformance/views.toml` is the one list of view paths,
 and `conformance/views.py` is what every check reads it with.
