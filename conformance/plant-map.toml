@@ -103,7 +103,7 @@ plants = ["187-plant-selection.sh", "240-views.sh"]
 name = "views on main"
 paths = [
     "conformance/views.py", "conformance/views.toml", "conformance/views-publish.sh",
-    ".github/workflows/views.yml", "conformance/ci-local.sh",
+    "conformance/ci-local.sh",
 ]
 plants = ["240-views.sh", "271-master-views.sh"]
 
