@@ -46,7 +46,10 @@ fn worktree_inventory_preserves_foreign_dirty_and_unique_work() {
     let root = base.path().join("repo");
     std::fs::create_dir(&root).unwrap();
     git(&root, &["init", "-q"]);
-    assert_eq!(war(&root, &["init", "--format", "1", "--namespace", "WT"])["exit_code"], 0);
+    assert_eq!(
+        war(&root, &["init", "--format", "1", "--namespace", "WT"])["exit_code"],
+        0
+    );
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-qm", "baseline"]);
     let foreign = base.path().join("foreign");
@@ -188,7 +191,10 @@ fn native_worktree_start_delivers_context_and_preserves_its_session() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     git(root, &["init", "-q"]);
-    assert_eq!(war(root, &["init", "--format", "1", "--namespace", "NS"])["exit_code"], 0);
+    assert_eq!(
+        war(root, &["init", "--format", "1", "--namespace", "NS"])["exit_code"],
+        0
+    );
     let created = war(
         root,
         &["create", "Native isolated work", "--item", "Deliver"],
@@ -269,7 +275,10 @@ fn a_claim_in_a_nested_project_retains_its_containing_worktree() {
     let root = base.path().join("repo");
     std::fs::create_dir(&root).unwrap();
     git(&root, &["init", "-q"]);
-    assert_eq!(war(&root, &["init", "--format", "1", "--namespace", "NP"])["exit_code"], 0);
+    assert_eq!(
+        war(&root, &["init", "--format", "1", "--namespace", "NP"])["exit_code"],
+        0
+    );
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-qm", "baseline"]);
     let managed = base.path().join("managed");

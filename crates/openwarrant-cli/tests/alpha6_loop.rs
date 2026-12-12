@@ -1100,7 +1100,10 @@ print(json.dumps(a))
 /// One ticket of one item, committed, whose node runs `harness` in a
 /// worktree, at most twice; and the node's id.
 fn go_repo(root: &std::path::Path, script: &std::path::Path, harness: &str) -> String {
-    assert_eq!(war(root, &["init", "--format", "1", "--namespace", "GR"])["exit_code"], 0);
+    assert_eq!(
+        war(root, &["init", "--format", "1", "--namespace", "GR"])["exit_code"],
+        0
+    );
     let created = war(root, &["create", "Retried work", "--item", "The item"]);
     let node = format!(
         "{}/{}",
@@ -1266,7 +1269,11 @@ fn a_ticket_declares_what_its_work_may_run_without_changing_how_it_ends() {
             .output()
             .unwrap()
     };
-    assert!(war(&["init", "--format", "1", "--namespace", "TS"]).status.success());
+    assert!(
+        war(&["init", "--format", "1", "--namespace", "TS"])
+            .status
+            .success()
+    );
     let made = war(&[
         "create",
         "Scoped",
@@ -1631,7 +1638,10 @@ fn init_records_the_repository_test_and_done_is_checked_by_default() {
     // Nothing to find: no key, the claimed tick, and `--done-test` alone refused.
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert_eq!(war(root, &["init", "--format", "1", "--namespace", "DT"])["exit_code"], 0);
+    assert_eq!(
+        war(root, &["init", "--format", "1", "--namespace", "DT"])["exit_code"],
+        0
+    );
     let config = std::fs::read_to_string(root.join("openwarrant.toml")).unwrap();
     assert!(
         !config.contains("done_test") && !config.contains("[tickets]"),

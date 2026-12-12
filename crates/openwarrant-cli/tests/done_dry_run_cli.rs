@@ -74,7 +74,11 @@ fn it_lists_each_test_and_the_close_and_writes_nothing() {
 #[test]
 fn it_is_refused_where_done_is_refused() {
     let root = repo();
-    assert!(run(root.path(), "a", &["init", "--format", "1"]).status.success());
+    assert!(
+        run(root.path(), "a", &["init", "--format", "1"])
+            .status
+            .success()
+    );
     let created = text(&run(root.path(), "a", &["create", "Held", "-i", "one"]));
     let id = created.split_whitespace().next().unwrap().to_owned();
     assert!(run(root.path(), "a", &["start", &id]).status.success());

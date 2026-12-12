@@ -24,7 +24,10 @@ fn war(root: &Path, args: &[&str]) -> Value {
 fn milestone_import_preserves_originals_ids_and_local_edits() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    assert_eq!(war(root, &["init", "--format", "1", "--namespace", "MT"])["exit_code"], 0);
+    assert_eq!(
+        war(root, &["init", "--format", "1", "--namespace", "MT"])["exit_code"],
+        0
+    );
     let original = "# Roadmap\n\n## Queue\n\n| Phase | Package | Outcome | Engineering state |\n| --- | --- | --- | --- |\n| P1 | WP-1 | Parse documents | Planned |\n| P2 | WP-2 | Export packets | Done |\n";
     std::fs::write(root.join("roadmap.md"), original).unwrap();
     let first = war(
@@ -117,7 +120,10 @@ fn milestone_import_preserves_originals_ids_and_local_edits() {
 fn milestone_dependencies_are_explicit_and_bad_mappings_write_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    assert_eq!(war(root, &["init", "--format", "1", "--namespace", "MD"])["exit_code"], 0);
+    assert_eq!(
+        war(root, &["init", "--format", "1", "--namespace", "MD"])["exit_code"],
+        0
+    );
     let table = "# Queue\n\n| ID | Title | Status | Depends on |\n| --- | --- | --- | --- |\n| A | Parser | Planned | |\n| B | SDK | Planned | A |\n";
     std::fs::write(
         root.join("queue.md"),

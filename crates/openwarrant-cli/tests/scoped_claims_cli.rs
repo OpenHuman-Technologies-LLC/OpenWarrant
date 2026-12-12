@@ -271,7 +271,10 @@ fn isolated_worktrees_allow_overlap_but_surface_integration_work() {
         );
     };
     git(&["init", "-q"]);
-    assert_eq!(war(&root, &["init", "--format", "1", "--namespace", "IW"])["exit_code"], 0);
+    assert_eq!(
+        war(&root, &["init", "--format", "1", "--namespace", "IW"])["exit_code"],
+        0
+    );
     let a = created(&root, "Reset API");
     let b = created(&root, "Account storage");
     git(&["add", "-A"]);
