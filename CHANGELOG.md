@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.13] — 2026-12-12
+
 ### Changed
 
 - Plain `war init` in a directory with no `openwarrant.toml` sets up Format 2.0. `war init --format 1`, or any 1.x-only
