@@ -22,7 +22,7 @@ should edit, and CI here runs `war check --no-refs` until this is fixed.
 It is not only history. A fresh `war init --format 2` in Argos (a436660, no
 1.x past) fails `war check` with 97 stale references in 19 files: lane notes
 and ADRs naming crate-relative paths (`tests/registry.rs` from
-`docs/notes/lane-oci.md`), notes naming files of a vendored tree, and false
+Argos's lane-oci notes), notes naming files of a vendored tree, and false
 positives such as the MIME type `application/vnd.argos.package.v1` in a code
 span. An agent's first `war check` is red before it has done anything, which
 costs tokens and invites edits to docs nobody asked for. Fix before the Argos

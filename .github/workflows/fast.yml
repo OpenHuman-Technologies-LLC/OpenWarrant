@@ -118,11 +118,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema-validation"
           "$RUNNER_TEMP/schema-validation/bin/python" -m pip install 'jsonschema==4.26.0'
           echo "$RUNNER_TEMP/schema-validation/bin" >> "$GITHUB_PATH"
-      # The 2.0 record: every work document validates and no id repeats.
-      # References are not checked yet: 1.x history and its views hold
-      # thousands that no longer resolve (work/war-check-leaves-1-x-history-out-of-stale.md).
+      # The 2.0 record: every work document validates, no id repeats, and every reference in a
+      # live doc resolves; [check] history in openwarrant.toml names what is not read.
       - name: The 2.0 record
-        run: ./target/debug/war check --no-refs
+        run: ./target/debug/war check
       # The view below takes upgraded items from before the upgrade, so a later
       # edit to 1.x history would go untested: refused. On a pull request
       # HEAD^1 is the target branch; on main, the last commit.

@@ -14,10 +14,15 @@
 //!
 //! In each document's header, every `context` entry that is not an id,
 //! from the root. A token with a glob or placeholder character (`* < > { } $`)
-//! is no reference, and neither is a target outside the repository.
+//! is no reference, and neither is a target outside the repository, a MIME
+//! type (`application/vnd.x.v1`), or a path git ignores (a build output).
+//! History, generated views and vendored trees are not read
+//! ([`crate::history`]).
 //!
 //! **What resolves.** The path exists; `:N` and `:N-M` are within the file's
-//! line count; `#heading` names a heading of the markdown file it points at,
+//! line count; a code span also resolves as a suffix of a tracked file
+//! (`tests/a.rs` from its crate's notes), and one whose top directory is not
+//! in the repository names a path elsewhere; `#heading` names a heading of the markdown file it points at,
 //! compared as GitHub forms anchors (lower case, punctuation dropped, spaces
 //! as `-`, a repeated heading `-1`, `-2`, …). A heading on a file that is
 //! not markdown is not checked.
@@ -62,6 +67,8 @@ enum From {
 
 /// Split `path[:N[-M]]` or `path#anchor` (`#L12[-L20]` is lines).
 fn split(target: &str, lines_by_colon: bool) -> (String, Want) {
+    // `tests/a.rs::a_test` names an item in the file.
+    let target = target.split_once("::").map_or(target, |(p, _)| p);
     if let Some((p, a)) = target.split_once('#') {
         let lines = a.strip_prefix('L').and_then(|r| {
             let (s, e) = r.split_once('-').unwrap_or((r, r));
@@ -81,6 +88,19 @@ fn split(target: &str, lines_by_colon: bool) -> (String, Want) {
     (target.to_owned(), Want::Exists)
 }
 
+/// IANA top-level media types: `application/json` is a type, not a path.
+const MIME: &[&str] = &[
+    "application",
+    "audio",
+    "font",
+    "image",
+    "message",
+    "model",
+    "multipart",
+    "text",
+    "video",
+];
+
 const NOT_A_PATH: &[char] = &['*', '<', '>', '{', '}', '$', '|', '?', ' ', '\'', '"'];
 
 /// A code span's text, if it is one path-shaped reference.
@@ -93,6 +113,7 @@ fn span_ref(code: &str) -> Option<&str> {
     let ext = last.rsplit_once('.')?;
     let first = path.trim_start_matches("./").split('/').next()?;
     let domain = first != ".." && first.chars().skip(1).any(|c| c == '.');
+    let mime = MIME.contains(&first) && path.matches('/').count() == 1;
     (path.contains('/')
         && path.chars().all(ok)
         && !path.starts_with('-')
@@ -101,6 +122,7 @@ fn span_ref(code: &str) -> Option<&str> {
         && ext.1.chars().all(|c| c.is_ascii_alphanumeric())
         && ext.1.chars().any(|c| c.is_ascii_alphabetic())
         && !domain
+        && !mime
         && !code.contains(NOT_A_PATH))
     .then_some(code)
 }
@@ -121,7 +143,19 @@ fn scan(text: &str) -> Vec<(usize, String, From)> {
             fence = Some(&t[..3]);
             continue;
         }
-        let mut rest = line;
+        // A link written inside a code span is text, not a link.
+        let bare: String = line
+            .split('`')
+            .enumerate()
+            .map(|(i, seg)| {
+                if i % 2 == 1 {
+                    " ".repeat(seg.len() + 2)
+                } else {
+                    seg.to_owned()
+                }
+            })
+            .collect();
+        let mut rest = bare.as_str();
         while let Some(i) = rest.find("](") {
             let after = &rest[i + 2..];
             let end = after.find(')').unwrap_or(after.len());
@@ -211,6 +245,7 @@ fn anchors(text: &str) -> Vec<String> {
 struct Resolver<'a> {
     root: &'a Path,
     texts: HashMap<PathBuf, Option<String>>,
+    tails: HashMap<String, String>,
 }
 
 impl Resolver<'_> {
@@ -225,7 +260,8 @@ impl Resolver<'_> {
     /// or is no reference.
     fn why(&mut self, file: &Path, target: &str, from: From) -> Option<&'static str> {
         let (path, want) = split(target, from != From::Dir);
-        if path.is_empty() {
+        // A code span's `/abs/path` is the filesystem, never the repository.
+        if path.is_empty() || (from == From::RootThenDir && path.starts_with('/')) {
             return None;
         }
         let dir = file.parent().unwrap_or(self.root);
@@ -240,8 +276,22 @@ impl Resolver<'_> {
         if candidates.is_empty() {
             return None;
         }
-        let Some(p) = candidates.into_iter().find(|p| p.exists()) else {
-            return Some("no such file");
+        let tail = (from == From::RootThenDir)
+            .then(|| self.tails.get(path.trim_start_matches("./")))
+            .flatten()
+            .map(|f| self.root.join(f));
+        // A code span whose top directory is not here names a path in some
+        // other tree (an example, the reader's repository, a runtime file).
+        let elsewhere = from == From::RootThenDir && {
+            let top = path
+                .trim_start_matches("./")
+                .split('/')
+                .next()
+                .unwrap_or("");
+            ![self.root, dir].iter().any(|b| b.join(top).is_dir())
+        };
+        let Some(p) = candidates.into_iter().find(|p| p.exists()).or(tail) else {
+            return (!elsewhere).then_some("no such file");
         };
         match want {
             Want::Exists => None,
@@ -259,11 +309,13 @@ impl Resolver<'_> {
 }
 
 /// Every stale reference in `files` (repository-relative), and how many
-/// references were read. A document's `context` entries are read too.
-pub fn stale(root: &Path, files: &[String]) -> (Vec<Stale>, usize) {
+/// references were read. A document's `context` entries are read too;
+/// `tracked` is every tracked file, for a code span's suffix.
+pub fn stale(root: &Path, files: &[String], tracked: &[String]) -> (Vec<Stale>, usize) {
     let mut r = Resolver {
         root,
         texts: HashMap::new(),
+        tails: crate::history::tails(tracked),
     };
     let (mut out, mut count) = (Vec::new(), 0);
     for rel in files {
@@ -295,9 +347,59 @@ pub fn stale(root: &Path, files: &[String]) -> (Vec<Stale>, usize) {
     (out, count)
 }
 
+/// `out` without the missing files git ignores: build outputs, which exist
+/// only after a build.
+fn built(repo: &Repo, mut out: Vec<Stale>) -> Result<Vec<Stale>, Refusal> {
+    let paths = |s: &Stale| {
+        let p = split(&s.target, true).0;
+        let dir = Path::new(&s.file).parent().unwrap_or(Path::new(""));
+        let near = dir.join(&p).to_string_lossy().into_owned();
+        [p.trim_start_matches('/').to_owned(), near]
+    };
+    let gone: Vec<String> = out
+        .iter()
+        .filter(|s| s.why == "no such file")
+        .flat_map(paths)
+        .collect();
+    let ignored =
+        crate::history::ignored(repo, &gone.iter().map(String::as_str).collect::<Vec<_>>())?;
+    out.retain(|s| s.why != "no such file" || !paths(s).iter().any(|p| ignored.contains(p)));
+    Ok(out)
+}
+
 /// A module's own references: the stale ones in these files, and how many it
 /// read (the docs module's symbols, §12.2 item 4).
 pub type More = fn(&Repo, &[String]) -> (Vec<Stale>, usize);
+
+/// The stale references in the tracked markdown and in `docs` (documents
+/// read from elsewhere), how many references were read, and how many files
+/// were left out as history, generated or vendored.
+pub fn found(
+    repo: &Repo,
+    docs: &[&str],
+    more: Option<More>,
+) -> Result<(Vec<Stale>, usize, usize), Refusal> {
+    let tracked = repo.tracked(&[])?;
+    let mut files: Vec<String> = tracked
+        .iter()
+        .filter(|f| f.ends_with(".md"))
+        .cloned()
+        .collect();
+    for d in docs {
+        if !files.iter().any(|f| f == d) {
+            files.push((*d).to_owned());
+        }
+    }
+    let (files, left) = crate::history::live(repo, files)?;
+    let (mut out, mut count) = stale(&repo.root, &files, &tracked);
+    if let Some(more) = more {
+        let (found, read) = more(repo, &files);
+        out.extend(found);
+        out.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+        count += read;
+    }
+    Ok((built(repo, out)?, count, left))
+}
 
 /// `war check`: documents, then references unless `refs` is false.
 pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
@@ -324,29 +426,23 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
                 ));
             }
         }
-        let (stale_refs, count) = if refs {
-            let mut files = repo.tracked(&["*.md"])?;
-            for o in open.iter().filter(|o| o.here && !o.foreign) {
-                if !files.contains(&o.rel) {
-                    files.push(o.rel.clone());
-                }
-            }
-            let (mut out, mut count) = stale(&repo.root, &files);
-            if let Some(more) = more {
-                let (found, read) = more(repo, &files);
-                out.extend(found);
-                out.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
-                count += read;
-            }
-            (out, count)
+        let (stale_refs, count, left) = if refs {
+            let here: Vec<&str> = open
+                .iter()
+                .filter(|o| o.here && !o.foreign)
+                .map(|o| o.rel.as_str())
+                .collect();
+            found(repo, &here, more)?
         } else {
-            (vec![], 0)
+            (vec![], 0, 0)
         };
         if problems.is_empty() && stale_refs.is_empty() {
-            let what = if refs {
-                format!(", {count} references")
-            } else {
-                String::new()
+            let what = match (refs, left) {
+                (false, _) => String::new(),
+                (true, 0) => format!(", {count} references"),
+                (true, n) => format!(
+                    ", {count} references ({n} file(s) not read: history, generated, vendored or test data)"
+                ),
             };
             return Ok(Reply::ok(None, format!("ok: {docs} documents{what}")));
         }
@@ -410,11 +506,17 @@ mod tests {
         let text = "See [the guide](docs/guide.md#Tokens) and `src/a.rs:12`.\n\
                     Not `war new \"x\"`, not `src/**`, not `example.com/a.md`, not [web](https://x.y/a.md).\n\
                     ```\n[in a fence](gone.md)\n```\n\
-                    `§4.2` `work/<slug>.md` `.github/ci.yml` [anchor](#here)\n";
+                    `§4.2` `work/<slug>.md` `.github/ci.yml` [anchor](#here) `[t](spanned.md)`\n\
+                    A type, `application/vnd.x.v1`, is no path; `text/a/b.md` is.\n";
         let got: Vec<String> = scan(text).into_iter().map(|r| r.1).collect();
         assert_eq!(
             got,
-            ["docs/guide.md#Tokens", "src/a.rs:12", ".github/ci.yml"]
+            [
+                "docs/guide.md#Tokens",
+                "src/a.rs:12",
+                ".github/ci.yml",
+                "text/a/b.md"
+            ]
         );
     }
 
@@ -439,5 +541,9 @@ mod tests {
             ("a.md".into(), Want::Heading("Top".into()))
         );
         assert_eq!(split("a:b.md", false), ("a:b.md".into(), Want::Exists));
+        assert_eq!(
+            split("t/a.rs::a_test", true),
+            ("t/a.rs".into(), Want::Exists)
+        );
     }
 }

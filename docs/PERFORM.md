@@ -23,7 +23,7 @@ Exercised by: the unit test
 `crates/openwarrant-cli/src/perform.rs` (a fake host with no group kill: the
 refusal fires and no spawn is attempted), and `conformance/plants.d/60-perform-cancel.sh`,
 whose native Linux and macOS runs show the supported branch is the one compiled.
-The [native observations](warrants/OW-WAR-0131/implementation/native-20261023/comparison.json)
+The [native observations](https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/blob/f4cf008cb430bae385e222a967d55d99e1a436b6/docs/warrants/OW-WAR-0131/implementation/native-20261023/comparison.json)
 bind tree `0d38278d974b1afe92b8ac5e008beb489b736eca`. These are bounded
 implementation observations, not independent qualification or release acceptance.
 

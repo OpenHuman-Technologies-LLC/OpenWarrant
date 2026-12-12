@@ -11,3 +11,17 @@ brian = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFRwJ646UxbMwMJlEZ1P42kd/8UfJY3D75
 # (FORMAT-2.0 §4.3, §4.4). Detected: claude. It reads the tree and may run
 # commands in a throwaway worktree; it never sees the worker's session.
 argv = ["claude", "-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read,Grep,Glob,Bash", "--permission-mode", "dontAsk"]
+
+[check]
+# Files `war check` reads no reference in (FORMAT-2.0 §12.2): they keep the
+# meaning they were written with.
+history = [
+    # 1.x records `war upgrade` kept in place, and the archive before them.
+    "docs/tickets", "docs/warrants", "docs/work", "archive",
+    # Dated records: designs, research, reviews, releases, plans, decisions.
+    "docs/design", "docs/research", "docs/reviews", "docs/releases", "docs/roadmap", "docs/adr",
+    # The 1.x specification and the 1.x-only guides.
+    "docs/sas", "docs/format/FORMAT-1.0.md", "docs/DOCUMENTS.md", "docs/TICKETS.md", "docs/RESOLVING.md",
+    # Bytes kept for tests: retired skills, the format cases, adoption templates.
+    "evals/skills", "conformance/format-2", "crates/openwarrant-cli/templates",
+]

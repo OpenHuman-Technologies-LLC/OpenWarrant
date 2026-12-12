@@ -22,6 +22,7 @@ pub mod capture;
 mod dup;
 mod eval;
 mod git;
+pub mod history;
 mod id;
 pub mod lease;
 pub mod record;
