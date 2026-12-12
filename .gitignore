@@ -28,3 +28,6 @@ docs/receipts/
 
 # war eval writes a result per run; only the baseline is committed.
 evals/results/
+
+# Claude Code's per-user settings
+.claude/settings.local.json

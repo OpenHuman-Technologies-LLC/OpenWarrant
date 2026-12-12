@@ -14,7 +14,7 @@
 #   test data and a changelog are not read, and the ok line counts them; what
 #   is no reference (a MIME type, a filesystem path, a path in another tree, a
 #   build output git ignores, a link inside a code span) is not reported; a
-#   code span names a file by its suffix (`tests/x.rs::a_test`). Refused: the
+#   code span names a file by its suffix (`src/x.rs::a_test`). Refused: the
 #   same stale reference in a live doc beside them is reported, exit 1.
 # - `war init --format 2` in a repository whose docs already hold stale
 #   references keeps those files as `[check] history` and says so; the first
@@ -96,10 +96,10 @@ f2_scratch L402H
 H="$L402H/repo"
 mkdir -p "$H"
 f2_repo "$H"
-mkdir -p "$H/target/release" "$H/docs/old" "$H/docs/generated" "$H/vendor/lib" "$H/tests/fixtures" "$H/crates/c/tests"
-printf 'fn a_test() {}\n' >"$H/crates/c/tests/x.rs"
+mkdir -p "$H/target/release" "$H/docs/old" "$H/docs/generated" "$H/vendor/lib" "$H/testdata" "$H/crates/c/src"
+printf 'fn a_test() {}\n' >"$H/crates/c/src/x.rs"
 printf 'target/\n' >"$H/.gitignore"
-for f in docs/old/notes.md docs/generated/view.md vendor/lib/README.md tests/fixtures/case.md CHANGELOG.md; do
+for f in docs/old/notes.md docs/generated/view.md vendor/lib/README.md testdata/case.md CHANGELOG.md; do
     printf 'Names `src/gone-%s.rs`.\n' "${f//\//-}" >"$H/$f"
 done
 cat >"$H/docs/live.md" <<'MD'
@@ -107,7 +107,8 @@ cat >"$H/docs/live.md" <<'MD'
 
 The type `application/vnd.demo.v1`, the shot `/srv/l402/shot.png`, the
 reader's `.reader/config.json`, the build `target/release/app.wasm`, the test
-`tests/x.rs::a_test`, and a link written as text: `[t](src/spanned.md)`.
+`src/x.rs::a_test`, git's own `.git/ow/reports/x.txt`, and a link written as
+text: `[t](src/spanned.md)`.
 MD
 printf '\n[check]\nhistory = ["docs/old"]\n' >>"$H/openwarrant.toml"
 f2_git "$H" add -A && f2_git "$H" commit -qm "kept and live"
@@ -119,7 +120,7 @@ f2 "$H" perf check
 L402H_ST=$F2_OUT; L402H_ST_RC=$F2_RC
 if [[ $L402H_OK_RC == 0 && "$L402H_OK" =~ ^ok:\ 0\ documents,\ [0-9]+\ references\ \(5\ file\(s\)\ not\ read: ]] \
     && [[ $L402H_ST_RC == 1 && "$L402H_ST" == "check.stale-refs: 1 stale reference(s) in 1 file(s)"* \
-    && "$L402H_ST" == *"docs/live.md:6 src/gone-live.rs (no such file)"* ]]; then
+    && "$L402H_ST" == *"docs/live.md:7 src/gone-live.rs (no such file)"* ]]; then
     f2_ok "history, views, vendor, data not read" "'$L402H_OK'; the live doc's stale reference still exits 1"
 else
     f2_fail "history, views, vendor, data not read" "exit $L402H_OK_RC: $L402H_OK / exit $L402H_ST_RC: $L402H_ST"

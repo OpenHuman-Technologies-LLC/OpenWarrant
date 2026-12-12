@@ -260,8 +260,10 @@ impl Resolver<'_> {
     /// or is no reference.
     fn why(&mut self, file: &Path, target: &str, from: From) -> Option<&'static str> {
         let (path, want) = split(target, from != From::Dir);
-        // A code span's `/abs/path` is the filesystem, never the repository.
-        if path.is_empty() || (from == From::RootThenDir && path.starts_with('/')) {
+        // A code span's `/abs/path` is the filesystem, and `.git/` is git's
+        // own directory: neither is the repository's tree.
+        let git_dir = path.trim_start_matches("./").starts_with(".git/");
+        if path.is_empty() || git_dir || (from == From::RootThenDir && path.starts_with('/')) {
             return None;
         }
         let dir = file.parent().unwrap_or(self.root);
