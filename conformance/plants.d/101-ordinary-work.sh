@@ -32,7 +32,7 @@ ow_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
 # --- war next: the three empty states -------------------------------------
 OW_PLAIN=$(mktemp -d)
 git -C "$OW_PLAIN" init -q .
-"$WAR" --root "$OW_PLAIN" init >/dev/null 2>&1
+"$WAR" --root "$OW_PLAIN" init --format 1 >/dev/null 2>&1
 OW_N1=$("$WAR" --root "$OW_PLAIN" next 2>&1)
 OW_J1=$("$WAR" --root "$OW_PLAIN" --json next 2>&1)
 "$WAR" --root "$OW_PLAIN" create "Plant ticket" --item "Only item" >/dev/null 2>&1

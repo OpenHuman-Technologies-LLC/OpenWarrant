@@ -17,7 +17,7 @@ ciw() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u OPENWARRANT_ACTOR OPENWARRANT_N
 CI_F=.github/workflows/openwarrant.yml
 
 CI_R="$CI_T/plain"; mkdir -p "$CI_R"
-ciw init --namespace CI >/dev/null 2>&1
+ciw init --format 1 --namespace CI >/dev/null 2>&1
 if [[ ! -e "$CI_R/.github" ]]; then
     ci_ok "plain init writes no workflow" "the gate is opt-in"
 else
@@ -78,7 +78,7 @@ fi
 # The step the workflow runs, run: a broken ticket document fails it, and a
 # pull request that touches nothing passes.
 CI_R="$CI_T/run"; mkdir -p "$CI_R"
-ciw init --namespace CI >/dev/null 2>&1
+ciw init --format 1 --namespace CI >/dev/null 2>&1
 CI_ID=$(ciw create "Tracked" -i one 2>/dev/null | awk 'NR==1{print $1}')
 git -C "$CI_R" add -A >/dev/null 2>&1
 git -C "$CI_R" -c user.name=t -c user.email=t@t commit -qm base >/dev/null 2>&1
@@ -96,7 +96,7 @@ fi
 
 # A single-file Warrant is in scope too: nothing else names its path.
 CI_R="$CI_T/doc"; mkdir -p "$CI_R"
-ciw init --namespace CD >/dev/null 2>&1
+ciw init --format 1 --namespace CD >/dev/null 2>&1
 ciw plan new --format 1.0 "One document" >/dev/null 2>&1
 git -C "$CI_R" add -A >/dev/null 2>&1
 git -C "$CI_R" -c user.name=t -c user.email=t@t commit -qm base >/dev/null 2>&1

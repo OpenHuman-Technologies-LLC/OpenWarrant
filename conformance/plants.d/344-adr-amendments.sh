@@ -55,7 +55,7 @@ aa_fixture() {
 }
 mkdir -p "$AA_TMP/repo"
 git -C "$AA_TMP/repo" init -q .
-aa_war init >/dev/null 2>&1
+aa_war init --format 1 >/dev/null 2>&1
 mkdir -p "$(dirname "$AA_ADR")"
 aa_fixture
 git -C "$AA_TMP/repo" add -A >/dev/null 2>&1

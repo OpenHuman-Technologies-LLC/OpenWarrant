@@ -32,7 +32,7 @@ lr_ready() { lr_war --json ready "$@" | python3 -c 'import json,sys
 print(" ".join(sorted({r["ticket"] for r in json.load(sys.stdin)["result"]["ready"]})))' 2>/dev/null; }
 lr_started() { python3 -c 'import json,sys; print(json.load(sys.stdin)["result"].get("ticket") or "")' 2>/dev/null; }
 mkdir -p "$LR_T/a" "$LR_T/c" && echo a >"$LR_T/a/a.rs" && echo c >"$LR_T/c/c.rs"
-(cd "$LR_T" && "${LR_ENV[@]}" git init -q -b main && "${LR_ENV[@]}" "$LR_WAR" init >/dev/null 2>&1) \
+(cd "$LR_T" && "${LR_ENV[@]}" git init -q -b main && "${LR_ENV[@]}" "$LR_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 LR_A=$(lr_war --json lane new alpha --paths a --for claude | lr_id)
 LR_B=$(lr_war --json lane new beta --paths a --after alpha | lr_id)

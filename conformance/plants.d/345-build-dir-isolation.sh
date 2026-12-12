@@ -58,7 +58,7 @@ bi_repo() {
     echo 'pub fn base() -> u32 { dep::d() + 1 }' > "$r/core/src/lib.rs"
     echo 'fn main() { println!("{}", core::base()); }' > "$r/cli/src/main.rs"
     printf '/target\n' > "$r/.gitignore"
-    bi_in "$r" git init -q -b main >/dev/null && bi_in "$r" "$BI_WAR" init >/dev/null || return 1
+    bi_in "$r" git init -q -b main >/dev/null && bi_in "$r" "$BI_WAR" init --format 1 >/dev/null || return 1
     printf '\n[resources]\nseed = "cargo build --offline -q"\n[resources.env]\nCARGO_BUILD_BUILD_DIR = "%s"\n' "$2" >> "$r/openwarrant.toml"
     bi_in "$r" cargo generate-lockfile --offline >/dev/null || return 1
     BI_ITEM=$(bi_id "$(bi_in "$r" "$BI_WAR" create "work in a worktree")")

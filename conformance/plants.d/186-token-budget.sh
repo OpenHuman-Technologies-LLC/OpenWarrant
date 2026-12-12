@@ -24,7 +24,7 @@ tb_war() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_ACTOR=agent "$TB_WA
 TB_ROOT="$TB_TMP/repo"
 mkdir -p "$TB_ROOT"
 git -C "$TB_ROOT" init -q .
-tb_war init >/dev/null 2>&1
+tb_war init --format 1 >/dev/null 2>&1
 TB_LONG=$(printf 'A sentence of the description that an agent only needs when it takes this one. %.0s' $(seq 1 20))
 TB_N=6
 for n in $(seq 1 $TB_N); do

@@ -31,7 +31,7 @@ dg_git() { git -C "$DG_R" -c user.name=plant -c user.email=plant@invalid -c comm
 mkdir -p "$DG_R"; git -C "$DG_R" init -q -b main .
 printf 'echo run >> "%s"\ntest -f ok\n' "$DG_T/count" > "$DG_R/check.sh"
 : > "$DG_R/ok"; printf 'one\n' > "$DG_R/src.txt"
-dgw init --namespace DG >/dev/null 2>&1
+dgw init --format 1 --namespace DG >/dev/null 2>&1
 dgw init --done-test "sh check.sh" >/dev/null 2>&1
 dg_git add -A; dg_git commit -qm init
 

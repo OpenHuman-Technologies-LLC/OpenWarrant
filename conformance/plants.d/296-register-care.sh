@@ -31,7 +31,7 @@ RC_A="$RC_T/a" RC_B="$RC_T/b"
 
 mkdir -p "$RC_A"
 rc_g -C "$RC_A" init -q -b main
-rc_as owner "$RC_A" init
+rc_as owner "$RC_A" init --format 1
 rc_g -C "$RC_A" add -A
 rc_g -C "$RC_A" commit -qm seed
 rc_g -C "$RC_A" worktree add -q "$RC_B" -b feature

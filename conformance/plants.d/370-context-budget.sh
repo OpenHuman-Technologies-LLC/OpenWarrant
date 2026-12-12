@@ -52,7 +52,7 @@ mkdir -p "$BG_R/src/api" "$BG_R/src/db" && echo a >"$BG_R/src/api/a.rs" && echo 
 (cd "$BG_R" && "${BG_ENV[@]}" git init -q -b main) || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 
 #            name                     budget target
-bg_run "init"                           475     -  "$BG_WAR" init
+bg_run "init"                           475     -  "$BG_WAR" init --format 1
 bg_run "lane new api"                   200     -  "$BG_WAR" plan lane new api --paths 'src/api/**'
 bg_run "lane new db"                    200     -  "$BG_WAR" plan lane new db --paths 'src/db/**'
 bg_run "create (2 items, test)"         200   200  "$BG_WAR" create "api one" --lane api --item "do a" --item "do b" --test true

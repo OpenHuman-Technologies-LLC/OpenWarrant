@@ -50,7 +50,7 @@ fi
 # `war init` just made: nothing in it reads as "nothing to do" or a stop.
 AT_REPO=$(mktemp -d)
 git -C "$AT_REPO" init -q .
-"$WAR" --root "$AT_REPO" init >/dev/null 2>&1
+"$WAR" --root "$AT_REPO" init --format 1 >/dev/null 2>&1
 AT_EMPTY=()
 for c in next ready tickets prime check; do
     "$WAR" --root "$AT_REPO" "$c" > "$AT_TMP/empty-$c.txt" 2>&1

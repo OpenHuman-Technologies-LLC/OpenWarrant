@@ -36,7 +36,7 @@ ND_A="$ND_T/a" ND_B="$ND_T/b"
 
 mkdir -p "$ND_A"
 nd_g -C "$ND_A" init -q -b main
-nd_as owner "$ND_A" init
+nd_as owner "$ND_A" init --format 1
 nd_g -C "$ND_A" add -A
 nd_g -C "$ND_A" commit -qm seed
 nd_g -C "$ND_A" worktree add -q "$ND_B" -b feature

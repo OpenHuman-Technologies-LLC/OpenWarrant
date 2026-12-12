@@ -28,7 +28,7 @@ try: d=json.load(sys.stdin)
 except Exception: sys.exit(0)
 print(" ".join(x.get("rule","") for x in d.get("diagnostics",[]) if x.get("severity") in ("error","unknown")))'; }
 mkdir -p "$LP_T/src/api" "$LP_T/src/db" && echo a >"$LP_T/src/api/a.rs" && echo d >"$LP_T/src/db/d.rs"
-(cd "$LP_T" && "${LP_ENV[@]}" git init -q -b main && "${LP_ENV[@]}" "$LP_WAR" init >/dev/null 2>&1) \
+(cd "$LP_T" && "${LP_ENV[@]}" git init -q -b main && "${LP_ENV[@]}" "$LP_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 lp_war lane new api --paths src/api >/dev/null
 lp_war lane new db --paths src/db >/dev/null

@@ -24,7 +24,7 @@ nxw() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u OPENWARRANT_VERBOSE OPENWARRANT
 nx_id() { python3 -c 'import json,sys; v=json.load(sys.stdin)["result"]; print(v["id"], *[i["id"] for i in v.get("items", [])])'; }
 nx_dirt() { git -C "$NX_R" status --porcelain --untracked-files=all; }
 NX_F="$NX_R/.openwarrant/next.md"
-nxw init --namespace NX >/dev/null 2>&1
+nxw init --format 1 --namespace NX >/dev/null 2>&1
 
 # ---- nothing tracked: nothing said, no file ----------------------------------------
 NX_ST=$(nxw status 2>/dev/null)

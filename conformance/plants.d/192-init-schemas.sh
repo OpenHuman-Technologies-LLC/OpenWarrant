@@ -15,7 +15,7 @@ siw() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u OPENWARRANT_ACTOR OPENWARRANT_N
     "$SI_WAR" --root "$SI_R" "$@" </dev/null; }
 
 SI_R="$SI_T/plain"; mkdir -p "$SI_R"
-siw init --namespace SI >/dev/null 2>&1; SI_I=$?
+siw init --format 1 --namespace SI >/dev/null 2>&1; SI_I=$?
 siw check >/dev/null 2>&1; SI_C=$?
 if [[ $SI_I -eq 0 && $SI_C -eq 0 && -f "$SI_R/openwarrant.toml" && -f "$SI_R/AGENTS.md" && ! -e "$SI_R/schemas" ]]; then
     si_ok "plain init writes no schemas" "openwarrant.toml and AGENTS.md; war check exit 0 without schemas/"

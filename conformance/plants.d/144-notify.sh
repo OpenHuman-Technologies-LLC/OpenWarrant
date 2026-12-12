@@ -93,7 +93,7 @@ if acts:
 NT_MSG=$(nt_hook "$NT_ROOT")
 NT_PLAIN="$NT_T/plain"
 mkdir -p "$NT_PLAIN"; git -C "$NT_PLAIN" init -q .
-(cd "$NT_PLAIN" && env -u OPENWARRANT_ACTOR OPENWARRANT_NO_PROJECTS=1 "$NT_WAR" init >/dev/null 2>&1)
+(cd "$NT_PLAIN" && env -u OPENWARRANT_ACTOR OPENWARRANT_NO_PROJECTS=1 "$NT_WAR" init --format 1 >/dev/null 2>&1)
 (cd "$NT_PLAIN" && env -u OPENWARRANT_ACTOR OPENWARRANT_NO_PROJECTS=1 "$NT_WAR" create "Plain work" >/dev/null 2>&1)
 NT_PLAIN_HOOK=$(nt_hook "$NT_PLAIN")
 if [[ "$NT_MSG" == "OpenWarrant: 3 act(s) wait on a person (war next lists them): approve "* ]] \

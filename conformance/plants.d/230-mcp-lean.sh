@@ -17,7 +17,7 @@ ml_ok() { printf 'ok    %-34s %s\n' "$1" "$2"; PASSED=$((PASSED + 1)); }
 ml_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
 ML_WAR=$(realpath "$WAR")
 git -C "$ML_T" init -q . && (cd "$ML_T" && env -u SSH_AUTH_SOCK -u SSH_AGENT_PID \
-    OPENWARRANT_NO_PROJECTS=1 "$ML_WAR" init >/dev/null 2>&1)
+    OPENWARRANT_NO_PROJECTS=1 "$ML_WAR" init --format 1 >/dev/null 2>&1)
 
 # One session: <out> <war mcp args...> <<< transcript lines (requests only).
 ml_session() {

@@ -44,7 +44,7 @@ PY
 cl_events() { cat "$(ev "$CL_R" "$1")" 2>/dev/null; }
 
 git -C "$CL_R" init -q -b main .
-cl_war a "$CL_R" init --namespace CL >/dev/null 2>&1
+cl_war a "$CL_R" init --format 1 --namespace CL >/dev/null 2>&1
 CL_1=$(cl_new "One"); CL_2=$(cl_new "Two"); CL_3=$(cl_new "Three"); CL_4=$(cl_new "Four")
 cl_git add -A; cl_git commit -qm init
 CL_A="$CL_T/wa"; CL_B="$CL_T/wb"; CL_C="$CL_T/wc"

@@ -29,7 +29,7 @@ rp_git init -q --bare -b main "$RP_TMP/hpr.git" \
 rp_git clone -q "$RP_TMP/hpr.git" "$RP_TMP/hpr" 2>/dev/null \
     || { printf 'PLANT SETUP FAILED: clone\n' >&2; exit 9; }
 rp_git -C "$RP_TMP/hpr" checkout -q -b main 2>/dev/null
-hpr init --namespace HP >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init hpr\n' >&2; exit 9; }
+hpr init --format 1 --namespace HP >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init hpr\n' >&2; exit 9; }
 hpr plan types add interfaces >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: types add\n' >&2; exit 9; }
 mkdir -p "$RP_TMP/hpr/docs/records/interfaces"
 cat > "$RP_TMP/hpr/docs/records/interfaces/physics.md" <<'DOC'
@@ -72,7 +72,7 @@ rp_git -C "$RP_TMP/hpr" add -A && rp_git -C "$RP_TMP/hpr" commit -qm start \
 
 mkdir -p "$RP_TMP/wmd"
 rp_git -C "$RP_TMP/wmd" init -q -b main
-wmd owner init --namespace WM >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init wmd\n' >&2; exit 9; }
+wmd owner init --format 1 --namespace WM >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init wmd\n' >&2; exit 9; }
 rp_git -C "$RP_TMP/wmd" submodule add -q "$RP_TMP/hpr.git" vendor/hpr \
     || { printf 'PLANT SETUP FAILED: submodule\n' >&2; exit 9; }
 printf '\n[repos.hpr]\npath = "vendor/hpr"\nurl = "https://example.invalid/hpr.git"\n' >> "$RP_TMP/wmd/openwarrant.toml"

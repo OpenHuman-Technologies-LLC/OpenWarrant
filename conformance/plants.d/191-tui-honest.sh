@@ -29,7 +29,7 @@ TH_ROOT="$TH_TMP/repo"
 mkdir -p "$TH_ROOT"
 git -C "$TH_ROOT" init -q .
 th_war() { env -u SSH_AUTH_SOCK -u SSH_AGENT_PID HERDR_SOCKET_PATH="$TH_TMP/no.sock" OPENWARRANT_ACTOR=agent "$TH_WAR" --root "$TH_ROOT" "$@"; }
-th_war init >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init\n' >&2; exit 9; }
+th_war init --format 1 >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init\n' >&2; exit 9; }
 TH_TICKET=$(th_war --json create "Reset passwords" --item "Email template" 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["id"])')
 [[ -n "$TH_TICKET" ]] || { printf 'PLANT SETUP FAILED: no ticket\n' >&2; exit 9; }

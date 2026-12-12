@@ -33,7 +33,7 @@ RC_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE -u OPENWARRANT_VERBO
 rc_in() { local d=$1; shift; (cd "$d" && "${RC_ENV[@]}" "$@" </dev/null 2>&1); }
 rc_id() { sed -n 's/^\([a-z][a-z]*-[0-9a-f][0-9a-f]*\)  .*/\1/p' <<<"$1" | head -n 1; }
 RC_R="$RC_T/repo" && mkdir -p "$RC_R"
-rc_in "$RC_R" git init -q -b main >/dev/null && rc_in "$RC_R" "$RC_WAR" init >/dev/null \
+rc_in "$RC_R" git init -q -b main >/dev/null && rc_in "$RC_R" "$RC_WAR" init --format 1 >/dev/null \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 RC_DONE=$(rc_id "$(rc_in "$RC_R" "$RC_WAR" create "finished work")")
 RC_DIRTY=$(rc_id "$(rc_in "$RC_R" "$RC_WAR" create "unfinished work")")

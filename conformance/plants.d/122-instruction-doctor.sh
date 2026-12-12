@@ -34,7 +34,7 @@ id_snapshot() { find "$ID_ROOT" -path "$ID_ROOT/.git" -prune -o -type f -print0 
 ID_ROOT="$ID_TMP/repo"
 mkdir -p "$ID_ROOT"
 git -C "$ID_ROOT" init -q .
-id_war init >/dev/null 2>&1
+id_war init --format 1 >/dev/null 2>&1
 ID_VER=$("$ID_WAR" --version 2>/dev/null | awk '{print $2}')
 
 # --- fresh: current ---------------------------------------------------------------

@@ -20,7 +20,7 @@ RS_R="$RS_T/repo" && mkdir -p "$RS_R"
 RS_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE -u OPENWARRANT_VERBOSE OPENWARRANT_ACTOR=runner
     OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1)
 rs_war() { "${RS_ENV[@]}" "$RS_WAR" --root "$RS_R" "$@" </dev/null; }
-(cd "$RS_R" && "${RS_ENV[@]}" git init -q -b main && "${RS_ENV[@]}" "$RS_WAR" init >/dev/null 2>&1) \
+(cd "$RS_R" && "${RS_ENV[@]}" git init -q -b main && "${RS_ENV[@]}" "$RS_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 cat >> "$RS_R/openwarrant.toml" <<'EOF'
 

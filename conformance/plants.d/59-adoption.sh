@@ -268,7 +268,7 @@ else
 fi
 AD_F2="$AD_TMP/outside-plain"
 mkdir -p "$AD_F2"
-AD_OUT=$(cd "$AD_F2" && "$AD_WAR" init --namespace ACME 2>&1)
+AD_OUT=$(cd "$AD_F2" && "$AD_WAR" init --format 1 --namespace ACME 2>&1)
 if [[ $? -eq 0 ]] && [[ -d "$AD_F2/.git" ]] && grep -q '^git init: ' <<<"$AD_OUT"; then
     ad_ok "plain init outside: git init too" "said so"
 else

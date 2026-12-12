@@ -36,7 +36,7 @@ TM_S="$TM_T/seed" TM_A="$TM_T/a" TM_B="$TM_T/b"
 
 mkdir -p "$TM_S/docs"
 tm_g -C "$TM_S" init -q -b main
-tm_as owner "$TM_S" init
+tm_as owner "$TM_S" init --format 1
 printf '# Plan\n\nfirst\n' >"$TM_S/docs/plan.md"
 tm_as owner "$TM_S" --json create "Alice works from the plan" --body "Follow docs/plan.md for this."; TM_AL=$(tm_id)
 tm_as owner "$TM_S" --json create "Bob works elsewhere" --body "Nothing cited here."; TM_BO=$(tm_id)

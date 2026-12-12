@@ -72,7 +72,7 @@ ps_files() {
 
 mkdir -p "$PS_R/src/pa" "$PS_R/src/pb" "$PS_R/docs/plans" "$PS_R/.claude/skills/x" "$PS_R/.opencode/plugins"
 echo a >"$PS_R/src/pa/a.rs"; echo b >"$PS_R/src/pb/b.rs"
-(cd "$PS_R" && "${PS_ENV[@]}" git init -q -b main && "${PS_ENV[@]}" "$PS_WAR" init >/dev/null 2>&1) \
+(cd "$PS_R" && "${PS_ENV[@]}" git init -q -b main && "${PS_ENV[@]}" "$PS_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 # The harness's own files: stand-ins war never makes, so a write over one shows.
 printf '# Claude\n\n@AGENTS.md\n' >"$PS_R/CLAUDE.md"

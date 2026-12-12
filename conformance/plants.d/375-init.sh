@@ -82,7 +82,7 @@ IT_LIST=$(it_listed <<<"$IT_JSON" | sort)
 # Before: files and directories outside .git, with CLAUDE.md's bytes.
 IT_PRE=$(cd "$IT_T/a" && find . -path ./.git -prune -o -type f -print | sort)
 IT_PRE_CLAUDE=$(sha256sum < "$IT_T/a/CLAUDE.md")
-it_war "$IT_T/a" -- init >/dev/null; IT_REAL_RC=$?
+it_war "$IT_T/a" -- init --format 1 >/dev/null; IT_REAL_RC=$?
 IT_POST=$(cd "$IT_T/a" && find . -path ./.git -prune -o -type f -print | sort)
 IT_NEW=$(comm -13 <(printf '%s\n' "$IT_PRE") <(printf '%s\n' "$IT_POST") | sed 's|^\./||' | sort)
 IT_MOD=""
@@ -112,11 +112,11 @@ fi
 # ---- a refusal the real init raises, the dry run reports ------------------------------
 IT_BEFORE=$(it_hash "$IT_T/a")
 IT_OUT=$(it_war "$IT_T/a" -- init --dry-run); IT_RC=$?
-IT_REAL=$(it_war "$IT_T/a" -- init); IT_REAL_RC=$?
+IT_REAL=$(it_war "$IT_T/a" -- init --format 1); IT_REAL_RC=$?
 it_repo b
 IT_BEFORE_B=$(it_hash "$IT_T/b")
 IT_BAD=$(it_war "$IT_T/b" -- init --dry-run --namespace 'bad ns'); IT_BAD_RC=$?
-IT_BAD_REAL=$(it_war "$IT_T/b" -- init --namespace 'bad ns'); IT_BAD_REAL_RC=$?
+IT_BAD_REAL=$(it_war "$IT_T/b" -- init --format 1 --namespace 'bad ns'); IT_BAD_REAL_RC=$?
 IT_AFTER_B=$(it_hash "$IT_T/b")
 if [[ $IT_RC -ne 0 && $IT_REAL_RC -ne 0 && "$IT_OUT" == *"would refuse: init.already-initialized"* \
     && "$IT_BEFORE" == "$(it_hash "$IT_T/a")" \
@@ -133,7 +133,7 @@ IT_BYTES=$(wc -c < "$IT_CFG")
 it_repo team
 it_war "$IT_T/team" -- init --team >/dev/null
 it_repo vibe
-it_war "$IT_T/vibe" -- init >/dev/null
+it_war "$IT_T/vibe" -- init --format 1 >/dev/null
 IT_VIBE=$(it_war "$IT_T/vibe" -- admin preset vibe)
 IT_VIBE_READ=$(it_war "$IT_T/vibe" -- --json admin preset | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["preset"])' 2>/dev/null)
 IT_PLAIN_READ=$(it_war "$IT_T/a" -- --json admin preset | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["preset"])' 2>/dev/null)
@@ -170,7 +170,7 @@ fi
 it_oc() {
     local n=$1; shift
     it_repo "oc-$n"
-    it_war "$IT_T/oc-$n" "$@" -- init >/dev/null
+    it_war "$IT_T/oc-$n" "$@" -- init --format 1 >/dev/null
     [[ -f "$IT_T/oc-$n/$IT_PLUGIN" ]] && echo yes || echo no
 }
 mkdir -p "$IT_T/uhome/.config/opencode" "$IT_T/xdg/opencode" "$IT_T/otherxdg" "$IT_T/emptyhome"
@@ -183,7 +183,7 @@ IT_PATH_NOEXEC=$(it_oc pathnoexec PATH="$IT_T/plainbin")
 IT_ENV1=$(it_oc env1 OPENCODE=1)
 IT_ENV2=$(it_oc env2 OPENCODE_SESSION_ID=ses_x)
 it_repo oc-repo; touch "$IT_T/oc-repo/opencode.json"
-it_war "$IT_T/oc-repo" -- init >/dev/null
+it_war "$IT_T/oc-repo" -- init --format 1 >/dev/null
 IT_REPO=$([[ -f "$IT_T/oc-repo/$IT_PLUGIN" ]] && echo yes || echo no)
 if [[ "$IT_USER $IT_XDG $IT_PATH $IT_ENV1 $IT_ENV2 $IT_REPO" == "yes yes yes yes yes yes" ]]; then
     it_ok "opencode is found where it is configured" "~/.config/opencode, XDG_CONFIG_HOME, PATH, OPENCODE, OPENCODE_SESSION_ID, opencode.json: plugin written"
@@ -207,7 +207,7 @@ fi
 # Never over a file already there.
 it_repo ocmine; mkdir -p "$IT_T/ocmine/.opencode/plugins/war-annotate"
 printf '// mine\n' > "$IT_T/ocmine/$IT_PLUGIN"
-it_war "$IT_T/ocmine" HOME="$IT_T/uhome" -- init >/dev/null
+it_war "$IT_T/ocmine" HOME="$IT_T/uhome" -- init --format 1 >/dev/null
 if [[ "$(cat "$IT_T/ocmine/$IT_PLUGIN")" == "// mine" ]]; then
     it_ok "an existing plugin file is kept" "// mine untouched with opencode detected"
 else

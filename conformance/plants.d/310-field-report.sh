@@ -49,7 +49,7 @@ fr_link() {
 fr_tail() { tail -4 <<<"$1" | cut -c1-160 | tr '\n' '|'; }
 
 mkdir -p "$FR_R" && git -C "$FR_R" init -q . || { printf 'PLANT SETUP FAILED: git init\n' >&2; exit 9; }
-fr init --namespace PP >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init\n' >&2; exit 9; }
+fr init --format 1 --namespace PP >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init\n' >&2; exit 9; }
 mkdir -p "$FR_R/docs/roadmap/atoms"
 cat > "$FR_R/docs/roadmap/roadmap.toml" <<'TOML'
 schema = "oh.war/roadmap/v1"

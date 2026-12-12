@@ -21,7 +21,7 @@ CL_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE -u OPENWARRANT_VERBO
     GIT_AUTHOR_NAME=plant GIT_AUTHOR_EMAIL=plant@invalid GIT_COMMITTER_NAME=plant
     GIT_COMMITTER_EMAIL=plant@invalid OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1)
 cl_in() { local d=$1; shift; (cd "$d" && "${CL_ENV[@]}" "$@" </dev/null 2>&1); }
-cl_repo() { mkdir -p "$1" && cl_in "$1" git init -q -b main >/dev/null && cl_in "$1" "$CL_WAR" init >/dev/null; }
+cl_repo() { mkdir -p "$1" && cl_in "$1" git init -q -b main >/dev/null && cl_in "$1" "$CL_WAR" init --format 1 >/dev/null; }
 cl_lanes() { cl_in "$1" "$CL_WAR" status | grep '^lane '; }
 
 CL_R="$CL_T/repo"

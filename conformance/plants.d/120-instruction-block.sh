@@ -34,7 +34,7 @@ IB_END='<!-- openwarrant:end -->'
 IB_ROOT="$IB_TMP/repo"
 mkdir -p "$IB_ROOT"
 git -C "$IB_ROOT" init -q .
-ib_war init >/dev/null 2>&1
+ib_war init --format 1 >/dev/null 2>&1
 printf '# House rules\n\n## Testing\nRun `make test` before you push.\n\n## Style\nTabs, not spaces.' > "$IB_ROOT/CLAUDE.md"
 cp "$IB_ROOT/CLAUDE.md" "$IB_TMP/claude.0"
 cp "$IB_ROOT/AGENTS.md" "$IB_TMP/agents.0"
@@ -47,7 +47,7 @@ if [[ $IB_RC -eq 0 ]] && cmp -s <(head -c "$IB_SIZE" "$IB_ROOT/CLAUDE.md") "$IB_
     && [[ $(ib_count "$IB_BEGIN" "$IB_ROOT/CLAUDE.md") == 1 && $(ib_count "$IB_END" "$IB_ROOT/CLAUDE.md") == 1 ]] \
     && grep -q 'war view prime' "$IB_ROOT/CLAUDE.md" && cmp -s "$IB_ROOT/AGENTS.md" "$IB_TMP/agents.0" \
     && grep -q '^CLAUDE.md: added the openwarrant block' <<<"$IB_OUT"; then
-    ib_ok "block inserted, old bytes a prefix" "CLAUDE.md keeps its $IB_SIZE bytes; AGENTS.md (from init) already current"
+    ib_ok "block inserted, old bytes a prefix" "CLAUDE.md keeps its $IB_SIZE bytes; AGENTS.md (from init --format 1) already current"
 else
     ib_fail "block inserted, old bytes a prefix" "exit $IB_RC: $(tr '\n' '|' <<<"$IB_OUT")"
 fi
@@ -131,7 +131,7 @@ IB_ROOT="$IB_TMP/init"
 mkdir -p "$IB_ROOT"
 git -C "$IB_ROOT" init -q .
 cp "$IB_TMP/claude.0" "$IB_ROOT/CLAUDE.md"
-IB_OUT=$(ib_war init 2>&1)
+IB_OUT=$(ib_war init --format 1 2>&1)
 IB_RC=$?
 if [[ $IB_RC -eq 0 ]] && cmp -s <(head -c "$IB_SIZE" "$IB_ROOT/CLAUDE.md") "$IB_TMP/claude.0" \
     && [[ $(ib_count "$IB_BEGIN" "$IB_ROOT/CLAUDE.md") == 1 ]] \
@@ -146,7 +146,7 @@ IB_ROOT="$IB_TMP/init-bad"
 mkdir -p "$IB_ROOT"
 git -C "$IB_ROOT" init -q .
 cp "$IB_TMP/claude.dup" "$IB_ROOT/CLAUDE.md"
-IB_OUT=$(ib_war init 2>&1)
+IB_OUT=$(ib_war init --format 1 2>&1)
 IB_RC=$?
 if [[ $IB_RC -eq 0 ]] && cmp -s "$IB_ROOT/CLAUDE.md" "$IB_TMP/claude.dup" \
     && grep -q '^left as it is: CLAUDE.md: .*(agents-md.block-duplicate)' <<<"$IB_OUT" \

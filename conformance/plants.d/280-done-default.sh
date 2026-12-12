@@ -38,7 +38,7 @@ dt_new() { # a git repository holding a counting test that passes when `ok` exis
 
 # ---- init records what it finds ------------------------------------------------
 dt_new found; printf 'test:\n\tsh check.sh\n' > "$DT_R/Makefile"
-DT_OUT=$(dtw init --namespace DT 2>&1); DT_S=$?
+DT_OUT=$(dtw init --format 1 --namespace DT 2>&1); DT_S=$?
 if [[ $DT_S -eq 0 ]] && grep -q '^done_test = "make test"$' "$DT_R/openwarrant.toml" \
     && grep -qF '[tickets] done_test = "make test"' <<<"$DT_OUT" && grep -qF 'delete the line to turn it off' <<<"$DT_OUT"; then
     dt_ok "init records the detected test" 'done_test = "make test", said in one line'
@@ -47,7 +47,7 @@ else
 fi
 DT_FOUND=$DT_R
 dt_new none
-DT_OUT=$(dtw init --namespace DN 2>&1); DT_S=$?
+DT_OUT=$(dtw init --format 1 --namespace DN 2>&1); DT_S=$?
 if [[ $DT_S -eq 0 ]] && ! grep -q 'done_test\|^\[tickets\]' "$DT_R/openwarrant.toml" && ! grep -q 'done_test' <<<"$DT_OUT"; then
     dt_ok "nothing found, nothing recorded" "no key and no line"
 else

@@ -458,7 +458,7 @@ hd_reset
 # writes `allow_unmetered = true` (the refusal naming the key is the case
 # "allow_unmetered absent" above); init does not decide that for them.
 HD_INIT=$(mktemp -d)
-"$HD_WAR" init --namespace HI --root "$HD_INIT" > /dev/null 2>&1
+"$HD_WAR" init --format 1 --namespace HI --root "$HD_INIT" > /dev/null 2>&1
 if [[ -f "$HD_INIT/openwarrant.toml" ]] && ! grep -qE '^\[perform\]|allow_unmetered|UNKNOWN' "$HD_INIT/openwarrant.toml" \
     && grep -q '^allow_unmetered = true$' "$HD_CFG" && [[ $(grep -c '^\[perform\]$' "$HD_CFG") -eq 1 ]]; then
     hd_ok "war init leaves perform unset" "no [perform] or allow_unmetered in a fresh init; this plant's own table has one, set on purpose"

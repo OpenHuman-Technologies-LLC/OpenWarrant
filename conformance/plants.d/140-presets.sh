@@ -59,7 +59,7 @@ else
 fi
 
 ps_repo plain
-psw "$PS_T/plain" init >/dev/null 2>&1; PS_PLAIN_RC=$?
+psw "$PS_T/plain" init --format 1 >/dev/null 2>&1; PS_PLAIN_RC=$?
 PS_PLAIN=$(psw "$PS_T/plain" --json admin preset | ps_py '"%s %s" % (v["result"]["preset"], v["result"]["roles_declared"])')
 PS_PLAIN_HAS=$(grep -cE '^\[(preset|roles|perform)\]' "$PS_T/plain/openwarrant.toml")
 # The explicit path: the same repository, a preset asked for by name.
@@ -144,7 +144,7 @@ ps_done_unclaimed() { # dir -> "exit|output"
     out=$(psw "$1" done "$id" 2>&1); rc=$?
     printf '%s|%s' "$rc" "$out"
 }
-ps_repo builtin; psw "$PS_T/builtin" init >/dev/null 2>&1
+ps_repo builtin; psw "$PS_T/builtin" init --format 1 >/dev/null 2>&1
 PS_B0=$(ps_done_unclaimed "$PS_T/builtin")
 psw "$PS_T/builtin" admin preset team >/dev/null 2>&1
 PS_B1=$(ps_done_unclaimed "$PS_T/builtin")

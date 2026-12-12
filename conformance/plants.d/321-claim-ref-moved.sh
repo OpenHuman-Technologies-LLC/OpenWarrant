@@ -28,7 +28,7 @@ CM_GIT=$(command -v git)
 CM_S="$CM_T/seed" CM_1="$CM_T/one" CM_2="$CM_T/two" CM_BARE="$CM_T/bare.git"
 mkdir -p "$CM_S"
 cm_g -C "$CM_S" init -q -b main
-(cd "$CM_S" && "${CM_ENV[@]}" "$CM_WAR" init --namespace CM >/dev/null 2>&1)
+(cd "$CM_S" && "${CM_ENV[@]}" "$CM_WAR" init --format 1 --namespace CM >/dev/null 2>&1)
 printf '\n[claims]\nremote = "origin"\nclaim_lease_minutes = 600\n' >> "$CM_S/openwarrant.toml"
 CM_IDS=$(cd "$CM_S" && "${CM_ENV[@]}" "$CM_WAR" --json create "Moving ref" --item one --item two --item three 2>/dev/null \
     | python3 -c 'import json,sys; v=json.load(sys.stdin)["result"]; print(*[v["id"]+"/"+i["id"] for i in v["items"]])')
