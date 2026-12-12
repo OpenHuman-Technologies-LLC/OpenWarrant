@@ -27,7 +27,7 @@ fn scratch(tag: &str) -> PathBuf {
             .unwrap()
             .success()
     );
-    let out = war(&root, &["init", "--namespace", "TL"]);
+    let out = war(&root, &["init", "--format", "1", "--namespace", "TL"]);
     assert!(
         out.status.success(),
         "{}",

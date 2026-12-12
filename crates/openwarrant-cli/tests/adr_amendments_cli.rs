@@ -84,7 +84,7 @@ fn scratch(tag: &str) -> PathBuf {
     ));
     std::fs::create_dir_all(&root).unwrap();
     git(&root, &["init", "-q", "."]);
-    let out = war(&root, &["init"]);
+    let out = war(&root, &["init", "--format", "1"]);
     assert!(out.status.success(), "{}", text(&out));
     std::fs::create_dir_all(root.join("docs/adr/atoms")).unwrap();
     std::fs::write(root.join(ADR), fixture("accepted")).unwrap();

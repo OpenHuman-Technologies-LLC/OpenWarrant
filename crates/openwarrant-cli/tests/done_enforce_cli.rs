@@ -68,7 +68,7 @@ impl Repo {
         std::fs::create_dir_all(root.join("docs")).unwrap();
         git(&root, &["init", "-q", "-b", "main"]);
         assert_eq!(
-            json(&root, "owner", &["init", "--namespace", "DN"])["exit_code"],
+            json(&root, "owner", &["init", "--format", "1", "--namespace", "DN"])["exit_code"],
             0
         );
         std::fs::write(root.join("docs/plan.md"), "# Plan\n\nOLD\n").unwrap();

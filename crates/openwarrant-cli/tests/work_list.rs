@@ -41,7 +41,7 @@ fn human(root: &Path, args: &[&str]) -> String {
 fn repo() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "NX"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "NX"])["exit_code"],
         0
     );
     root

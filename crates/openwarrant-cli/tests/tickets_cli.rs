@@ -30,6 +30,8 @@ fn scratch(tag: &str) -> PathBuf {
         &root,
         &[
             "init",
+            "--format",
+            "1",
             "--namespace",
             "TK",
             "--root",

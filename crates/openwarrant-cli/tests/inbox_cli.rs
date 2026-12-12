@@ -12,7 +12,7 @@ fn empty_inbox_is_success_and_readable() {
     let root = std::env::temp_dir().join(format!("ow70-empty-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     assert!(
-        war(&root, &["init", "--namespace", "TEST"])
+        war(&root, &["init", "--format", "1", "--namespace", "TEST"])
             .status
             .success()
     );

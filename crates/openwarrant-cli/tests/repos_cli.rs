@@ -139,7 +139,7 @@ fn two() -> Two {
     );
     git(&hpr, &["checkout", "-q", "-b", "main"]);
     assert_eq!(
-        json(&hpr, "o", &["init", "--namespace", "HP"])["exit_code"],
+        json(&hpr, "o", &["init", "--format", "1", "--namespace", "HP"])["exit_code"],
         0
     );
     assert_eq!(
@@ -161,7 +161,7 @@ fn two() -> Two {
 
     git(&wmd, &["init", "-q", "-b", "main"]);
     assert_eq!(
-        json(&wmd, "o", &["init", "--namespace", "WM"])["exit_code"],
+        json(&wmd, "o", &["init", "--format", "1", "--namespace", "WM"])["exit_code"],
         0
     );
     git(
@@ -767,7 +767,7 @@ fn a_notice_reaches_another_clone_through_the_remote() {
     let a = dir.path().join("a");
     git(&a, &["checkout", "-q", "-b", "main"]);
     assert_eq!(
-        json(&a, "o", &["init", "--namespace", "CL"])["exit_code"],
+        json(&a, "o", &["init", "--format", "1", "--namespace", "CL"])["exit_code"],
         0
     );
     let cfg = a.join("openwarrant.toml");

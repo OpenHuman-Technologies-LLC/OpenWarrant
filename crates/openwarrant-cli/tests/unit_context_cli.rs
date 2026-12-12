@@ -55,7 +55,7 @@ fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     git(root, &["init", "-q", "."]);
-    assert!(war(root, &["init", "--namespace", "UC"]).status.success());
+    assert!(war(root, &["init", "--format", "1", "--namespace", "UC"]).status.success());
     let filler = "Armies march on stomachs and spreadsheets.\n".repeat(50);
     let mut doc = String::from("# Combat\n\nHow fights resolve.\n\n");
     for i in 0..20 {

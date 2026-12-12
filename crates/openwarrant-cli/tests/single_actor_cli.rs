@@ -42,7 +42,7 @@ fn scratch(tag: &str) -> PathBuf {
         crate::war_cmd::war()
             .arg("--root")
             .arg(&root)
-            .args(["init", "--namespace", "SA"])
+            .args(["init", "--format", "1", "--namespace", "SA"])
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
             .output()

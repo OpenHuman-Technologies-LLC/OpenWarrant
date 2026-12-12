@@ -26,7 +26,7 @@ fn war(root: &std::path::Path, args: &[&str]) -> serde_json::Value {
 fn checking_one_ticket_reads_its_document() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "NX"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "NX"])["exit_code"],
         0
     );
     let created = war(root.path(), &["create", "Reset", "--item", "Endpoint"]);
@@ -80,7 +80,7 @@ fn checking_one_ticket_reads_its_document() {
 fn newly_created_work_is_one_expandable_markdown_source() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "NX"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "NX"])["exit_code"],
         0
     );
     let created = war(
@@ -138,7 +138,7 @@ fn newly_created_work_is_one_expandable_markdown_source() {
 fn start_delivers_complete_context_and_exact_dependency_text() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "CX"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "CX"])["exit_code"],
         0
     );
     let dep = war(
@@ -201,7 +201,7 @@ fn start_delivers_complete_context_and_exact_dependency_text() {
 fn single_source_milestone_cannot_skip_its_signed_minimum() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "MS"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "MS"])["exit_code"],
         0
     );
     let made = war(
@@ -284,7 +284,7 @@ fn six_daily_commands_and_grouped_compatibility() {
 fn title_only_work_cannot_bypass_a_required_check() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "TC"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "TC"])["exit_code"],
         0
     );
     let created = war(root.path(), &["create", "Preserve required checks"]);
@@ -321,7 +321,7 @@ fn title_only_work_cannot_bypass_a_required_check() {
 fn single_source_checks_execute_multiword_commands_as_authored() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "CM"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "CM"])["exit_code"],
         0
     );
     let created = war(
@@ -345,7 +345,7 @@ fn single_source_checks_execute_multiword_commands_as_authored() {
 fn native_completion_refreshes_the_same_index_as_full_compilation() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "NI"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "NI"])["exit_code"],
         0
     );
     let created = war(
@@ -375,7 +375,7 @@ fn native_completion_refreshes_the_same_index_as_full_compilation() {
 fn native_label_lists_can_be_created_replaced_and_cleared() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "NL"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "NL"])["exit_code"],
         0
     );
     let created = war(
@@ -451,7 +451,7 @@ fn a_required_pass_from_an_old_code_commit_does_not_complete_new_work() {
     };
     git(&["init", "-q"]);
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "SB"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "SB"])["exit_code"],
         0
     );
     let created = war(
@@ -543,7 +543,7 @@ fn dirty_and_untracked_source_changes_require_fresh_required_results() {
             git(&["init", "-q"]);
         }
         assert_eq!(
-            war(root.path(), &["init", "--namespace", "DB"])["exit_code"],
+            war(root.path(), &["init", "--format", "1", "--namespace", "DB"])["exit_code"],
             0
         );
         let created = war(
@@ -613,7 +613,7 @@ fn dirty_and_untracked_source_changes_require_fresh_required_results() {
 fn a_check_that_changes_its_source_is_unknown_and_duplicate_events_do_not_reuse_old_passes() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "MC"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "MC"])["exit_code"],
         0
     );
     let created = war(
@@ -694,7 +694,7 @@ fn a_check_that_changes_its_source_is_unknown_and_duplicate_events_do_not_reuse_
 fn a_whole_outcome_completes_only_after_all_required_current_checks() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "WA"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "WA"])["exit_code"],
         0
     );
     let created = war(root.path(), &["create", "Finish a whole bounded outcome"]);
@@ -748,7 +748,7 @@ fn watched_root_regressions_reopen_unaccepted_work_unless_reporting_only() {
     for report_only in [false, true] {
         let root = tempfile::tempdir().unwrap();
         assert_eq!(
-            war(root.path(), &["init", "--namespace", "WR"])["exit_code"],
+            war(root.path(), &["init", "--format", "1", "--namespace", "WR"])["exit_code"],
             0
         );
         let created = war(root.path(), &["create", "Watch one complete outcome"]);
@@ -814,7 +814,7 @@ fn prior_signoff_history_is_preserved_with_verified_or_missing_evidence() {
     for verified in [false, true] {
         let root = tempfile::tempdir().unwrap();
         assert_eq!(
-            war(root.path(), &["init", "--namespace", "RP"])["exit_code"],
+            war(root.path(), &["init", "--format", "1", "--namespace", "RP"])["exit_code"],
             0
         );
         let created = war(
@@ -1003,7 +1003,7 @@ fn managed_executor_receives_native_contract_and_recorded_notes() {
     let root = tempfile::tempdir().unwrap();
     let output = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "GX"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "GX"])["exit_code"],
         0
     );
     let created = war(
@@ -1100,7 +1100,7 @@ print(json.dumps(a))
 /// One ticket of one item, committed, whose node runs `harness` in a
 /// worktree, at most twice; and the node's id.
 fn go_repo(root: &std::path::Path, script: &std::path::Path, harness: &str) -> String {
-    assert_eq!(war(root, &["init", "--namespace", "GR"])["exit_code"], 0);
+    assert_eq!(war(root, &["init", "--format", "1", "--namespace", "GR"])["exit_code"], 0);
     let created = war(root, &["create", "Retried work", "--item", "The item"]);
     let node = format!(
         "{}/{}",
@@ -1266,7 +1266,7 @@ fn a_ticket_declares_what_its_work_may_run_without_changing_how_it_ends() {
             .output()
             .unwrap()
     };
-    assert!(war(&["init", "--namespace", "TS"]).status.success());
+    assert!(war(&["init", "--format", "1", "--namespace", "TS"]).status.success());
     let made = war(&[
         "create",
         "Scoped",
@@ -1308,7 +1308,7 @@ fn check_sections(root: &std::path::Path, created: &serde_json::Value) -> String
 fn a_test_given_at_create_is_the_section_plan_add_writes() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "CT"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "CT"])["exit_code"],
         0
     );
     let at_create = war(
@@ -1369,7 +1369,7 @@ fn a_test_given_at_create_is_the_section_plan_add_writes() {
 fn a_test_given_at_create_judges_every_item() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "CI"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "CI"])["exit_code"],
         0
     );
     let created = war(
@@ -1399,7 +1399,7 @@ fn a_test_given_at_create_judges_every_item() {
 fn a_refused_test_at_create_leaves_nothing_behind() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "CR"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "CR"])["exit_code"],
         0
     );
     let tickets = || {
@@ -1440,7 +1440,7 @@ fn a_refused_test_at_create_leaves_nothing_behind() {
 fn bare_status_is_a_few_lines_and_verbose_is_the_projection() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "SB"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "SB"])["exit_code"],
         0
     );
     let open = war(root.path(), &["create", "Still open"]);
@@ -1536,7 +1536,7 @@ fn every_section_an_author_wrote_reaches_the_brief_once() {
         assert!(out.status.success(), "{args:?}: {out:?}");
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    war(&["init", "--namespace", "SB"]);
+    war(&["init", "--format", "1", "--namespace", "SB"]);
     let made = war(&[
         "create",
         "T1: Prices",
@@ -1564,7 +1564,7 @@ fn init_records_the_repository_test_and_done_is_checked_by_default() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(root.join("Makefile"), "test:\n\ttest -f ok\n").unwrap();
-    let init = war(root, &["init", "--namespace", "DT"]);
+    let init = war(root, &["init", "--format", "1", "--namespace", "DT"]);
     assert_eq!(init["exit_code"], 0, "{init}");
     assert!(
         init["notes"].as_array().unwrap().iter().any(|n| n
@@ -1631,7 +1631,7 @@ fn init_records_the_repository_test_and_done_is_checked_by_default() {
     // Nothing to find: no key, the claimed tick, and `--done-test` alone refused.
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    assert_eq!(war(root, &["init", "--namespace", "DT"])["exit_code"], 0);
+    assert_eq!(war(root, &["init", "--format", "1", "--namespace", "DT"])["exit_code"], 0);
     let config = std::fs::read_to_string(root.join("openwarrant.toml")).unwrap();
     assert!(
         !config.contains("done_test") && !config.contains("[tickets]"),

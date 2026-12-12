@@ -1738,7 +1738,7 @@ fn service_failed_and_timed_out_attempts_keep_distinct_truthful_evidence() {
         ("printf timeout-out; exec sleep 3", "timeout", "unknown"),
     ] {
         let f = Fixture::new();
-        success(f.run(&["init", "--namespace", "STOP", "--program", "Service stops"]));
+        success(f.run(&["init", "--format", "1", "--namespace", "STOP", "--program", "Service stops"]));
         success(f.run(&["new", "Retain unsuccessful service attempts"]));
         let dir = f.0.join("docs/warrants/STOP-WAR-0001");
         let stage_path = dir.join("atoms/45-milestones.yaml");
@@ -1906,7 +1906,7 @@ fn init_refuses_conflicting_schema_sources_before_writing_configuration() {
             symlink(&path, f.0.join("schemas/oh.war/war/v1.json")).unwrap();
         }
         refusal(
-            f.run(&["init", "--namespace", "ARCH", "--schemas"]),
+            f.run(&["init", "--format", "1", "--namespace", "ARCH", "--schemas"]),
             "schema pack setup refused",
         );
         assert_eq!(std::fs::read(&path).unwrap(), expected, "{kind}");

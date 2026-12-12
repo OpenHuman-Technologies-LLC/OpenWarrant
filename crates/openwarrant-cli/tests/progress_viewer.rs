@@ -53,7 +53,7 @@ impl Fixture {
         ));
         std::fs::create_dir(&path).unwrap();
         let fixture = Self(path);
-        fixture.war(&["init", "--namespace", "VIEW", "--program", "Viewer tests"]);
+        fixture.war(&["init", "--format", "1", "--namespace", "VIEW", "--program", "Viewer tests"]);
         fixture
     }
     fn war(&self, args: &[&str]) {
