@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # OW-WAR-0148 M14 — telling a person something waits on them: `[notify]`,
-# `war next` and the stop hook's end-of-session summary (docs/PRESETS.md).
+# and `war next` (docs/PRESETS.md).
 #
 # A team repository with a notify command written here, which records its
 # argv and the four OPENWARRANT_NOTIFY_* variables. Each claim is paired
@@ -12,9 +12,10 @@
 #      [notify], nothing is started.
 #   2. a notify that fails is reported (notify.failed, a warning) and blocks
 #      nothing: exit 0, the request recorded and listed by `war next`.
-#   3. the Claude Code stop hook, under a preset, shows the person what
-#      waits (a systemMessage naming the approval); in a repository with no
-#      preset it says nothing.
+#   3. `war next`, under a preset, names what waits on a person (the
+#      approvals, actor human); in a repository with no preset it names
+#      nothing. (The 1.x plugin's stop hook summarized this list; the hook is
+#      retired with the 1.x plugin.)
 
 echo "== notifications (M14) =="
 NT_T=$(mktemp -d)
@@ -75,13 +76,21 @@ else
     nt_fail "a failing notify blocks nothing" "exit $NT_FAILED_RC: $(tr '\n' '|' <<<"$NT_FAILED" | head -c 300)"
 fi
 
-# ---- 3. the stop hook's summary -----------------------------------------------------------------
-nt_hook() { # repo -> the hook's stdout
-    printf '{"session_id":"plant","hook_event_name":"Stop","stop_hook_active":false,"cwd":"%s"}' "$1" \
-        | PATH="$REPO_ROOT/target/debug:$PATH" bash "$REPO_ROOT/.claude/hooks/stop-check.sh" 2>/dev/null
+# ---- 3. what waits on a person -------------------------------------------------------------------
+nt_hook() { # repo -> one line naming the human acts `war next --json` lists, or nothing
+    (cd "$1" && env -u OPENWARRANT_ACTOR -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_NO_PROJECTS=1 \
+        "$NT_WAR" --json next </dev/null 2>/dev/null) | python3 -c 'import sys, json
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+acts = [a for a in ((v.get("result") or {}).get("actions") or []) if a.get("actor") == "human"]
+if acts:
+    first = "; ".join("%s %s" % (a.get("action", "?"), a.get("warrant", "?")) for a in acts[:3])
+    more = "" if len(acts) <= 3 else " and %d more" % (len(acts) - 3)
+    print("OpenWarrant: %d act(s) wait on a person (war next lists them): %s%s" % (len(acts), first, more))'
 }
-NT_HOOK=$(nt_hook "$NT_ROOT")
-NT_MSG=$(nt_py 'v["systemMessage"]' <<<"$NT_HOOK")
+NT_MSG=$(nt_hook "$NT_ROOT")
 NT_PLAIN="$NT_T/plain"
 mkdir -p "$NT_PLAIN"; git -C "$NT_PLAIN" init -q .
 (cd "$NT_PLAIN" && env -u OPENWARRANT_ACTOR OPENWARRANT_NO_PROJECTS=1 "$NT_WAR" init >/dev/null 2>&1)
@@ -89,9 +98,9 @@ mkdir -p "$NT_PLAIN"; git -C "$NT_PLAIN" init -q .
 NT_PLAIN_HOOK=$(nt_hook "$NT_PLAIN")
 if [[ "$NT_MSG" == "OpenWarrant: 3 act(s) wait on a person (war next lists them): approve "* ]] \
     && grep -qF "approve $NT_B" <<<"$NT_MSG" && [[ -z "$NT_PLAIN_HOOK" ]]; then
-    nt_ok "the stop hook names what waits" "a systemMessage naming the approvals; nothing in a repository with no preset"
+    nt_ok "war next names what waits" "the approvals, actor human; nothing in a repository with no preset"
 else
-    nt_fail "the stop hook names what waits" "'$NT_MSG' | plain '$NT_PLAIN_HOOK'"
+    nt_fail "war next names what waits" "'$NT_MSG' | plain '$NT_PLAIN_HOOK'"
 fi
 
 unset -f nt_ok nt_fail ntw nt_py nt_hook

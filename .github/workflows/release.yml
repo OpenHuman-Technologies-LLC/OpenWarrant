@@ -101,6 +101,9 @@ jobs:
           git worktree add --quiet --detach "$scratch" HEAD
           (
             cd "$scratch"
+            # This repository is on Format 2.0; the list digests its 1.x
+            # Warrants, so the 1.x corpus comes back first (conformance/as-1x.py).
+            python3 conformance/as-1x.py view --pins "$war"
             python3 conformance/views.py fresh --war "$war"
             find docs/warrants -name WAR.json | sort | xargs sha256sum > "$list"
           )

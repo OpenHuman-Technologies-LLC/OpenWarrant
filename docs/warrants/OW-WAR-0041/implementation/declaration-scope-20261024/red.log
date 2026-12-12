@@ -1,3 +1,0 @@
-error: no test target named `telemetry_integrity_cli` in `openwarrant-cli` package
-help: available test targets:
-    all

@@ -12,12 +12,3 @@ conformance/sdk/author/** -text
 conformance/format/** -text
 docs/warrants/OW-WAR-0076/evidence/sdk-author/** -text
 
-# war (M11): journals are append-only lines, so a merge keeps both sides'.
-**/journal.jsonl merge=union
-# war (M11): ticket checklists merge item by item, notes by appending
-# (`war merge-ticket`; `war merge-ticket --install` configures this clone).
-docs/tickets/*/atoms/*.md merge=war-ticket
-docs/tickets/*.md merge=war-ticket
-docs/tickets/*/ticket.md merge=war-ticket
-docs/work/*.md merge=war-ticket
-docs/work/*/*.md merge=war-ticket

@@ -21,7 +21,7 @@ def archive(files,extra=None):
 
 
 def fixture():
-    paths=['bin/war','sdk-source.tar','LICENSE','CANDIDATE.md','standard/source-set.json','skills/openwarrant/LICENSE.mattpocock']
+    paths=['bin/war','sdk-source.tar','LICENSE','CANDIDATE.md','standard/source-set.json','skills/war-grill/LICENSE.mattpocock']
     files={p:b'fixed verification-only fixture' for p in paths}
     manifest={'schema':'oh.war/candidate-bundle/v1','qualified':False,'promotable':False,
               'files':{p:{'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data),'executable':p=='bin/war'} for p,data in files.items()}}
@@ -139,15 +139,13 @@ class SourceCapsuleTests(unittest.TestCase):
             for path in [
                 'crates/openwarrant-core/Cargo.toml',
                 'conformance/sdk/document/minimal-rc3.md',
-                '.claude/skills/openwarrant/LICENSE.mattpocock',
-                '.claude/skills/openwarrant/references/sdk-artifacts.md',
+                '.claude/skills/war-grill/LICENSE.mattpocock',
                 'docs/sas/drafts/1.0.0-rc.3/format-contract.md',
                 'docs/sas/drafts/1.0.0-rc.3/source-set.json',
                 'docs/sas/drafts/1.0.0-rc.2/format-contract.md',
                 'conformance/sdk/cli/README.md',
                 'conformance/skills/check_skills.py',
             ]:contents[path]=b'synthetic source packaging fixture\n'
-            contents['.claude/skills/openwarrant/references/sdk-artifacts.md']=b'See ../../../../conformance/sdk/cli/README.md\n'
             contents['docs/sas/drafts/1.0.0-rc.3/format-contract.md']=b'See ../1.0.0-rc.2/format-contract.md\n'
             contents['docs/sas/drafts/1.0.0-rc.3/sdk-contract.md']=b'See ../../../../conformance/sdk/cli/README.md\n'
             for name,data in contents.items():
@@ -190,7 +188,7 @@ class SourceSelectionTests(unittest.TestCase):
                      'docs/warrants/OW-WAR-0001/verifications/v.json']:
             with self.subTest(path=path):self.assertFalse(in_source(path))
         for path in ['crates/openwarrant-core/Cargo.toml','conformance/sdk/cli/README.md',
-                     '.claude/skills/openwarrant/LICENSE.mattpocock','docs/sas/drafts/1.0.0-rc.3/format-contract.md',
+                     '.claude/skills/war-grill/LICENSE.mattpocock','docs/sas/drafts/1.0.0-rc.3/format-contract.md',
                      'docs/format/FORMAT-1.0.md','docs/warrants/OW-WAR-0001/manifest.toml',
                      'docs/warrants/OW-WAR-0001/atoms/10-intent.md','docs/evidence.md']:
             with self.subTest(path=path):self.assertTrue(in_source(path))

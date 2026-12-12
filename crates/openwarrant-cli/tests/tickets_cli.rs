@@ -593,16 +593,19 @@ fn a_prompt_gets_the_brief_of_the_item_it_names_and_never_a_guess() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Every hook the plugin registers names a script that ships, and
-/// UserPromptSubmit runs the first-brief hook: a script nobody registered
-/// never fires, and a registered one that is gone fails every prompt.
+/// Every hook the plugin registers names a script that ships, and the one
+/// hook is the context loader at SessionStart, compaction included: a script
+/// nobody registered never fires, and a registered one that is gone fails
+/// every session start. The 2.0 plugin registers nothing else (no prompt,
+/// stop or edit hook).
 #[test]
-fn the_plugin_registers_the_prompt_hook_and_every_script_exists() {
+fn the_plugin_registers_the_context_loader_and_every_script_exists() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text = std::fs::read_to_string(repo.join(".claude/hooks/hooks.json")).unwrap();
     let config: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let mut prompt_hook = false;
+    let mut loader = false;
     for (event, groups) in config["hooks"].as_object().unwrap() {
+        assert_eq!(event, "SessionStart", "the plugin registers {event}");
         for group in groups.as_array().unwrap() {
             for hook in group["hooks"].as_array().unwrap() {
                 let command = hook["command"].as_str().unwrap();
@@ -612,18 +615,22 @@ fn the_plugin_registers_the_prompt_hook_and_every_script_exists() {
                     .and_then(|rest| rest.split('"').next())
                     .unwrap_or_else(|| panic!("{event}: {command}"));
                 assert!(repo.join(script).is_file(), "{event}: no {script}");
-                prompt_hook |=
-                    event == "UserPromptSubmit" && script.ends_with("user-prompt-submit.sh");
+                let matcher = group["matcher"].as_str().unwrap_or("");
+                loader |= script.ends_with("load-context.sh")
+                    && (matcher.is_empty() || matcher.split('|').any(|m| m == "compact"));
             }
         }
     }
-    assert!(prompt_hook, "UserPromptSubmit does not run the brief hook");
+    assert!(
+        loader,
+        "SessionStart does not run the loader after compaction"
+    );
 }
 
 /// `war view prime --session` is on by default: the open Warrants and how
 /// to take one, or, holding one, its brief, so a session needs no call to
-/// find its work. `[tickets] session_start = false` silences it, so the
-/// plugin's SessionStart hook adds nothing.
+/// find its work. `[tickets] session_start = false` silences it, so a 1.x
+/// SessionStart hook that runs it adds nothing.
 #[test]
 fn the_session_start_view_is_on_unless_turned_off() {
     let root = scratch("session");

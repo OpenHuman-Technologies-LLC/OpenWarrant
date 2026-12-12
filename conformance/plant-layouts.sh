@@ -14,9 +14,10 @@
 #
 # With no PLANT.sh the whole battery runs per layout; with names, those plant
 # files. The runs go side by side. Committed work only, as plant-isolated.sh:
-# what is tested is HEAD, with this repository's built `target/`. The views are
-# compiled and committed in each clone first (a branch carries none, and the
-# battery restores with `git checkout`), as ci-local.sh does.
+# what is tested is HEAD, with this repository's built `target/`. Each clone
+# first gets this repository's 1.x corpus back (conformance/as-1x.py), then
+# its views compiled and committed (a branch carries none, and the battery
+# restores with `git checkout`), as ci-local.sh does.
 #
 # Exit 0 only when every layout's run passed. A run that died is a failure of
 # that layout, never a pass of the other.
@@ -93,6 +94,7 @@ run_layout() {
             && git -C "$clone" checkout -q --detach "$commit" \
             && ln -s "$target" "$clone/target" \
             && cd "$clone" \
+            && { [[ ! -f conformance/as-1x.py ]] || OW_DISPOSABLE=1 python3 conformance/as-1x.py view --pins target/debug/war; } \
             && python3 conformance/views.py fresh --war target/debug/war --commit \
             || { echo "plant-layouts.clone-failed: no prepared clone of $commit for layout $layout"; return 2; }
         CARGO_TARGET_DIR="$target" bash conformance/plant.sh --layout "$layout"

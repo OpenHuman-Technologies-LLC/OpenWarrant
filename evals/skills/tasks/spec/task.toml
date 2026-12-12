@@ -5,4 +5,4 @@ expected_gate = "software.repo.war-check@1.0.0"
 max_tokens = 20000
 max_wall_secs = 120
 expected = "would_satisfy"
-context = [".claude/skills/war-spec/SKILL.md", ".claude/skills/openwarrant/SKILL.md", "CONTEXT.md", ".claude/skills/openwarrant/references/drafting.md"]
+context = ["evals/skills/context/war-spec/SKILL.md", "evals/skills/context/openwarrant/SKILL.md", "CONTEXT.md", "evals/skills/context/openwarrant/references/drafting.md"]

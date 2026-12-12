@@ -15,7 +15,7 @@
 #      hand-written [signed] nothing backs reads as claimed;
 #   4. a KPI's best, latest and target are tracked across three runs;
 #   5. a KPI that prints no number is UNKNOWN, never a pass;
-#   6. the TaskCompleted hook does nothing on an unrelated task;
+#   6. the TaskCompleted bridge does nothing on an unrelated task;
 #   7. an independent verdict by the performer is refused; another's raises;
 #   8. a sign-off needs --ssh-sign, and a signed tick whose text changed no
 #      longer reads as signed.
@@ -259,37 +259,39 @@ else
     tl_fail "UNKNOWN holds an observed tick" "exit $TL_UD_RC: $(head -c 300 <<<"$TL_UD")"
 fi
 
-# ---- 6. the TaskCompleted hook does nothing on an unrelated task ---------------
+# ---- 6. the TaskCompleted bridge does nothing on an unrelated task -------------
+# The 1.x plugin's TaskCompleted hook piped the event to this bridge; the hook
+# is retired with the 1.x plugin, and the bridge is what is tested here.
 TL_H=$(tl_id "$(tlw create "Hooked" -i "the step" 2>&1)")
 TL_HI=$(tl_item "$TL_H" 0)
 TL_HSUM0=$(sha256sum < "$(tk "$PLANT_ROOT/docs/tickets/$TL_H.md")")
 tl_hook() {
     printf '{"hook_event_name":"TaskCompleted","cwd":"%s","task_id":"task-1","task_subject":"%s"}' "$PLANT_ROOT" "$1" \
-        | PATH="$REPO_ROOT/target/debug:$PATH" bash "$REPO_ROOT/.claude/hooks/task-completed.sh" 2>"$TL_TMP/hook.err"
+        | (cd "$PLANT_ROOT" && "$REPO_ROOT/${WAR#./}" bridge claude-tasks --event - --apply 2>&1)
 }
 TL_HOUT=$(tl_hook "Implement user authentication"); TL_HRC=$?
 TL_HSUM1=$(sha256sum < "$(tk "$PLANT_ROOT/docs/tickets/$TL_H.md")")
-if [[ $TL_HRC -eq 0 && -z "$TL_HOUT" && ! -s "$TL_TMP/hook.err" && "$TL_HSUM0" == "$TL_HSUM1" ]]; then
-    tl_ok "the hook ignores an unrelated task" "exit 0, no output, the checklist byte-identical"
+if [[ $TL_HRC -eq 0 && "$TL_HOUT" == *"names no item of this repository; nothing"* && "$TL_HSUM0" == "$TL_HSUM1" ]]; then
+    tl_ok "the bridge ignores an unrelated task" "exit 0, nothing to tick, the checklist byte-identical"
 else
-    tl_fail "the hook ignores an unrelated task" "exit $TL_HRC, out '$TL_HOUT', err '$(head -c 120 "$TL_TMP/hook.err")'"
+    tl_fail "the bridge ignores an unrelated task" "exit $TL_HRC, out '$(head -c 200 <<<"$TL_HOUT")'"
 fi
 TL_HOUT=$(tl_hook "Did $TL_H/$TL_HI"); TL_HRC=$?
-if [[ $TL_HRC -eq 0 && -z "$TL_HOUT" ]] && grep -q "^- \[x\] the step ($TL_HI) — done by claude" <<<"$(tl_cl "$TL_H")"; then
-    tl_ok "the hook ticks the task's item" "exit 0, nothing on stdout, $TL_H/$TL_HI ticked"
+if [[ $TL_HRC -eq 0 ]] && grep -q "^- \[x\] the step ($TL_HI) — done by claude" <<<"$(tl_cl "$TL_H")"; then
+    tl_ok "the bridge ticks the task's item" "exit 0, $TL_H/$TL_HI ticked"
 else
-    tl_fail "the hook ticks the task's item" "exit $TL_HRC: $(head -c 200 "$TL_TMP/hook.err")"
+    tl_fail "the bridge ticks the task's item" "exit $TL_HRC: $(head -c 200 <<<"$TL_HOUT")"
 fi
-# A failing check never holds the task: still exit 0, said on stderr.
+# A failing check never holds the task: still exit 0, and said.
 TL_H2=$(tl_id "$(tlw create "Hooked again" -i "red" 2>&1)")
 TL_H2I=$(tl_item "$TL_H2" 0)
 tlw add "$TL_H2/$TL_H2I" --test "false" >/dev/null 2>&1
 TL_HOUT=$(tl_hook "Did $TL_H2/$TL_H2I"); TL_HRC=$?
-if [[ $TL_HRC -eq 0 && -z "$TL_HOUT" ]] && grep -qF 'bridge.not-ticked' "$TL_TMP/hook.err" \
+if [[ $TL_HRC -eq 0 && "$TL_HOUT" == *bridge.not-ticked* ]] \
     && ! grep -q '\[x\]' <<<"$(tl_cl "$TL_H2")"; then
-    tl_ok "a failing check never holds a task" "exit 0; not ticked, said on stderr"
+    tl_ok "a failing check never holds a task" "exit 0; not ticked, and said"
 else
-    tl_fail "a failing check never holds a task" "exit $TL_HRC: $(head -c 200 "$TL_TMP/hook.err")"
+    tl_fail "a failing check never holds a task" "exit $TL_HRC: $(head -c 200 <<<"$TL_HOUT")"
 fi
 # The task-list bridge: proposes, and writes only with --apply.
 mkdir -p "$TL_TMP/tasks"

@@ -103,7 +103,7 @@ plants = ["187-plant-selection.sh", "240-views.sh"]
 name = "views on main"
 paths = [
     "conformance/views.py", "conformance/views.toml", "conformance/views-publish.sh",
-    ".github/workflows/views.yml", "conformance/ci-local.sh",
+    "conformance/ci-local.sh",
 ]
 plants = ["240-views.sh", "271-master-views.sh"]
 
@@ -605,15 +605,15 @@ plants = ["370-context-budget.sh", "371-grep-head-to-head.sh", "372-annotate.sh"
 [[rule]]
 name = "annotate"
 paths = [
-    "crates/openwarrant-cli/src/annotate.rs", ".claude/hooks/annotate.sh", ".claude/hooks/hooks.json",
-    ".opencode/**", "crates/openwarrant-cli/templates/opencode-annotate.js", "conformance/fixtures/hooks/**",
+    "crates/openwarrant-cli/src/annotate.rs", ".claude/hooks/hooks.json",
+    "crates/openwarrant-cli/templates/opencode-annotate.js",
 ]
 plants = ["372-annotate.sh", "371-grep-head-to-head.sh", "374-seen-reset.sh"]
 
 [[rule]]
-name = "the stop hook"
-paths = [".claude/hooks/stop-check.sh"]
-plants = ["73-plugin.sh", "144-notify.sh", "352-resources-cleanup.sh"]
+name = "the plugin's context loader"
+paths = [".claude/hooks/load-context.sh", ".claude/hooks/hooks.json"]
+plants = ["73-plugin.sh", "190-first-brief.sh", "374-seen-reset.sh"]
 
 [[rule]]
 name = "format 2.0 verbs"
@@ -624,7 +624,7 @@ paths = [
 ]
 plants = [
     "400-format2-loop.sh", "401-format2-repeat.sh", "402-format2-stale-refs.sh",
-    "403-format2-v1-untouched.sh",
+    "403-format2-v1-untouched.sh", "73-plugin.sh",
 ]
 
 [[rule]]

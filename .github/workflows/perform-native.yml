@@ -52,6 +52,12 @@ jobs:
           echo "$(brew --prefix bash)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
           echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
+      # This repository is on Format 2.0. The 1.x code's checks, the admission
+      # units below among them (they copy this repository's openwarrant.toml),
+      # read its 1.x corpus, restored as a local commit in this disposable
+      # checkout (conformance/as-1x.py); never pushed.
+      - name: The 1.x corpus, for the 1.x checks
+        run: python3 conformance/as-1x.py view
       - name: Build the native CLI and run OS admission units
         run: |
           python3 - <<'PY'
@@ -63,6 +69,11 @@ jobs:
                   log.write(repr(argv) + '\n'); log.flush()
                   subprocess.run(argv, check=True, timeout=600, stdout=log, stderr=subprocess.STDOUT)
           PY
+      # The plant reads the tree as data, so each file a resolved 1.x Warrant
+      # pins goes back to its pinned bytes too (conformance/as-1x.py). The
+      # binary is built already; never pushed.
+      - name: Pinned 1.x deliverables, for the plant
+        run: python3 conformance/as-1x.py view --pins target/debug/war
       # A pull request carries no views (conformance/views.toml), and lib.sh's
       # positive control is `war check --generated`. As fast CI's plants job
       # does: compile them and commit them locally in this disposable checkout

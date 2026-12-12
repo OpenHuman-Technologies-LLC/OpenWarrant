@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "request_user_input",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "war hook ask codex",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

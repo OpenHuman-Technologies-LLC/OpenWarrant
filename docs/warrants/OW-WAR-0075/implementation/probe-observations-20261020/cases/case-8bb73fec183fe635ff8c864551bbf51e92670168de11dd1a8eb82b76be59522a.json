@@ -1,1 +1,0 @@
-{"case":"T04-duplicate-unit","dialect":"rc3","passed":true,"observed":{"parse":"refused","diagnostic":{"code":"unit-duplicate","severity":"error","message":"Duplicate unit ID","span":[143,176]}},"source_ref":"conformance/sdk/document/duplicate-unit.md"}

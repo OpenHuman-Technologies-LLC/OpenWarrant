@@ -733,7 +733,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
 }
 
 /// `s` cut to at most `n` characters, control characters as spaces.
-fn cap(s: &str, n: usize) -> String {
+pub(crate) fn cap(s: &str, n: usize) -> String {
     let s: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -1195,15 +1195,10 @@ pub fn identity(s: &Session) -> Option<String> {
 /// these bytes under `key` in this checkout the last time it asked. `full`
 /// reprints. The record is digests only, under `<common git dir>/ow/seen/`.
 pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> String {
-    let Some(who) = identity(me) else {
+    let Some(path) = seen_path(repo, me) else {
         return text.to_owned();
     };
     let digest = record::hex(&Sha256::digest(text.as_bytes()))[..8].to_owned();
-    let file = Sha256::digest(format!("{who}\0{}", repo.root.display()));
-    let Ok(dir) = repo.git.local_dir("seen") else {
-        return text.to_owned();
-    };
-    let path = dir.join(&record::hex(&file)[..16]);
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let mut kept: Vec<(String, String)> = old
         .lines()
@@ -1219,6 +1214,24 @@ pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> S
         format!("unchanged ({digest})\n")
     } else {
         text.to_owned()
+    }
+}
+
+/// The file [`repeat`] keeps for `me` in this checkout, or None: no
+/// identity, or no git directory to keep it in.
+fn seen_path(repo: &Repo, me: &Session) -> Option<PathBuf> {
+    let who = identity(me)?;
+    let file = Sha256::digest(format!("{who}\0{}", repo.root.display()));
+    let dir = repo.git.local_dir("seen").ok()?;
+    Some(dir.join(&record::hex(&file)[..16]))
+}
+
+/// Forget what [`repeat`] recorded for `me` in this checkout. A compacted
+/// context no longer holds what `take`, `ls` or `log` printed, so the next
+/// call prints in full rather than `unchanged`.
+pub fn forget(repo: &Repo, me: &Session) {
+    if let Some(path) = seen_path(repo, me) {
+        let _ = std::fs::remove_file(path);
     }
 }
 

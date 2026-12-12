@@ -116,7 +116,7 @@ def bundle(war,output,label):
     if version.returncode or not version.stdout.startswith('war '):raise ValueError('Supplied binary did not identify as war')
     files={'bin/war':binary,'LICENSE':committed('LICENSE',head)}
     files.update(license_notices(head))
-    required=['.claude/skills/openwarrant/LICENSE.mattpocock','docs/sas/drafts/1.0.0-rc.3/source-set.json',
+    required=['.claude/skills/war-grill/LICENSE.mattpocock','docs/sas/drafts/1.0.0-rc.3/source-set.json',
               'docs/sas/drafts/1.0.0-rc.2/format-contract.md','conformance/sdk/cli/README.md']
     if any(name not in inventory for name in required):raise ValueError('Required source component missing')
     # The committed workspace less its evidence (in_source): manifests, SDK

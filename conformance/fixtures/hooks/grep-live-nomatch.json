@@ -1,1 +1,0 @@
-{"session_id":"plant","hook_event_name":"PostToolUse","tool_name":"Grep","tool_input":{"pattern":"pinned by","path":"crates/openwarrant-cli/src","output_mode":"content"},"tool_response":{"mode":"content","numFiles":0,"filenames":[],"content":"","numLines":0,"totalLines":0}}

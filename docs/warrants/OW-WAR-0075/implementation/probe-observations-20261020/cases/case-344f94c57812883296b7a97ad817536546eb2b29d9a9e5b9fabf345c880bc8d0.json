@@ -1,1 +1,0 @@
-{"case":"T06-combined-depth-refusal","dialect":"rc3","passed":true,"observed":{"parse":"refused","diagnostic":{"code":"resource-limit","severity":"error","message":"Metadata depth bound exceeded","span":[774,775]}},"source_ref":"conformance/sdk/document/combined-depth.md"}

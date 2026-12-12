@@ -17,6 +17,7 @@
 //! conformance cases in `conformance/format-2/` name them.
 
 pub mod ask;
+pub mod brief;
 pub mod capture;
 mod dup;
 mod eval;

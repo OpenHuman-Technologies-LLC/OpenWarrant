@@ -16,8 +16,10 @@ def packet_inputs(case):
     if packet.get("schema") != "oh.war/eval-context/v1":
         fail("unsupported context packet")
     documents = {d["path"]: d for d in packet["documents"]}
-    selected = f'.claude/skills/war-{case["skill"]}/SKILL.md'
-    for path in [selected, ".claude/skills/openwarrant/SKILL.md", "CONTEXT.md"]:
+    # The 1.x skills these cases were written for, kept as fixtures when the
+    # 2.0 plugin retired them (evals/skills/context/).
+    selected = f'evals/skills/context/war-{case["skill"]}/SKILL.md'
+    for path in [selected, "evals/skills/context/openwarrant/SKILL.md", "CONTEXT.md"]:
         if path not in documents:
             fail(f"required source missing: {path}")
     for document in documents.values():

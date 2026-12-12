@@ -1,9 +1,0 @@
-grep: /mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/tmp.ExzS1ysz72/unreadable/closed.rs: Permission denied
-grep: /mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/tmp.ExzS1ysz72/unreadable/closed.rs: Permission denied
-/mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/war-isolated-battery.2IWlPd/r/conformance/plants.d/60-perform-cancel.sh: line 152: 893825 Killed                     WRITES_UNTIL_KILLED_MARKER="$2" "$PC_WAR" --root "$PC_ROOT" perform "$PC_W" "$1" --prototype > "$3" 2>&1
-/mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/war-isolated-battery.2IWlPd/r/conformance/plants.d/60-perform-cancel.sh: line 152: 893988 Killed                     WRITES_UNTIL_KILLED_MARKER="$2" "$PC_WAR" --root "$PC_ROOT" perform "$PC_W" "$1" --prototype > "$3" 2>&1
-/mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/war-isolated-battery.2IWlPd/r/conformance/plants.d/63-webui-verified.sh: line 118: /proc/1108203/task/1108279/children: No such file or directory
-/mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/war-isolated-battery.2IWlPd/r/conformance/plants.d/63-webui-verified.sh: line 120: /proc/1108284/cmdline: No such file or directory
-/mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/war-isolated-battery.2IWlPd/r/conformance/plants.d/63-webui-verified.sh: line 120: /proc/1108448/cmdline: No such file or directory
-/mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/war-isolated-battery.2IWlPd/r/conformance/plants.d/63-webui-verified.sh: line 118: /proc/1108203/task/1108456/children: No such file or directory
-/mnt/4tb/tmp/openwarrant-final-68676-conformance-20261016/war-isolated-battery.2IWlPd/r/conformance/plants.d/63-webui-verified.sh: line 118: /proc/1108203/task/1108516/children: No such file or directory

@@ -517,7 +517,7 @@ a reason that outweighs one more line in the new spelling.
 - The self-signed certificate's common name, git's merge-driver line
   (`war merge-ticket %O %A %B %P`, already written into clones' git
   configuration) and the generated TypeScript header.
-- The Claude Code hooks (`.claude/hooks/`): they may run an older `war`,
+- Hooks a 1.x install wrote into a repository: they may run an older `war`,
   which knows only the earlier spellings.
 - The adopt Warrant's atoms and the program SAS template that `war init
   --program` writes: they are record content, not suggestions.

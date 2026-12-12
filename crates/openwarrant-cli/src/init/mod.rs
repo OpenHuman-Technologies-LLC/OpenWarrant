@@ -1471,7 +1471,7 @@ fn instructions_on_init(root: &Utf8Path, namespace: &str) -> Result<Vec<String>,
 }
 
 /// The opencode plugin that adds `war admin annotate`'s line to a read, grep or
-/// glob result (#478). The same bytes as `.opencode/plugins/war-annotate/server.js`.
+/// glob result (#478), as 1.x `war init` writes it at [`OPENCODE_PLUGIN_PATH`].
 pub const OPENCODE_PLUGIN: &str = include_str!("../../templates/opencode-annotate.js");
 
 /// Where the annotate plugin goes, relative to the repository root.

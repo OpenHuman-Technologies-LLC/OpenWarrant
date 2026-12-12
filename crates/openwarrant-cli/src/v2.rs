@@ -142,7 +142,7 @@ enum Cmd {
         #[arg(long)]
         owner: bool,
     },
-    /// A harness hook: `war hook ask <harness>` reads its payload on stdin.
+    /// A harness hook: `war hook ask|context <harness>` reads its payload on stdin.
     #[command(hide = true)]
     Hook { kind: String, harness: String },
     /// Validate every document and every path reference.
@@ -369,14 +369,16 @@ pub fn answer_exec(root: &Path, id: &str, choice: &str, owner: bool) -> Reply {
 /// harness's reply on stdout. Never fails the harness: anything wrong
 /// prints nothing (the harness asks as usual) and exits 0.
 fn hook(root: &Path, kind: &str, harness: &str) -> ExitCode {
-    use std::io::Read as _;
+    if kind == "context" {
+        return context_hook(root, harness);
+    }
     let Some(budget) = openwarrant_doc::capture::wait_for(harness).filter(|_| kind == "ask") else {
-        eprintln!("war hook: want ask, then one of claude, opencode, codex, gemini, antigravity");
+        eprintln!(
+            "war hook: want ask or context, then one of claude, opencode, codex, gemini, antigravity"
+        );
         return ExitCode::from(2);
     };
-    let mut raw = String::new();
-    let _ = std::io::stdin().take(1 << 20).read_to_string(&mut raw);
-    let payload: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    let payload = hook_payload();
     let Ok(repo) = Repo::open(root) else {
         if harness == "opencode" {
             println!("{{\"passthrough\":true}}");
@@ -388,6 +390,66 @@ fn hook(root: &Path, kind: &str, harness: &str) -> ExitCode {
     print!(
         "{}",
         openwarrant_doc::capture::render(harness, &payload, &out)
+    );
+    ExitCode::SUCCESS
+}
+
+/// A hook's JSON payload on stdin, at most 1 MiB; anything else is null.
+fn hook_payload() -> serde_json::Value {
+    use std::io::Read as _;
+    let mut raw = String::new();
+    let _ = std::io::stdin().take(1 << 20).read_to_string(&mut raw);
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+/// `war hook context <harness>`: a session-start payload on stdin
+/// (`session_id`, `cwd`, `source`); prints the work that session holds in
+/// the repository at `cwd`, within [`brief::BUDGET`] bytes, or nothing
+/// (`brief::held`). After a compaction (`source: compact`) it first forgets
+/// what the session was already given, so a later `take` or `ls` prints in
+/// full. Never fails the harness: anything wrong prints nothing, exit 0.
+fn context_hook(root: &Path, harness: &str) -> ExitCode {
+    let Some(harness) = lease::HARNESSES.iter().copied().find(|h| *h == harness) else {
+        eprintln!(
+            "war hook context: want one of {}",
+            lease::HARNESSES.join(", ")
+        );
+        return ExitCode::from(2);
+    };
+    let payload = hook_payload();
+    let text = |k: &str| payload[k].as_str().filter(|s| !s.is_empty());
+    let root = match text("cwd") {
+        Some(cwd) => match work::find_root(Path::new(cwd)) {
+            Some(r) => r,
+            None => return ExitCode::SUCCESS,
+        },
+        None => root.to_path_buf(),
+    };
+    if !work::is_format2(&root) {
+        return ExitCode::SUCCESS;
+    }
+    let Ok(mut repo) = Repo::open(&root) else {
+        return ExitCode::SUCCESS;
+    };
+    if let Ok(docs) = crate::interop::f2::load(&root, repo.ns(), &repo.config) {
+        repo.imported = docs;
+    }
+    let me = match text("session_id") {
+        Some(id) => lease::Session {
+            harness,
+            id: id.to_owned(),
+            pid: 0,
+            start: 0,
+            daemon: false,
+        },
+        None => lease::detect(),
+    };
+    if text("source") == Some("compact") {
+        verbs::forget(&repo, &me);
+    }
+    print!(
+        "{}",
+        openwarrant_doc::brief::held(&repo, &me, openwarrant_doc::brief::BUDGET)
     );
     ExitCode::SUCCESS
 }

@@ -259,9 +259,11 @@ scope, not a security boundary. A legacy directory ticket uses
 ```
 
 A directory Warrant's declared paths are its deliverables' files. Inside a
-`war start` worktree whose Warrant declares paths, the plugin guard
-(`.claude/hooks/guard-pins.sh`) turns back an edit outside them; a Warrant
-that declares none restricts nothing.
+`war start` worktree whose Warrant declares paths, the session marker
+(`.openwarrant/session.json`) and the settings `war start` writes name them;
+a Warrant that declares none restricts nothing. (The 1.x plugin's edit guard,
+which turned back an edit outside them, is retired: the plugin is Format 2.0's,
+and 2.0 refuses a change outside `owns` at `war done`.)
 
 Nothing either command does writes a user's or global settings file, signs,
 or reaches a signing key: every git call it makes forces signing off.

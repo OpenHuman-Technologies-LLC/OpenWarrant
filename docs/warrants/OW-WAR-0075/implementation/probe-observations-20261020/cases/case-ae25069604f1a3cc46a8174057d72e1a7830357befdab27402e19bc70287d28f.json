@@ -1,1 +1,0 @@
-{"case":"T06-invalid-utf8","dialect":"rc3","passed":true,"observed":{"parse":"refused","diagnostic":{"code":"source-invalid","severity":"error","message":"Invalid UTF-8","span":[0,1]}},"source_ref":"conformance/sdk/document/invalid-utf8.bin"}
