@@ -282,7 +282,7 @@ def wait_file(path, seconds=20):
 
 # ---- a throwaway repository ------------------------------------------------
 sh("git init -q -b main .")
-if war("init").returncode != 0:
+if war("init", "--format", "1").returncode != 0:
     print("PLANT SETUP FAILED: war init", file=sys.stderr)
     sys.exit(9)
 open(STUB + "/stub-agent", "w").write("""#!/bin/sh

@@ -77,7 +77,7 @@ gcc -shared -fPIC -o "$BS_T/shim.so" "$BS_T/shim.c" -ldl 2>/dev/null || { printf
 mkdir -p "$BS_R/src/api" "$BS_R/src/db" "$BS_R/docs/plans" "$BS_R/docs/adr/atoms"
 echo a >"$BS_R/src/api/a.rs"; echo d >"$BS_R/src/db/d.rs"
 (cd "$BS_R" && "${BS_ENV[@]}" git init -q -b main) || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
-bs_w init >/dev/null
+bs_w init --format 1 >/dev/null
 bs_w plan lane new api --paths 'src/api/**' >/dev/null
 bs_w plan lane new db --paths 'src/db/**' >/dev/null
 BS_API=$(bs_w create "api one" --lane api --item "do a" --item "do b" --test true | awk '{print $1; exit}')

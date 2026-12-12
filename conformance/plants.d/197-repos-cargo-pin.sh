@@ -29,7 +29,7 @@ CP_URL="file://$CP_TMP/hpr.git"
 cp_git init -q --bare -b main "$CP_TMP/hpr.git" || { printf 'PLANT SETUP FAILED: bare\n' >&2; exit 9; }
 cp_git clone -q "$CP_TMP/hpr.git" "$CP_TMP/hpr" 2>/dev/null || { printf 'PLANT SETUP FAILED: clone\n' >&2; exit 9; }
 cp_git -C "$CP_TMP/hpr" checkout -q -b main 2>/dev/null
-hpr init --namespace HP >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init hpr\n' >&2; exit 9; }
+hpr init --format 1 --namespace HP >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init hpr\n' >&2; exit 9; }
 hpr plan types add interfaces >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: types add\n' >&2; exit 9; }
 mkdir -p "$CP_TMP/hpr/src" "$CP_TMP/hpr/docs/records/interfaces"
 printf '[package]\nname = "hpr"\nversion = "0.1.0"\nedition = "2021"\n' > "$CP_TMP/hpr/Cargo.toml"
@@ -66,7 +66,7 @@ cp_git -C "$CP_TMP/hpr" add -A && cp_git -C "$CP_TMP/hpr" commit -qm start \
 
 mkdir -p "$CP_TMP/wmd/src"
 cp_git -C "$CP_TMP/wmd" init -q -b main
-wmd owner init --namespace WM >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init wmd\n' >&2; exit 9; }
+wmd owner init --format 1 --namespace WM >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init wmd\n' >&2; exit 9; }
 printf '[package]\nname = "wmd"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nhpr = { git = "%s" }\n' \
     "$CP_URL" > "$CP_TMP/wmd/Cargo.toml"
 : > "$CP_TMP/wmd/src/lib.rs"

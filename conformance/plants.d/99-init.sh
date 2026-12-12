@@ -16,7 +16,7 @@ WAR_ABS=$(cd "$(dirname "$WAR")" && pwd)/$(basename "$WAR")
 # SAS, no first Warrant).
 GI_PLAINDIR="$GI_TMP/my-game-engine"
 mkdir -p "$GI_PLAINDIR"
-GI_OUT=$(cd "$GI_PLAINDIR" && git init -q . && "$WAR_ABS" init </dev/null 2>&1)
+GI_OUT=$(cd "$GI_PLAINDIR" && git init -q . && "$WAR_ABS" init --format 1 </dev/null 2>&1)
 GI_STATUS=$?
 GI_SAS=$(find "$GI_PLAINDIR/docs/sas" -type f 2>/dev/null | head -1)
 GI_WARRANT=$(find "$GI_PLAINDIR/docs/warrants" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)
@@ -50,7 +50,7 @@ GI_GDIR="$GI_TMP/guided"
 mkdir -p "$GI_GDIR"
 GI_OUT2=$(cd "$GI_GDIR" && git init -q . && "$WAR_ABS" init --guided </dev/null 2>&1)
 GI_S2=$?
-GI_OUT2B=$(cd "$GI_GDIR" && "$WAR_ABS" init --namespace lower </dev/null 2>&1)
+GI_OUT2B=$(cd "$GI_GDIR" && "$WAR_ABS" init --format 1 --namespace lower </dev/null 2>&1)
 GI_S2B=$?
 if [[ $GI_S2 -ne 0 ]] && grep -q 'needs a terminal' <<<"$GI_OUT2" \
     && [[ $GI_S2B -ne 0 ]] && [[ ! -e "$GI_GDIR/openwarrant.toml" ]] \
@@ -99,7 +99,7 @@ fi
 # how to track work if wanted; the scripted `--program` scaffold above never
 # prints it (its three lines are pinned).
 GI_PLAIN=$(mktemp -d)
-GI_OUT4=$(cd "$GI_PLAIN" && git init -q . && "$WAR_ABS" init --namespace TK </dev/null 2>&1)
+GI_OUT4=$(cd "$GI_PLAIN" && git init -q . && "$WAR_ABS" init --format 1 --namespace TK </dev/null 2>&1)
 if [[ $? -eq 0 ]] && [[ $(sed -n 1p <<<"$GI_OUT4") == initialized* ]] \
     && [[ $(sed -n 2p <<<"$GI_OUT4") == 'start: ordinary coding needs no ticket and no Warrant.'* ]] \
     && grep -q 'war create ' <<<"$GI_OUT4" && grep -q 'no signature needed' <<<"$GI_OUT4" \

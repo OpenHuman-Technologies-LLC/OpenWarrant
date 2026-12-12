@@ -59,7 +59,7 @@ for path in paths + ([local] if os.path.isfile(local) else []):
                 print(json.dumps(p if isinstance(p, dict) else json.loads(p), sort_keys=True))
 PY
 }
-su_war "" init >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init\n' >&2; exit 9; }
+su_war "" init --format 1 >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: war init\n' >&2; exit 9; }
 cp "$SU_FIX/before.jsonl" "$SU_TX"
 
 # Exact totals, from what the session appended after `war start` marked it.

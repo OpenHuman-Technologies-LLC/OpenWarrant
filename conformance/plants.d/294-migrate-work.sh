@@ -60,7 +60,7 @@ MW_R="$MW_T/r"
 
 mkdir -p "$MW_R/docs/tickets"
 mw_g -C "$MW_R" init -q -b main
-mw_as owner init
+mw_as owner init --format 1
 mw_single t-aa01 "A single file ticket"
 mw_single t-aa02 "One that is claimed"
 mw_single t-aa03 "One under a recorded act"

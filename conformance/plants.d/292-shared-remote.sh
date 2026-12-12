@@ -33,7 +33,7 @@ SR_S="$SR_T/seed" SR_1="$SR_T/one" SR_2="$SR_T/two" SR_BARE="$SR_T/bare.git"
 
 mkdir -p "$SR_S"
 sr_g -C "$SR_S" init -q -b main
-sr_as owner "$SR_S" init
+sr_as owner "$SR_S" init --format 1
 sr_g -C "$SR_S" add -A
 sr_g -C "$SR_S" commit -qm seed
 sr_g clone -q --bare "$SR_S" "$SR_BARE"

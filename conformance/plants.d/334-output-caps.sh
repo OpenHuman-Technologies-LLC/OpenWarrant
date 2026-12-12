@@ -25,7 +25,7 @@ oc_war() { (cd "$OC_T" && "${OC_ENV[@]}" "$OC_WAR" "$@" </dev/null 2>/dev/null);
 oc_git() { (cd "$OC_T" && "${OC_ENV[@]}" git "$@" >/dev/null 2>&1); }
 oc_id() { python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["id"])' 2>/dev/null; }
 mkdir -p "$OC_T/src" "$OC_T/vendor/lib/sub" && echo a >"$OC_T/src/a.rs"
-(cd "$OC_T" && "${OC_ENV[@]}" git init -q -b main && "${OC_ENV[@]}" "$OC_WAR" init >/dev/null 2>&1) \
+(cd "$OC_T" && "${OC_ENV[@]}" git init -q -b main && "${OC_ENV[@]}" "$OC_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 # Before any lane: the prime has no recipe.
 prime=$(oc_war view prime)

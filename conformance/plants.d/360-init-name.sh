@@ -29,7 +29,7 @@ IN_A="$IN_T/war-dir"
 in_make "$IN_A"
 in_in "$IN_A" git remote add origin git@example.com:Org/Argos.git >/dev/null
 printf '[package]\nname = "cargoname"\nversion = "0.1.0"\n' > "$IN_A/Cargo.toml"
-out=$(in_in "$IN_A" "$IN_WAR" init)
+out=$(in_in "$IN_A" "$IN_WAR" init --format 1)
 if grep -q '^name Argos, from the git remote; namespace ARGOS' <<<"$out" \
     && grep -q '^name = "Argos"$' "$IN_A/openwarrant.toml" && grep -q '^namespace = "ARGOS"$' "$IN_A/openwarrant.toml"; then
     in_ok "remote name first" "Argos from the remote, not cargoname or war-dir"
@@ -47,7 +47,7 @@ printf '[project]\nname = "pyname"\n' > "$IN_D/pyproject.toml"
 ok=1
 for pair in "$IN_B:wsname:Cargo.toml" "$IN_C:webthing:package.json" "$IN_D:pyname:pyproject.toml"; do
     IFS=: read -r d n f <<<"$pair"
-    out=$(in_in "$d" "$IN_WAR" init)
+    out=$(in_in "$d" "$IN_WAR" init --format 1)
     grep -q "^name $n, from $f;" <<<"$out" || { ok=0; in_fail "manifest name" "$f: $(tr '\n' '|' <<<"$out" | cut -c1-200)"; }
 done
 [[ $ok -eq 1 ]] && in_ok "manifest names" "Cargo [workspace.package], package.json (scope dropped), pyproject.toml"
@@ -55,7 +55,7 @@ done
 # 3. refusal: a manifest without a name is not a name; no remote falls to the directory
 IN_E="$IN_T/plain-dir"; in_make "$IN_E"
 printf '[workspace]\nmembers = []\n' > "$IN_E/Cargo.toml"
-out=$(in_in "$IN_E" "$IN_WAR" init)
+out=$(in_in "$IN_E" "$IN_WAR" init --format 1)
 if grep -q '^name plain-dir, from the directory name; namespace PD' <<<"$out"; then
     in_ok "no name: the directory" "a nameless Cargo workspace is skipped"
 else

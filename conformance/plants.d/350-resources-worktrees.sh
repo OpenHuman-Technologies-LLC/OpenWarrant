@@ -26,7 +26,7 @@ RW_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE -u OPENWARRANT_VERBO
 rw_in()  { local d=$1; shift; (cd "$d" && "${RW_ENV[@]}" "$@" </dev/null 2>&1); }
 rw_repo() {
     mkdir -p "$1/src/api" "$1/src/db" && echo a > "$1/src/api/a" && echo b > "$1/src/db/b"
-    rw_in "$1" git init -q -b main >/dev/null && rw_in "$1" "$RW_WAR" init >/dev/null
+    rw_in "$1" git init -q -b main >/dev/null && rw_in "$1" "$RW_WAR" init --format 1 >/dev/null
 }
 rw_id() { sed -n 's/^\([a-z][a-z]*-[0-9a-f][0-9a-f]*\)  .*/\1/p' <<<"$1" | head -n 1; }
 

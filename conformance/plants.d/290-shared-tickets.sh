@@ -34,7 +34,7 @@ SW_A="$SW_T/a" SW_B="$SW_T/b"
 
 mkdir -p "$SW_A"
 sw_g -C "$SW_A" init -q -b main
-sw_as owner "$SW_A" init
+sw_as owner "$SW_A" init --format 1
 sw_g -C "$SW_A" add -A
 sw_g -C "$SW_A" commit -qm seed
 sw_g -C "$SW_A" worktree add -q "$SW_B" -b feature

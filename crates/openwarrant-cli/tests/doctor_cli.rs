@@ -55,7 +55,7 @@ fn doctor_aggregates_refusals_without_running_backends_or_mutating_records() {
     assert!(
         crate::war_cmd::war()
             .current_dir(&root)
-            .args(["init", "--namespace", "DOC"])
+            .args(["init", "--format", "1", "--namespace", "DOC"])
             .output()
             .unwrap()
             .status

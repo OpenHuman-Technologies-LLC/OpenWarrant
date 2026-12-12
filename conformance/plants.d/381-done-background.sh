@@ -45,7 +45,7 @@ DB_R="$DB_T/repo"; mkdir -p "$DB_R"; git -C "$DB_R" init -q .
 # The test: counts its runs, prints a marker, sleeps, passes when `ok` exists
 # (outside the work tree, so the tree, and so the cache key, stays put).
 printf 'echo run >> "%s"\necho "slow test: the marker line"\nsleep 3\ntest -f "%s"\n' "$DB_T/count" "$DB_T/ok" > "$DB_T/slow.sh"
-dbw init --namespace DB >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: init\n' >&2; exit 9; }
+dbw init --format 1 --namespace DB >/dev/null 2>&1 || { printf 'PLANT SETUP FAILED: init\n' >&2; exit 9; }
 printf '\n[tickets]\ndone_test = "sh %s"\ndone_test_background = 1\n' "$DB_T/slow.sh" >> "$DB_R/openwarrant.toml"
 (cd "$DB_R" && git add -A && git -c user.name=plant -c user.email=plant@invalid -c commit.gpgsign=false commit -qm seed) \
     || { printf 'PLANT SETUP FAILED: commit\n' >&2; exit 9; }
@@ -223,7 +223,7 @@ fi
 # default and with `done_test_background = 0`; the outputs are the same bytes.
 db_fast() { # db_fast DIR SETTING: a repository with a fast test; prints both answers
     DB_R="$DB_T/$1"; mkdir -p "$DB_R"; git -C "$DB_R" init -q .
-    dbw init --namespace DF >/dev/null 2>&1
+    dbw init --format 1 --namespace DF >/dev/null 2>&1
     command rm -f "$DB_T/ok-flag"
     printf '\n[tickets]\ndone_test = "echo fast; test -f ../ok-flag"\n%s\n' "$2" >> "$DB_R/openwarrant.toml"
     (cd "$DB_R" && git add -A && git -c user.name=plant -c user.email=plant@invalid -c commit.gpgsign=false commit -qm seed)

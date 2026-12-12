@@ -24,7 +24,7 @@ ia() { "${IA_ENV[@]}" "$IA_WAR" --root "$IA_R" "$@"; }
 # A real terminal: `script` runs the command on a pty and passes these lines in.
 ia_tty() { local input="$1"; shift
     printf '%b' "$input" | "${IA_ENV[@]}" timeout 30 script -qec "$IA_WAR --root $IA_R $*" /dev/null 2>&1; }
-ia init --namespace IA >/dev/null 2>&1 </dev/null
+ia init --format 1 --namespace IA >/dev/null 2>&1 </dev/null
 # How many tickets there are, in either layout.
 ia_n() { ls "$IA_R/docs/tickets" "$IA_R/docs/work" 2>/dev/null | wc -l; }
 

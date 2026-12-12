@@ -193,7 +193,7 @@ fn init_json_covers_presets_and_the_program_scaffold() {
         let out = crate::war_cmd::war()
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
-            .args(["init", "--json"])
+            .args(["init", "--format", "1", "--json"])
             .args(*flags)
             .current_dir(&dir)
             .output()

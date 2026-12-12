@@ -278,7 +278,7 @@ fn war_create_writes_the_tests_it_is_given() {
     let root = tempfile::tempdir().unwrap();
     let init = crate::war_cmd::war()
         .args(["--root", root.path().to_str().unwrap()])
-        .args(["init", "--namespace", "MT"])
+        .args(["init", "--format", "1", "--namespace", "MT"])
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
         .output()
         .expect("runs");
@@ -313,7 +313,7 @@ fn war_create_refuses_a_duplicate_and_force_creates_it() {
     let root = tempfile::tempdir().unwrap();
     let init = crate::war_cmd::war()
         .args(["--root", root.path().to_str().unwrap()])
-        .args(["init", "--namespace", "MT"])
+        .args(["init", "--format", "1", "--namespace", "MT"])
         .env("OPENWARRANT_NO_UPDATE_CHECK", "1")
         .output()
         .expect("runs");
@@ -419,7 +419,7 @@ fn questions_tool_preserves_partial_store_diagnostics() {
 fn starting_work_always_delivers_required_context_to_both_client_shapes() {
     let root = tempfile::tempdir().unwrap();
     let init = crate::war_cmd::war()
-        .args(["init", "--namespace", "CTX"])
+        .args(["init", "--format", "1", "--namespace", "CTX"])
         .env("OPENWARRANT_NO_PROJECTS", "1")
         .current_dir(root.path())
         .output()
@@ -495,7 +495,7 @@ fn native_work_record_checks_match_the_cli_at_every_completion_level() {
     ] {
         let root = tempfile::tempdir().unwrap();
         let init = crate::war_cmd::war()
-            .args(["init", "--namespace", "PAR"])
+            .args(["init", "--format", "1", "--namespace", "PAR"])
             .env("OPENWARRANT_NO_PROJECTS", "1")
             .current_dir(root.path())
             .output()

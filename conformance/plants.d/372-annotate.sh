@@ -60,7 +60,7 @@ out=$(an_at "$REPO_ROOT" -- Cargo.toml no/such/file.rs)
 
 # ---- a scratch program: lane, claim, and the index following the records -------
 AN_R="$AN_T/repo" && mkdir -p "$AN_R/src/api" "$AN_R/src/db" "$AN_R/src/web"
-(cd "$AN_R" && "${AN_ENV[@]}" git init -q -b main && "${AN_ENV[@]}" "$AN_WAR" init >/dev/null 2>&1) \
+(cd "$AN_R" && "${AN_ENV[@]}" git init -q -b main && "${AN_ENV[@]}" "$AN_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 an_war() { (cd "$AN_R" && "${AN_ENV[@]}" "$AN_WAR" "$@" </dev/null 2>/dev/null); }
 an_war plan lane new api --paths src/api >/dev/null
@@ -96,7 +96,7 @@ rm -rf "$AN_R/docs/warrants/AN-WAR-9001"
 an_expect "after the pin is removed"      "$AN_R" src/api/new-pin.rs -
 
 # ---- the opencode plugin 1.x init installs is the template ----------------------
-AN_I="$AN_T/init-oc" && mkdir -p "$AN_I/.opencode" && (cd "$AN_I" && "${AN_ENV[@]}" git init -q -b main && "${AN_ENV[@]}" "$AN_WAR" init >/dev/null 2>&1)
+AN_I="$AN_T/init-oc" && mkdir -p "$AN_I/.opencode" && (cd "$AN_I" && "${AN_ENV[@]}" git init -q -b main && "${AN_ENV[@]}" "$AN_WAR" init --format 1 >/dev/null 2>&1)
 [[ -f "$AN_I/.opencode/plugins/war-annotate/server.js" ]] \
     && cmp -s "$AN_I/.opencode/plugins/war-annotate/server.js" "$REPO_ROOT/crates/openwarrant-cli/templates/opencode-annotate.js" \
     && an_ok "init installs it where opencode is configured" ".opencode/plugins/war-annotate/server.js, the template's bytes" || an_fail "init installs it where opencode is configured" "missing or not the template"
@@ -104,6 +104,6 @@ AN_I="$AN_T/init-oc" && mkdir -p "$AN_I/.opencode" && (cd "$AN_I" && "${AN_ENV[@
 # either (#496): a clean HOME, no XDG_CONFIG_HOME, a PATH of git alone, and no OPENCODE*.
 AN_CLEAN="$AN_T/clean" && mkdir -p "$AN_CLEAN/bin" "$AN_CLEAN/home" && ln -s "$(command -v git)" "$AN_CLEAN/bin/git"
 AN_J="$AN_T/init-plain" && mkdir -p "$AN_J" && (cd "$AN_J" && "${AN_ENV[@]}" git init -q -b main \
-    && "${AN_ENV[@]}" env -u XDG_CONFIG_HOME -u OPENCODE -u OPENCODE_SESSION_ID HOME="$AN_CLEAN/home" PATH="$AN_CLEAN/bin" "$AN_WAR" init >/dev/null 2>&1)
+    && "${AN_ENV[@]}" env -u XDG_CONFIG_HOME -u OPENCODE -u OPENCODE_SESSION_ID HOME="$AN_CLEAN/home" PATH="$AN_CLEAN/bin" "$AN_WAR" init --format 1 >/dev/null 2>&1)
 [[ ! -e "$AN_J/.opencode" ]] \
     && an_ok "init leaves other repositories alone" "no .opencode" || an_fail "init leaves other repositories alone" ".opencode written"

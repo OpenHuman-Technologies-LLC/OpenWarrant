@@ -23,7 +23,7 @@ cd_war() {
 }
 mkdir -p "$CD_TMP/repo/docs/tickets"
 git -C "$CD_TMP/repo" init -q .
-cd_war init >/dev/null 2>&1
+cd_war init --format 1 >/dev/null 2>&1
 cat > "$CD_TMP/repo/SPEC.md" <<'SPEC'
 ---
 format: openwarrant/1.0

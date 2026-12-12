@@ -11,7 +11,7 @@ export OPENWARRANT_NO_UPDATE_CHECK=1 OPENWARRANT_NO_PROJECTS=1
 T=$(mktemp -d "${TMPDIR:-/tmp}/war-measure.XXXXXX")
 trap '/usr/bin/rm -rf -- "$T"' EXIT
 cd "$T" && git init -q && git config user.email m@example.invalid && git config user.name m
-timeout 60 "$WAR" init >/dev/null 2>&1
+timeout 60 "$WAR" init --format 1 >/dev/null 2>&1
 
 b() { wc -c | tr -d ' '; }
 row() { printf '| %s | %s | %s |\n' "$1" "$2" "$3"; }

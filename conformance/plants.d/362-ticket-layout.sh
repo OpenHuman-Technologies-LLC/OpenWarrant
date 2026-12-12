@@ -21,7 +21,7 @@ TL_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE OPENWARRANT_ACTOR=ru
 tl_in() { local d=$1; shift; (cd "$d" && "${TL_ENV[@]}" "$@" </dev/null 2>&1); }
 
 TL_R="$TL_T/repo"
-mkdir -p "$TL_R" && tl_in "$TL_R" git init -q -b main >/dev/null && tl_in "$TL_R" "$TL_WAR" init >/dev/null \
+mkdir -p "$TL_R" && tl_in "$TL_R" git init -q -b main >/dev/null && tl_in "$TL_R" "$TL_WAR" init --format 1 >/dev/null \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 printf '## Plan\n\n| Milestone | Outcome | Depends |\n|---|---|---|\n| A1 | First thing | |\n| A2 | Second thing | A1 |\n' > "$TL_R/plan.md"
 

@@ -32,7 +32,7 @@ FB_ROOT="$FB_TMP/repo"
 mkdir -p "$FB_ROOT" "$FB_TMP/bin"
 ln -s "$FB_WAR" "$FB_TMP/bin/war"
 git -C "$FB_ROOT" init -q .
-fb_war init >/dev/null 2>&1
+fb_war init --format 1 >/dev/null 2>&1
 fb_id() { python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["id"])'; }
 FB_T8=$(fb_war --json create "T8: Monthly budget tables" --body "MARKER-T8 what the item asks." --item "one step" 2>/dev/null | fb_id)
 FB_T9=$(fb_war --json create "T9: Net worth over time" --body "MARKER-T9 what the item asks." --item "one step" 2>/dev/null | fb_id)

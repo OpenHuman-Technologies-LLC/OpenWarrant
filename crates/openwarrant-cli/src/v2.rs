@@ -517,6 +517,8 @@ fn scan(args: &[OsString]) -> (Option<PathBuf>, Vec<String>) {
 }
 
 const ONLY_2: &[&str] = &["take", "log", "drop"];
+/// The options of `war init` on 2.0; any other means 1.x.
+const INIT_2_OPTIONS: &[&str] = &["--format", "--namespace", "--json", "--help", "-h"];
 const NEW_FLAGS_2: &[&str] = &[
     "--owns",
     "--done",
@@ -526,8 +528,9 @@ const NEW_FLAGS_2: &[&str] = &[
     "--worktree",
 ];
 
-/// Run `war` as 2.0 when the repository is on 2.0 or `war init --format 2`
-/// was asked for; refuse a 2.0-only verb in a 1.x repository. None: 1.x.
+/// Run `war` as 2.0 when the repository is on 2.0, or for `war init` where
+/// no `openwarrant.toml` is yet (unless `--format 1` or a 1.x-only option
+/// asks for 1.x); refuse a 2.0-only verb in a 1.x repository. None: 1.x.
 pub fn intercept() -> Option<ExitCode> {
     let args: Vec<OsString> = std::env::args_os().collect();
     let (root_arg, words) = scan(args.get(1..).unwrap_or_default());
@@ -551,9 +554,19 @@ pub fn intercept() -> Option<ExitCode> {
             .iter()
             .any(|w| w == f || w.starts_with(&format!("{f}=")))
     };
-    let init2 = first == Some("init")
-        && (words.windows(2).any(|w| w[0] == "--format" && w[1] == "2")
-            || words.iter().any(|w| w == "--format=2"));
+    let format_is = |n: &str| {
+        words.windows(2).any(|w| w[0] == "--format" && w[1] == n)
+            || words.iter().any(|w| *w == format!("--format={n}"))
+    };
+    // Plain `war init` where there is no `openwarrant.toml` yet sets up 2.0;
+    // `--format 1`, or any 1.x-only option, sets up 1.x.
+    let only_2_options = words
+        .iter()
+        .filter(|w| w.starts_with('-'))
+        .all(|w| INIT_2_OPTIONS.contains(&w.split('=').next().unwrap_or(w)));
+    let fresh = !start.join(work::CONFIG).exists();
+    let init2 =
+        first == Some("init") && (format_is("2") || (fresh && !format_is("1") && only_2_options));
     if v2 {
         return Some(main2(args, root.unwrap_or(start)));
     }

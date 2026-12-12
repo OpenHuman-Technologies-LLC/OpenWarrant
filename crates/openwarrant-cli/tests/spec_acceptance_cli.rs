@@ -115,7 +115,7 @@ fn scratch(tag: &str) -> PathBuf {
             .unwrap()
             .success()
     );
-    let out = war(&root, &["init", "--namespace", "SA"], &[]);
+    let out = war(&root, &["init", "--format", "1", "--namespace", "SA"], &[]);
     assert!(
         out.status.success(),
         "{}",

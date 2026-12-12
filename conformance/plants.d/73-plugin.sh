@@ -41,7 +41,7 @@ PL_R="$PL_T/two"; pl_repo "$PL_R"
 (cd "$PL_R" && env -u SSH_AUTH_SOCK -u SSH_AGENT_PID PATH="$PL_T/bin:/usr/bin:/bin" war init --format 2 --namespace PL >/dev/null 2>&1)
 pl_git "$PL_R" add -A; pl_git "$PL_R" commit -qm "format 2"
 PL_ONE="$PL_T/one"; pl_repo "$PL_ONE"
-(cd "$PL_ONE" && env -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_NO_PROJECTS=1 "$PL_WAR" init >/dev/null 2>&1)
+(cd "$PL_ONE" && env -u SSH_AUTH_SOCK -u SSH_AGENT_PID OPENWARRANT_NO_PROJECTS=1 "$PL_WAR" init --format 1 >/dev/null 2>&1)
 
 # pl_load <dir> <session> [source] [PATH]: the loader as Claude Code runs it
 # (cwd <dir>, the SessionStart payload on stdin); stdout in PL_OUT, exit in PL_RC.

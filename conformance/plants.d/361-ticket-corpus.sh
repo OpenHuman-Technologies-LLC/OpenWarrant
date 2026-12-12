@@ -22,7 +22,7 @@ TC_ENV=(env -u SSH_AUTH_SOCK -u SSH_AGENT_PID -u CLAUDECODE OPENWARRANT_ACTOR=ru
 tc_in() { local d=$1; shift; (cd "$d" && "${TC_ENV[@]}" "$@" </dev/null 2>&1); }
 
 TC_R="$TC_T/repo"
-mkdir -p "$TC_R" && tc_in "$TC_R" git init -q -b main >/dev/null && tc_in "$TC_R" "$TC_WAR" init >/dev/null \
+mkdir -p "$TC_R" && tc_in "$TC_R" git init -q -b main >/dev/null && tc_in "$TC_R" "$TC_WAR" init --format 1 >/dev/null \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 rmdir "$TC_R/docs/warrants" 2>/dev/null
 

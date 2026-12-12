@@ -24,7 +24,7 @@ try: d=json.load(sys.stdin)
 except Exception: sys.exit(0)
 print(" ".join(x.get("rule","") for x in d.get("diagnostics",[]) if x.get("severity") in ("error","unknown")))'; }
 mkdir -p "$LO_T/src/a" "$LO_T/src/d" && echo x >"$LO_T/src/a/x.rs"
-(cd "$LO_T" && "${LO_ENV[@]}" git init -q -b main && "${LO_ENV[@]}" "$LO_WAR" init >/dev/null 2>&1 \
+(cd "$LO_T" && "${LO_ENV[@]}" git init -q -b main && "${LO_ENV[@]}" "$LO_WAR" init --format 1 >/dev/null 2>&1 \
     && "${LO_ENV[@]}" git add -A && "${LO_ENV[@]}" git commit -qm seed) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 # Work lanes only: the cleanup lane every lane plan ends in (OW-ADR-0037) is

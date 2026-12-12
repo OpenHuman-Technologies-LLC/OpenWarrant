@@ -41,7 +41,7 @@ pf_docs_in() { grep -rlE '^(alias|summary): ' "$1/docs/work" "$1/docs/tickets" 2
 pf_docs() { pf_docs_in "$PF_R"; }
 
 mkdir -p "$PF_R/src/api" "$PF_R/src/db" "$PF_R/docs/plans" && echo a >"$PF_R/src/api/a.rs" && echo d >"$PF_R/src/db/d.rs"
-(cd "$PF_R" && "${PF_ENV[@]}" git init -q -b main && "${PF_ENV[@]}" "$PF_WAR" init >/dev/null 2>&1) \
+(cd "$PF_R" && "${PF_ENV[@]}" git init -q -b main && "${PF_ENV[@]}" "$PF_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 
 pf_plan() {  # pf_plan FILE: the good 2-lane plan
@@ -176,7 +176,7 @@ fi
 PF_H="$PF_T/hand" PF_P="$PF_T/plan"
 for d in "$PF_H" "$PF_P"; do
     mkdir -p "$d/docs/plans" && for l in a b c d; do mkdir -p "$d/src/$l" && echo x >"$d/src/$l/x.rs"; done
-    (cd "$d" && "${PF_ENV[@]}" git init -q -b main && "${PF_ENV[@]}" "$PF_WAR" init >/dev/null 2>&1) \
+    (cd "$d" && "${PF_ENV[@]}" git init -q -b main && "${PF_ENV[@]}" "$PF_WAR" init --format 1 >/dev/null 2>&1) \
         || { printf 'PLANT SETUP FAILED: round-1 repository\n' >&2; exit 9; }
 done
 pf_at() { local d=$1; shift; (cd "$d" && "${PF_ENV[@]}" "$PF_WAR" "$@" </dev/null 2>&1); }

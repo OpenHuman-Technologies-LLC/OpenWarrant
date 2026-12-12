@@ -398,7 +398,7 @@ fn compile_writes_the_index_check_passes_it_and_refuses_a_hand_edit() {
 fn prime_stays_a_briefing_however_much_has_been_written() {
     let root = tmp("prime");
     git(&root, &["init", "-q", "."]);
-    ok(&war(&root, &["init"]));
+    ok(&war(&root, &["init", "--format", "1"]));
     let long = "word ".repeat(200);
     let open = war(
         &root,
@@ -499,7 +499,7 @@ fn prime_stays_a_briefing_however_much_has_been_written() {
 fn without_a_warrant_the_index_is_compiled_and_documents_are_checked() {
     let root = tmp("bare");
     git(&root, &["init", "-q", "."]);
-    ok(&war(&root, &["init"]));
+    ok(&war(&root, &["init", "--format", "1"]));
     let ticket = root.join("docs/tickets/t-0e2e1.md");
     std::fs::create_dir_all(ticket.parent().unwrap()).unwrap();
     let body = "---\nformat: openwarrant/1.0\nprofile: ticket\nalias: t-0e2e1\n\

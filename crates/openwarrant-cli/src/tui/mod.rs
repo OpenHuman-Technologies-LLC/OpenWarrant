@@ -512,7 +512,7 @@ fn perform(
                 m.message = format!("could not create {dir}: {e}");
                 return Ok(Flow::Continue);
             }
-            run_child_inherit(terminal, &dir, &["init"])?;
+            run_child_inherit(terminal, &dir, &["init", "--format", "1"])?;
             open_repo(m, reader, dir);
         }
         Effect::ReadRepos => reader.read_repos(),

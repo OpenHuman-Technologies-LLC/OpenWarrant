@@ -213,7 +213,7 @@ class War:
         self.bare = os.path.join(work, "bare")
         os.makedirs(self.bare)
         self._run(["git", "init", "-q", "."], self.bare)
-        self._run([self.war, "init", "--root", "."], self.bare)
+        self._run([self.war, "init", "--format", "1", "--root", "."], self.bare)
 
     def template_for(self, case):
         with open(os.path.join(case, "case.toml"), "rb") as f:

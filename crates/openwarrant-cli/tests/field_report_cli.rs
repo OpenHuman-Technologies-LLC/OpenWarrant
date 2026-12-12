@@ -110,7 +110,10 @@ fn repo() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();
     git(r, &["init", "-q", "."]);
-    assert_eq!(json(r, &["init", "--namespace", "PP"])["exit_code"], 0);
+    assert_eq!(
+        json(r, &["init", "--format", "1", "--namespace", "PP"])["exit_code"],
+        0
+    );
     std::fs::create_dir_all(r.join("docs/roadmap/atoms")).unwrap();
     std::fs::write(
         r.join("docs/roadmap/roadmap.toml"),

@@ -46,7 +46,7 @@ OP_H="$OP_TMP/hpr"
 for d in "$OP_W" "$OP_H"; do
     mkdir -p "$d" && op_git -C "$d" init -q -b main \
         || { printf 'PLANT SETUP FAILED: git init\n' >&2; exit 9; }
-    OP_OUT=$(op_war "$d" lead init) || { printf 'PLANT SETUP FAILED: war init: %s\n' "$OP_OUT" >&2; exit 9; }
+    OP_OUT=$(op_war "$d" lead init --format 1) || { printf 'PLANT SETUP FAILED: war init: %s\n' "$OP_OUT" >&2; exit 9; }
 done
 OP_HT=$(op_war "$OP_H" lead --json create "Upstream work" --item "a" | op_id)
 op_git -C "$OP_H" add -A && op_git -C "$OP_H" commit -qm start \

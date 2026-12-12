@@ -31,7 +31,7 @@ fn created(root: &Path, title: &str) -> String {
 fn shared_checkout_refuses_overlapping_scopes_before_the_second_claim() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "SC"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "SC"])["exit_code"],
         0
     );
     let a = created(root.path(), "Reset API");
@@ -115,7 +115,7 @@ fn shared_checkout_refuses_overlapping_scopes_before_the_second_claim() {
 fn undeclared_paths_warn_and_never_block_other_work() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "UD"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "UD"])["exit_code"],
         0
     );
     let a = created(root.path(), "First job");
@@ -142,7 +142,7 @@ fn undeclared_paths_warn_and_never_block_other_work() {
 fn an_undeclared_claim_is_reclaimed_when_its_lease_runs_out() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "UE"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "UE"])["exit_code"],
         0
     );
     let config = root.path().join("openwarrant.toml");
@@ -167,7 +167,7 @@ fn an_undeclared_claim_is_reclaimed_when_its_lease_runs_out() {
 fn expired_scoped_lease_is_not_proof_that_its_writer_stopped() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "LE"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "LE"])["exit_code"],
         0
     );
     let id = created(root.path(), "Retain interrupted work");
@@ -271,7 +271,10 @@ fn isolated_worktrees_allow_overlap_but_surface_integration_work() {
         );
     };
     git(&["init", "-q"]);
-    assert_eq!(war(&root, &["init", "--namespace", "IW"])["exit_code"], 0);
+    assert_eq!(
+        war(&root, &["init", "--format", "1", "--namespace", "IW"])["exit_code"],
+        0
+    );
     let a = created(&root, "Reset API");
     let b = created(&root, "Account storage");
     git(&["add", "-A"]);
@@ -327,7 +330,7 @@ fn isolated_worktrees_allow_overlap_but_surface_integration_work() {
 fn simultaneous_scope_claims_cannot_both_win() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(
-        war(root.path(), &["init", "--namespace", "RC"])["exit_code"],
+        war(root.path(), &["init", "--format", "1", "--namespace", "RC"])["exit_code"],
         0
     );
     let a = created(root.path(), "First writer");

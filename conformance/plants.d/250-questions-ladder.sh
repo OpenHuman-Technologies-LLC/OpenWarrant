@@ -46,7 +46,7 @@ ql_sum() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 ql_g init -q -b main
 ql_g config user.name "Plant Person"
 ql_g config user.email plant@invalid
-"$QL_WAR" --root "$QL_ROOT" init --namespace QL >/dev/null 2>&1 </dev/null \
+"$QL_WAR" --root "$QL_ROOT" init --format 1 --namespace QL >/dev/null 2>&1 </dev/null \
     || { printf 'PLANT SETUP FAILED: war init in the questions plant\n' >&2; exit 9; }
 [[ ! -e "$QL_ROOT/docs/authority/roles.toml" ]] \
     || { printf 'PLANT SETUP FAILED: war init wrote a register\n' >&2; exit 9; }

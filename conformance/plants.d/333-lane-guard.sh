@@ -48,7 +48,7 @@ def rx(glob):
 if paths and not any(rx(p).match(rel) for p in paths):
     held = r.get("held") or [{}]
     print("\"deny\" lane %s: %s" % (held[0].get("name", "?"), rel))' "$1"; }
-(cd "$LG_R" && "${LG_ENV[@]}" git init -q -b main && "${LG_ENV[@]}" "$LG_WAR" init >/dev/null 2>&1) \
+(cd "$LG_R" && "${LG_ENV[@]}" git init -q -b main && "${LG_ENV[@]}" "$LG_WAR" init --format 1 >/dev/null 2>&1) \
     || { printf 'PLANT SETUP FAILED: repository\n' >&2; exit 9; }
 lg_war lane new api --paths src/api >/dev/null
 lg_war create "api work" --lane api >/dev/null
