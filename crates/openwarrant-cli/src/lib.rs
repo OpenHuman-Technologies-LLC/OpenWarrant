@@ -696,6 +696,11 @@ enum DailyCommand {
     /// authority examples, a first Warrant); `--guided`, at a terminal, walks
     /// the whole setup as a conversation (OW-WAR-0112).
     Init {
+        /// `--format 1`: set up a 1.x repository. Plain `war init` in a
+        /// directory with no `openwarrant.toml` sets up Format 2.0, unless
+        /// one of the 1.x options below is given.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=1))]
+        format: Option<u8>,
         /// Namespace prefixing every local alias, e.g. `OW` in `OW-WAR-0001`.
         /// Derived from the directory name (or `--program`'s name) when not
         /// given: one word is that word, uppercased, several their initials.
@@ -4997,6 +5002,7 @@ fn run_daily(ctx: &Ctx, command: DailyCommand) -> Result<u8, Box<dyn std::error:
             Ok(EXIT_OK)
         }
         DailyCommand::Init {
+            format: _,
             namespace,
             name,
             program,
