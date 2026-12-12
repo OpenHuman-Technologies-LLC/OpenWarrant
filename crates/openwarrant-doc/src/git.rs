@@ -58,11 +58,20 @@ impl Git {
             c.stdin(Stdio::piped());
         }
         let mut child = c.spawn().map_err(|e| fail("cannot run git", e))?;
-        if let Some(bytes) = stdin {
+        // Written from a thread: git may fill stdout before it has read all
+        // of stdin (`check-attr --stdin` over a large tree).
+        let writer = stdin.map(|bytes| {
             let mut pipe = child.stdin.take().expect("piped");
-            pipe.write_all(bytes).map_err(|e| fail("git stdin", e))?;
+            let bytes = bytes.to_vec();
+            std::thread::spawn(move || pipe.write_all(&bytes))
+        });
+        let out = child.wait_with_output().map_err(|e| fail("git", e))?;
+        if let Some(w) = writer {
+            w.join()
+                .map_err(|_| fail("git stdin", "the writer panicked"))?
+                .map_err(|e| fail("git stdin", e))?;
         }
-        child.wait_with_output().map_err(|e| fail("git", e))
+        Ok(out)
     }
 
     /// Trimmed stdout of a call that must succeed.

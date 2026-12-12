@@ -43,6 +43,10 @@ budget = 100
 ["crates/openwarrant-doc/src/lease.rs"]
 budget = 550
 
+["crates/openwarrant-doc/src/history.rs"]
+# new (OW-878E): which files `war check` leaves out of stale references
+budget = 120
+
 ["crates/openwarrant-doc/src/lib.rs"]
 budget = 350
 
@@ -50,7 +54,11 @@ budget = 350
 budget = 300
 
 ["crates/openwarrant-doc/src/refs.rs"]
-budget = 350
+# raised from 350 (OW-878E): what is no reference (a MIME type, a filesystem
+# path, a path in another tree, a build output, a link inside a code span) and
+# a code span named by its suffix; without them every repository with a past
+# fails its first `war check`
+budget = 420
 
 ["crates/openwarrant-doc/src/sign.rs"]
 budget = 300

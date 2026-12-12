@@ -44,7 +44,7 @@ on `p` ([docs/TUI.md](docs/TUI.md)). `war sign` stays for humans. Earlier
 spellings keep working and are retiring ([docs/COMMANDS.md](docs/COMMANDS.md)).
 
 An opt-in pull-request gate is one command, yours to edit or delete:
-`war init --ci` writes `.github/workflows/openwarrant.yml`, which runs
+`war init --ci` writes the workflow `openwarrant.yml` under `.github/workflows/`, which runs
 `war check --changed` and, with `--test "<command>"`, your tests.
 
 The schemas are in the binary, so setup writes `openwarrant.toml` and the
@@ -149,7 +149,7 @@ mkdir demo && cd demo && git init
 war init --program "Demo" --namespace DM
 ```
 
-You now have `openwarrant.toml`, `AGENTS.md`, `docs/sas/Demo_SAS.md` (three
+You now have `openwarrant.toml`, `AGENTS.md`, `Demo_SAS.md` under `docs/sas/` (three
 sections the tool reads, everything else yours to write), the authority
 examples, the `war check` gate, and `DM-WAR-0001 — Adopt OpenWarrant in Demo`
 with real atoms. `war check` exits 0.

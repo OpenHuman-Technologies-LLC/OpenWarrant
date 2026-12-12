@@ -5,7 +5,8 @@
 # Each claim beside its refusal:
 # - The 2026-09 scaffold, an alpha.7 repository and an alpha.11 one each
 #   upgrade in one commit to: openwarrant.toml holding only [project] (name,
-#   namespace, format = 2) and [signers] where keys were configured; the 2.0
+#   namespace, format = 2), [signers] where keys were configured, and [check]
+#   history naming the folders whose finished records stayed (OW-878E); the 2.0
 #   agent block; open work as work/*.md, each validating under `war check`;
 #   finished records left in place. The state reader refuses a planted
 #   config that kept a 1.x table.
@@ -32,7 +33,7 @@ for era in sep2026 alpha7 alpha11; do
     L404_PARENT=$(f2_git "$R" rev-parse HEAD~1 2>/dev/null)
     L404_STATUS=$(f2_git "$R" status --porcelain)
     L404_TABLES=$(l404_tables "$R/openwarrant.toml")
-    L404_WANT="project"; [[ $era == alpha7 ]] && L404_WANT="project signers"
+    L404_WANT="check project"; [[ $era == alpha7 ]] && L404_WANT="check project signers"
     L404_DOCS=$(ls "$R"/work/*.md 2>/dev/null | wc -l)
     f2 "$R" "" check; L404_CHECK=$F2_OUT; L404_CHECK_RC=$F2_RC
     L404_LAST=$(tail -1 <<<"$L404_OUT")

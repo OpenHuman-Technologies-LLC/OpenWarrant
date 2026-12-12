@@ -384,7 +384,7 @@ line is `war admin annotate <path>...`, answered from a small index under
 
 - Claude Code: none. The plugin's 1.x `PostToolUse` hook is retired; the
   plugin is Format 2.0's and loads only the work a session holds, at session start.
-- opencode: `.opencode/plugins/war-annotate/server.js` (an `execute.after` tool hook).
+- opencode: `server.js` in `.opencode/plugins/war-annotate/` (an `execute.after` tool hook).
   `war init` writes it when opencode is in use: the repository has `opencode.json`,
   `opencode.jsonc` or `.opencode/`; `$XDG_CONFIG_HOME/opencode` (default
   `~/.config/opencode`) exists; an `opencode` executable is on `PATH`; or `OPENCODE` /
@@ -417,7 +417,7 @@ your work."
 `[project]` and only keys that differ from the defaults: no `[preset]`, `[roles]`
 or `[perform]`.
 
-`war init --ci` writes one workflow, `.github/workflows/openwarrant.yml`, on a
+`war init --ci` writes one workflow, `openwarrant.yml` under `.github/workflows/`, on a
 new repository or one already set up. It is opt-in: plain `war init` writes no
 workflow, and deleting the file turns the gate off.
 

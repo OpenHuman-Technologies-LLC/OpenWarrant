@@ -271,7 +271,7 @@ plant changes a retained packet, record and journal references together in a
 disposable Git candidate. The baseline falsely clears that review; the corrected
 executable passes all 27 targeted candidate/source-closure controls. Bounded
 observations and executable identities are retained in
-`docs/tickets/t-b9610/evidence/task-binding-controls.json`. The complete extension
+[`task-binding-controls.json`](https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/blob/f4cf008cb430bae385e222a967d55d99e1a436b6/docs/tickets/t-b9610/evidence/task-binding-controls.json) (kept in git history since `war upgrade`). The complete extension
 gate and independent qualification remain pending. This is task-field binding,
 not verifier authentication or proof that
 all rendered evidence excerpts and transitive context are complete and correct.
@@ -437,7 +437,7 @@ as UID 0, then gives UID 1 only `CAP_DAC_OVERRIDE`. That process changes the
 claimed execution UID to 2 without changing signed genesis. Before this repair,
 `Repository::open` accepted the writable store; after repair it refuses. The
 same control accepts the genuine store owner's read and an ordinary non-owner
-read without the capability. See the retained [reproduction and results](warrants/OW-WAR-0096/implementation/reader-identity-20261010/README.md).
+read without the capability. See the retained [reproduction and results](https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/blob/f4cf008cb430bae385e222a967d55d99e1a436b6/docs/warrants/OW-WAR-0096/implementation/reader-identity-20261010/README.md).
 This does not authenticate the caller, qualify other privilege profiles, prove
 protected host deployment, or supply human acceptance.
 
