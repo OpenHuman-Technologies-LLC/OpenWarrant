@@ -8,6 +8,9 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- Plain `war init` in a directory with no `openwarrant.toml` sets up Format 2.0. `war init --format 1`, or any 1.x-only
+  option (`--program`, `--ci`, `--vibe`, `-I`, ...), sets up 1.x as before. The TUI's new-repository action keeps 1.x,
+  which its readers show; `war evidence eval ordinary` gets the default, as an adopter would.
 - This repository runs on Format 2.0. `war upgrade` turned its 136 open 1.x items into `work/*.md` documents and
   kept 29 resolved Warrants and 138 finished tickets in place as history. The 1.x code's tests, corpus checks and plants
   use the 1.x corpus as their fixture, so they run in a disposable checkout after `conformance/as-1x.py view`, which
