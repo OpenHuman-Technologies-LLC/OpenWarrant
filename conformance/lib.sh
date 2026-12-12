@@ -244,7 +244,7 @@ restore() {
     local dispatch
     while IFS= read -r -d '' dispatch; do
         if [[ ! ${INITIAL_DISPATCHES["$dispatch"]+present} ]]; then
-            /usr/bin/rm -f -- "$REPO_ROOT/$dispatch"
+            command rm -f -- "$REPO_ROOT/$dispatch"
         fi
     done < <(git -C "$REPO_ROOT" ls-files --others -z -- 'docs/warrants/*/dispatches/*.json')
     git -C "$REPO_ROOT" checkout -- "${PLANT_PATHS[@]}" 2>/dev/null || true
@@ -319,7 +319,7 @@ scratch_corpus() {
     # `war init` writes only non-default config; plants edit these keys by name.
     "$WAR" --root "$d" admin config --effective > "$d/.effective.toml" 2>/dev/null \
         && python3 "$REPO_ROOT/conformance/fixtures/full-config.py" "$d/openwarrant.toml" "$d/.effective.toml" \
-        && /usr/bin/rm -f "$d/.effective.toml" \
+        && command rm -f "$d/.effective.toml" \
         || { printf 'PLANT SETUP FAILED: the full config in %s\n' "$d" >&2; exit 9; }
     "$WAR" --root "$d" compile >/dev/null 2>&1 \
         || { printf 'PLANT SETUP FAILED: war compile in %s\n' "$d" >&2; exit 9; }
