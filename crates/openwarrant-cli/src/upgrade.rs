@@ -17,7 +17,8 @@
 //!   gate commands become `run` or `[[done.prove]] cmd`, everything else an
 //!   `agent` claim. No `sign` is carried over unless `--keep-signing` and
 //!   `[signers]` has keys. The old files leave the tree in the upgrade commit.
-//! - Finished records stay where they are, as history.
+//! - Finished records stay where they are, as history: `[check] history`
+//!   names their folders, so `war check` reads no reference in them.
 //! - Retired 1.x files go: a hook, skill or plugin file only when its bytes
 //!   are a version 1.x shipped (`upgrade/manifest.txt`, from
 //!   `tools/upgrade-manifest.py`); the `.gitattributes` lines `war init`
@@ -573,13 +574,25 @@ fn plan(root: &Path, text: &str, head: &str, opts: Opts) -> Result<Plan, Reply> 
         .map(str::to_owned);
     let sign_with: Option<String> =
         (opts.keep_signing).then(|| signers.keys().cloned().collect::<Vec<_>>().join("|"));
-    work(
+    let history = work(
         root,
         &ns,
         done_test.as_deref(),
         sign_with.as_deref(),
         &mut p,
     )?;
+    // The records kept in place keep their 1.x meaning: `war check` reads no
+    // reference in them (FORMAT-2.0 §12.2 item 4).
+    if !history.is_empty() {
+        config.push_str(
+            "\n[check]\n# 1.x records `war upgrade` kept in place: history, never checked for stale references.\n",
+        );
+        let _ = writeln!(config, "history = {}", arr(&history));
+        p.lines.push(format!(
+            "config openwarrant.toml: [check] history {}",
+            history.join(", ")
+        ));
+    }
 
     // 4. Retired files.
     retired(root, &mut p);
@@ -997,7 +1010,7 @@ fn work(
     done_test: Option<&str>,
     sign_with: Option<&str>,
     p: &mut Plan,
-) -> Result<(), Reply> {
+) -> Result<Vec<String>, Reply> {
     let Ok(utf8) = Utf8PathBuf::from_path_buf(root.to_path_buf()) else {
         return Err(fail(2, "upgrade.path", "the repository path is not UTF-8"));
     };
@@ -1178,7 +1191,8 @@ fn work(
             if one { "it" } else { "them" }
         ));
     }
-    write_docs(root, ns, convs, &done_ids, sign_with, p)
+    write_docs(root, ns, convs, &done_ids, sign_with, p)?;
+    Ok(history.into_keys().collect())
 }
 
 fn header(id: &str, c: &Conv, after: &[String], distinct: bool, sign: Option<&str>) -> String {

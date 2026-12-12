@@ -198,7 +198,7 @@ wrong reason.
 
 > **Retired, 2026-12-11.** `war upgrade` moved this repository to Format 2.0,
 > which commits no views. Its 1.x corpus is history, so nothing writes these
-> views on main any more: `.github/workflows/views.yml` is gone. CI still
+> views on main any more: the Views workflow (`views.yml`) is gone. CI still
 > compiles them fresh to check the 1.x code, in a checkout where
 > `conformance/as-1x.py view` has restored the 1.x corpus. The owner can
 > delete the `VIEWS_DEPLOY_KEY` secret, the deploy key and the ruleset's
@@ -221,9 +221,9 @@ and `conformance/views.py` is what every check reads it with.
 - **A resolved Warrant's projection is part of its record.** It is under a
   view glob, but once `resolution.toml` sits beside it, nothing regenerates,
   edits or drops it, the Views workflow included.
-- **Main writes them.** After each push to main, `.github/workflows/views.yml`
+- **Main writes them.** After each push to main, the Views workflow (`views.yml`)
   compiles, appends new ids to the human-number index
-  (`docs/generated/numbers.tsv`: id, number, first-seen commit; append-only,
+  (`numbers.tsv` in `docs/generated/`: id, number, first-seen commit; append-only,
   a number never changed or reused), stages exactly the changed views, commits
   them as `openwarrant-views` with the message `views: compile main`, and
   pushes a fast-forward. If main moved, it fetches, rebuilds, recompiles and

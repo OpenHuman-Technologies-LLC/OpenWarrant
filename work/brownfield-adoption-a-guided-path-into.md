@@ -12,7 +12,7 @@ cmd = "bash conformance/plant-isolated.sh"
 claim = "nothing before the baseline is claimed or owned; scope: the scaffolded adopt Warrant and `war pins` on the scratch"
 cmd = "bash conformance/plant-isolated.sh"
 [[done.prove]]
-claim = "existing ADRs are pointed at and never imported; scope: a scratch repository with `docs/adr/0001-x.md`."
+claim = "existing ADRs are pointed at and never imported; scope: a scratch repository with an ADR docs/adr/0001-x.md."
 cmd = "bash conformance/plant-isolated.sh"
 [[done.prove]]
 claim = "this repository's telemetry does not move; scope: this repository, which has no `[adoption]` table."

@@ -228,7 +228,7 @@ each clone compares its claims with the default branch as the remote holds it
 ## An example: WMD and HPR
 
 HPR is the lower layer, a submodule of WMD at `vendor/hpr`, and owns
-`docs/records/interfaces/physics.md`.
+its interface record `physics.md` (in `docs/records/interfaces/`).
 
 1. **The agreement.** HPR's agent adds `CL-handle`, `status: tbd`. WMD's agent starts
    `war create "Pool bodies" --depends-on hpr:CL-handle --test "cargo test pool"`. It

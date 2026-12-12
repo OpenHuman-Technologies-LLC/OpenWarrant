@@ -439,7 +439,7 @@ Nothing in the repository is a "generated, do not edit" file. A published site o
    - Go: `go doc`.
 
    Each extractor is versioned and its output is deterministic. A block whose source no longer exists fails the check.
-4. **Stale references, on by default.** `war check` resolves every `path`, `path:line` and `path#heading` reference in documents and docs, and reports the ones that no longer exist. With the module installed, symbol references (`crate::module::item`, `pkg.func`) are resolved too.
+4. **Stale references, on by default.** `war check` resolves every `path`, `path:line` and `path#heading` reference in documents and docs, and reports the ones that no longer exist. With the module installed, symbol references (`crate::module::item`, `pkg.func`) are resolved too. Files that keep the meaning they were written with are not read: history (`openwarrant.toml [check] history`, a list of globs, files or folders, which `war upgrade` and `war init` write), generated views, vendored trees, test data and changelogs.
 5. **Executable examples.** A fenced block marked `ow:example`, with an expected-output block after it, is run by `war docs --check`. A changed output fails the check, so examples cannot rot.
 6. **Includes.** `<!-- ow:gen include="docs/design/auth.md#Tokens" -->` places one section of another committed file into this one, and keeps it in step. A long manual can be assembled from small hand-written sections this way, and only the build output combines them.
 

@@ -74,7 +74,7 @@ step() {
 
 echo "ci-local: $(git -C "$SRC" rev-parse --short HEAD) onto $BASE ($(git rev-parse --short "$BASE_SHA"))"
 step lint cargo xtask-fast --only build,format,clippy,licenses,skills,doc-tests
-step record target/debug/war check --no-refs
+step record target/debug/war check
 step frozen python3 conformance/as-1x.py frozen --base HEAD^1
 step select python3 conformance/plant-select.py affected --base HEAD^1 --shard 1/1 --cap 1200 --out "$WORK/plants.txt"
 # Every step that reads HEAD^1 is above. This repository is on Format 2.0; the

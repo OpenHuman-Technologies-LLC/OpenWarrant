@@ -1325,7 +1325,7 @@ pub fn init_with(
                 format!("{ns:?} is not [A-Z][A-Z0-9]*"),
             ));
         }
-        let mut wrote = vec![];
+        let (mut wrote, mut kept) = (vec![], 0);
         let verified = std::cell::Cell::new(None);
         let with_verify = |text: &str| match &verifier {
             Some((h, argv))
@@ -1369,6 +1369,7 @@ pub fn init_with(
                 let text = d.to_string();
                 write_config(&with_verify(&text).unwrap_or(text))?;
                 wrote.push(crate::work::CONFIG);
+                kept = crate::history::baseline(root)?;
             }
         }
         // #515: native question capture, into this repository only.
@@ -1410,6 +1411,12 @@ pub fn init_with(
                     let mut line = format!("format 2 ({ns}): wrote {}", w.join(", "));
                     if let Some(h) = verified.get() {
                         let _ = write!(line, "; verifier: {h}");
+                    }
+                    if kept > 0 {
+                        let _ = write!(
+                            line,
+                            "; {kept} file(s) with stale references kept as [check] history"
+                        );
                     }
                     line
                 }

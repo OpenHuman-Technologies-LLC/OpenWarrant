@@ -8,6 +8,14 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Changed
 
+- `war check` reads stale references in live docs only (OW-878E). It leaves out history (`[check] history` in
+  `openwarrant.toml`), generated views, vendored trees, test data and changelogs, and says how many files it left out.
+  `war upgrade` names the folders whose finished 1.x records stayed; `war init --format 2` in a repository whose docs
+  already hold stale references names those files, so the first `war check` speaks of new work only. A MIME type, a
+  filesystem path, a path in another tree, a build output git ignores and a link inside a code span are no longer
+  references, and a code span may name a file by its suffix (`tests/x.rs` from its crate's notes). On this repository
+  4,075 stale references became 0, and CI checks references again; on a fresh Argos, 97 became 0.
+- A git call fed on stdin no longer deadlocks when git fills its output first (`check-attr` over a large tree).
 - This repository runs on Format 2.0. `war upgrade` turned its 136 open 1.x items into `work/*.md` documents and
   kept 29 resolved Warrants and 138 finished tickets in place as history. The 1.x code's tests, corpus checks and plants
   use the 1.x corpus as their fixture, so they run in a disposable checkout after `conformance/as-1x.py view`, which
