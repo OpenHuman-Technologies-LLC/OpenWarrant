@@ -93,3 +93,9 @@ budget = 100
 
 ["crates/openwarrant-docs/src/views.rs"]
 budget = 150
+
+# new 2026-12-13: judged conditions written by `war new --prove/--review` (Argos 0.8 trial 1),
+# and the end-of-plan review, kept out of verbs.rs so verbs keeps its budget
+["crates/openwarrant-doc/src/plan.rs"]
+budget = 250
+target = 200

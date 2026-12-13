@@ -126,18 +126,6 @@ pub struct NewArgs {
     pub worktree: Option<Option<PathBuf>>,
 }
 
-/// What `--review` asks the blind verifier (§4.4).
-pub const REVIEW_FOCUS: &str = "Does the finished tree do what the title and every claim say, on every path a user can reach? Look for paths no test exercises.";
-
-/// The instruction a `--prove` claim carries for the blind verifier (§4.3):
-/// judge the claim on the whole finished tree, not on the tests alone.
-fn prove_instruction(claim: &str) -> String {
-    format!(
-        "Establish on this tree that: {claim}. Find every code path the claim covers and read it; \
-run what you need. A test that passes is evidence, not proof: FAIL a path that breaks the claim."
-    )
-}
-
 /// A new document's header, written through `toml_edit` (§3.3).
 fn header_text(id: &str, a: &NewArgs) -> String {
     use toml_edit::{Array, DocumentMut, Item, value};
@@ -158,22 +146,7 @@ fn header_text(id: &str, a: &NewArgs) -> String {
     if !a.done.is_empty() {
         done["run"] = arr(&a.done);
     }
-    if !a.prove.is_empty() {
-        let mut claims = toml_edit::ArrayOfTables::new();
-        for claim in &a.prove {
-            let mut t = toml_edit::Table::new();
-            t["claim"] = value(claim.trim());
-            t["agent"] = value(prove_instruction(claim.trim()));
-            claims.push(t);
-        }
-        done["prove"] = Item::ArrayOfTables(claims);
-    }
-    if a.review {
-        let mut t = toml_edit::Table::new();
-        t["by"] = value("agent");
-        t["focus"] = value(REVIEW_FOCUS);
-        done["review"] = Item::Table(t);
-    }
+    crate::plan::judged(&mut done, &a.prove, a.review);
     d["done"] = Item::Table(done);
     d.to_string()
 }
@@ -1276,7 +1249,6 @@ pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
 Work items are `work/*.md` (OpenWarrant 2.0), handled by the `war` CLI: `ls`, `take <id>`,
 `new \"<title>\" --owns <glob> --done \"<test>\"`, `done`, `drop <id> \"<why>\"`.
 `war done` runs the checks; it refuses changes outside `owns`, and a worker's own verdict.
-Tests pass piece by piece; a rule of the whole (every path, the running app) goes on the item that ends the work as `--prove \"<rule>\"`, with `--review`: a blind verifier judges them.
 <!-- openwarrant:end -->
 ";
 

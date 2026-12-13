@@ -21,7 +21,7 @@ f2_repo "$R"
 L419_TOOLS=900       # war mcp
 L419_ALL=3350        # war mcp --all, for a harness with no shell
 L419_INSTR=80
-L419_BLOCK=500       # 4 lines: Argos 0.8 trial 1 lost on a whole-app rule no unit test held; the --prove/--review line (2026-12-13)
+L419_BLOCK=340
 
 cat >"$L419/surface.py" <<'PY'
 import json, os, subprocess, sys

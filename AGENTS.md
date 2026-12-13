@@ -8,7 +8,6 @@ reads it and keeps its record in git. This repository runs on
 Work items are `work/*.md` (OpenWarrant 2.0), handled by the `war` CLI: `ls`, `take <id>`,
 `new "<title>" --owns <glob> --done "<test>"`, `done`, `drop <id> "<why>"`.
 `war done` runs the checks; it refuses changes outside `owns`, and a worker's own verdict.
-Tests pass piece by piece; a rule of the whole (every path, the running app) goes on the item that ends the work as `--prove "<rule>"`, with `--review`: a blind verifier judges them.
 <!-- openwarrant:end -->
 
 ## Read what the task needs
