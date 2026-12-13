@@ -13,6 +13,8 @@
 #   longer timeout pass, so it is the document's timeout that stopped them;
 #   a document's longer timeout also outlasts [verify]'s shorter one; and a
 #   timeout that is not a duration is refused when the header is read.
+#   The last close then runs the plan review (plan.rs), under [verify]'s own
+#   2s, not the document's: its 3s verifier is one UNKNOWN line.
 
 echo "== one wait is one call; a document's own timeout (#532) =="
 source "$REPO_ROOT/conformance/format-2/lib.sh"
@@ -130,7 +132,7 @@ sed -i 's/^timeout = .*/timeout = "20m"/' "$L420_CF"
 f2 "$R" perf done "$L420_C"; L420_V2=$F2_OUT
 if [[ $L420_PROVE_RC == 2 && "$L420_PROVE" == "done.unknown: $L420_B done.prove[0] UNKNOWN: "*"within 1s" && "$L420_PROVE2" == "$L420_B done" \
     && "$L420_V0" == *"no verdict within 2s" && $L420_V1_RC == 2 && "$L420_V1" == *"UNKNOWN: verifier: verifier gave no verdict within 1s" \
-    && "$L420_V2" == "$L420_C done" ]]; then
+    && "$L420_V2" == "$L420_C done"$'\n'"plan review: UNKNOWN over "*"within 2s" ]]; then
     f2_ok "prove.cmd and the verifier too" "1s: UNKNOWN each; 20m: done, past [verify]'s own 2s"
 else
     f2_fail "prove.cmd and the verifier too" "prove $L420_PROVE_RC '$L420_PROVE' / '$L420_PROVE2'; verifier '$L420_V0' / $L420_V1_RC '$L420_V1' / '$L420_V2'"

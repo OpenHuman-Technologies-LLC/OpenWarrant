@@ -13,3 +13,7 @@ scale-budget = "run --quiet --package xtask --bin scale-budget --"
 # the developer's own list. The hub plant opts back in with its own
 # XDG_CONFIG_HOME.
 OPENWARRANT_NO_PROJECTS = "1"
+# `war init` and `war upgrade` write a `[verify]` naming a harness CLI found
+# on PATH, and `war done` runs it (FORMAT-2.0 §4.4.1, and the plan review on
+# the last close). No test may reach a model: tests write a fake instead.
+OPENWARRANT_VERIFY_DETECT = "off"

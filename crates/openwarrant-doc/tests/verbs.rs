@@ -645,4 +645,251 @@ fn a_sessions_first_take_says_what_done_does_and_only_once() {
     }
     assert!(texts[0].contains("war done: runs"), "{}", texts[0]);
     assert!(!texts[1].contains("war done: runs"), "{}", texts[1]);
+// ── the plan review (plan.rs) ──────────────────────────────────────────────
+
+/// The commit messages on the archive's first-parent line.
+fn archive_log(repo: &Repo) -> String {
+    let out = Command::new("git")
+        .current_dir(&repo.root)
+        .args(["log", "--first-parent", "--format=%B", "refs/ow/archive"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn open_new(repo: &Repo, me: &Session, title: &str, owns: &str) -> String {
+    let a = NewArgs {
+        title: title.into(),
+        owns: vec![owns.into()],
+        done: vec!["true".into()],
+        open: true,
+        ..NewArgs::default()
+    };
+    id_of(&verbs::new(repo, &a, me))
+}
+
+/// Append `text` to `openwarrant.toml`, committed; the repository read again.
+fn configure(repo: &Repo, text: &str) -> Repo {
+    let config = repo.root.join("openwarrant.toml");
+    let mut t = std::fs::read_to_string(&config).unwrap();
+    t.push_str(text);
+    std::fs::write(&config, t).unwrap();
+    git(&repo.root, &["add", "-A"]);
+    git(
+        &repo.root,
+        &["-c", "commit.gpgsign=false", "commit", "-qm", "config"],
+    );
+    Repo::open(&repo.root).unwrap()
+}
+
+/// Only the last close reviews the plan, once, over every document it
+/// closed; a PASS is one line and recorded, and the next plan starts after it.
+#[test]
+fn the_last_close_reviews_the_plan_once_and_the_next_plan_starts_after_it() {
+    let (_s, _c, repo, ctl) = verified(20);
+    let me = session("perf");
+    let a = open_new(&repo, &me, "Downloads write to disk", "dl/**");
+    let b = open_new(&repo, &me, "Tabs open from the keyboard", "tabs/**");
+    assert_eq!(verbs::take(&repo, &a, &me, None).code, 0);
+    std::fs::create_dir_all(repo.root.join("dl")).unwrap();
+    std::fs::write(repo.root.join("dl/x.txt"), "xdl\n").unwrap();
+    let d = verbs::done(&repo, Some(&a), &me);
+    assert_eq!(
+        (d.code, d.text.as_str()),
+        (0, format!("{a} done\n").as_str())
+    );
+    assert_eq!(calls(&ctl), 0, "a document is still open: no plan review");
+
+    assert_eq!(verbs::take(&repo, &b, &me, None).code, 0);
+    std::fs::create_dir_all(repo.root.join("tabs")).unwrap();
+    std::fs::write(repo.root.join("tabs/y.txt"), "ytabs\n").unwrap();
+    let d = verbs::done(&repo, Some(&b), &me);
+    let want = format!("{b} done\nplan review: PASS over 2 documents: fake PASS\n");
+    assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
+    assert_eq!(calls(&ctl), 1, "exactly one review for the plan");
+    let p = std::fs::read_to_string(ctl.join("packet.1")).unwrap();
+    assert!(
+        p.contains("[0] plan.review (review of the whole plan)\nfocus: Does the finished tree")
+    );
+    assert!(
+        p.contains(&format!("### {a}: Downloads write to disk")),
+        "{p}"
+    );
+    assert!(
+        p.contains(&format!("### {b}: Tabs open from the keyboard")),
+        "{p}"
+    );
+    assert!(
+        p.contains("+xdl") && p.contains("+ytabs"),
+        "the whole plan's diff: {p}"
+    );
+    let env = std::fs::read_to_string(ctl.join("env.1")).unwrap();
+    assert!(env.contains("OPENWARRANT_VERIFIER=1") && !env.contains("SSH_AUTH_SOCK="));
+    assert_eq!(left(&repo), 0, "the throwaway worktree is gone");
+    let log = archive_log(&repo);
+    assert!(
+        log.starts_with(&format!("ow-event: review\nid: {b}\ntree: ")),
+        "{log}"
+    );
+    assert!(
+        log.contains("key: plan.review\nreview: plan | PASS\nwhy: fake PASS\n"),
+        "{log}"
+    );
+    assert!(log.contains(&format!("ext.plan.docs: {a} {b}\n")), "{log}");
+    assert_eq!(verbs::log(&repo, &[]).code, 0, "the record still reads");
+
+    let c = id_of(&new(
+        &repo,
+        &me,
+        "History survives a restart",
+        &["hist/**"],
+        &["true"],
+    ));
+    std::fs::create_dir_all(repo.root.join("hist")).unwrap();
+    std::fs::write(repo.root.join("hist/z.txt"), "zhist\n").unwrap();
+    let d = verbs::done(&repo, Some(&c), &me);
+    assert_eq!(
+        d.text,
+        format!("{c} done\nplan review: PASS over 1 document: fake PASS\n")
+    );
+    let p = std::fs::read_to_string(ctl.join("packet.2")).unwrap();
+    assert!(
+        p.contains(&format!("### {c}: ")) && !p.contains(&format!("### {a}: ")),
+        "{p}"
+    );
+    assert!(
+        p.contains("+zhist") && !p.contains("+xdl"),
+        "the base is after the review: {p}"
+    );
+}
+
+/// FAIL: recorded, the findings printed, a follow-up taken with
+/// `[done.review]`, and exit 1. The follow-up closes only on its own fresh
+/// blind review; a plan of that one document asks nothing more.
+#[test]
+fn a_failing_plan_review_opens_a_follow_up_and_exits_1() {
+    let (_s, _c, repo, ctl) = verified(20);
+    let me = session("perf");
+    let a = id_of(&new(
+        &repo,
+        &me,
+        "Downloads write to disk",
+        &["dl/**"],
+        &["test -d dl"],
+    ));
+    std::fs::create_dir_all(repo.root.join("dl")).unwrap();
+    std::fs::write(repo.root.join("dl/x.txt"), "x\n").unwrap();
+    std::fs::write(
+        ctl.join("reply"),
+        r#"{"claims":[{"index":0,"verdict":"FAIL","reason":"downloads never reach the repaint loop; new tabs skip the net policy"}]}"#,
+    )
+    .unwrap();
+    let d = verbs::done(&repo, Some(&a), &me);
+    assert_eq!(
+        (d.code, d.rule.as_deref()),
+        (1, Some("plan.review-fail")),
+        "{}",
+        d.text
+    );
+    let f = id_of(&d);
+    assert_ne!(f, a);
+    let lines: Vec<&str> = d.text.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!(
+            "plan.review-fail: {a} done, but the plan review of 1 document FAILED; {f} taken with the findings"
+        )
+    );
+    assert_eq!(
+        lines[1..],
+        [
+            "  - downloads never reach the repaint loop",
+            "  - new tabs skip the net policy",
+            format!("{a} done").as_str()
+        ]
+    );
+    let rel = "work/plan-review-downloads-never-reach-the-repaint.md";
+    let text = std::fs::read_to_string(repo.root.join(rel)).unwrap();
+    assert!(text.contains("[done.review]\nby = \"agent\""), "{text}");
+    assert!(
+        text.contains("run = [\"test -d dl\"]"),
+        "the plan's commands: {text}"
+    );
+    assert!(text.contains("- new tabs skip the net policy\n"), "{text}");
+    assert!(archive_log(&repo).contains("review: plan | FAIL\n"));
+    assert!(archive_log(&repo).contains(&format!("ext.plan.followup: {f}\n")));
+    // Taken by this session: `war done` with no id finds it.
+    std::fs::remove_file(ctl.join("reply")).unwrap();
+    std::fs::write(repo.root.join("dl/x.txt"), "fixed\n").unwrap();
+    let d = verbs::done(&repo, None, &me);
+    assert_eq!(
+        (d.code, d.text.as_str()),
+        (0, format!("{f} done\n").as_str())
+    );
+    assert_eq!(
+        calls(&ctl),
+        2,
+        "the plan review, then the follow-up's own review only"
+    );
+    let own = std::fs::read_to_string(ctl.join("packet.2")).unwrap();
+    assert!(own.contains("[0] done.review (review"), "{own}");
+}
+
+/// UNKNOWN is one line, never PASS or FAIL: nothing is opened or recorded.
+/// Without `[verify]`, or with `[plan] review = false`, nothing runs.
+#[test]
+fn an_unknown_plan_review_opens_nothing_and_it_can_be_turned_off() {
+    let (_s, repo) = repo();
+    let me = session("perf");
+    let a = id_of(&new(
+        &repo,
+        &me,
+        "Refresh expired tokens",
+        &["src/**"],
+        &["true"],
+    ));
+    let d = verbs::done(&repo, Some(&a), &me);
+    assert_eq!(d.text, format!("{a} done\n"), "no [verify]: no plan review");
+
+    let repo = configure(&repo, "\n[verify]\nargv = [\"/nonexistent/ow-verifier\"]\n");
+    let b = id_of(&new(
+        &repo,
+        &me,
+        "Tokens expire on time",
+        &["src/**"],
+        &["true"],
+    ));
+    std::fs::write(repo.root.join("src/b.txt"), "b\n").unwrap();
+    let d = verbs::done(&repo, Some(&b), &me);
+    assert_eq!(d.code, 0, "{}", d.text);
+    let lines: Vec<&str> = d.text.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", d.text);
+    assert_eq!(lines[0], format!("{b} done"));
+    assert!(lines[1].starts_with("plan review: UNKNOWN over 2 documents, nothing opened: verifier /nonexistent/ow-verifier could not start"), "{}", lines[1]);
+    assert!(
+        !archive_log(&repo).contains("ow-event: review"),
+        "nothing recorded"
+    );
+    assert!(
+        verbs::ls(&repo, false, &me)
+            .text
+            .lines()
+            .all(|l| !l.contains("Plan review"))
+    );
+
+    let (_s2, _c2, repo2, ctl) = verified(20);
+    let repo2 = configure(&repo2, "\n[plan]\nreview = false\n");
+    let c = id_of(&new(
+        &repo2,
+        &me,
+        "Refresh expired tokens",
+        &["src/**"],
+        &["true"],
+    ));
+    let d = verbs::done(&repo2, Some(&c), &me);
+    assert_eq!(
+        (d.code, d.text.as_str()),
+        (0, format!("{c} done\n").as_str())
+    );
+    assert_eq!(calls(&ctl), 0, "[plan] review = false: no verifier run");
 }

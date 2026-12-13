@@ -696,7 +696,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 &e,
                 &format!("{id}: done {title}"),
             )?;
-            Ok(Reply::ok(Some(&id), format!("{id} done\n{meter}")))
+            let r = Reply::ok(Some(&id), format!("{id} done\n{meter}"));
+            // The last open document closed: one blind review of the plan.
+            Ok(crate::plan::after_done(repo, &id, r, me))
         }
         State::Waiting => {
             let on: Vec<String> = failing
