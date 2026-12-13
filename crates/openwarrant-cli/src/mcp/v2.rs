@@ -53,7 +53,6 @@ pub struct NewP {
     /// Commands that must pass.
     #[serde(default)]
     pub done: Vec<String>,
-    /// Rules a blind verifier must find true.
     #[serde(default)]
     pub prove: Vec<String>,
     #[serde(default)]
