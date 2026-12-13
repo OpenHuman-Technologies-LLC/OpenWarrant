@@ -379,6 +379,7 @@ Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, 
 | `[defaults]` | header defaults by path or `kind` (`[defaults."releases/**"] done.sign = ["owner"]`). A document's own header wins. |
 | `[standing]` | conditions waived for paths or kinds (`[standing."docs/**"] start = {}`). Changing it requires a signature. |
 | `[resources]` | §12.3 |
+| `[worktree]` | `seed = false` stops the tool seeding a new worktree's cargo build dir from the main checkout's, which it otherwise does in a repository with a `Cargo.toml` (tool behaviour; no effect on documents). |
 | `[[import]]` | `kind` (`beads`, `openspec` or `speckit`) and `path`: another tool's work, read in place as open documents (§13.1). |
 
 A repository with only `[project]` is complete. Every other table is optional and has no effect until written.

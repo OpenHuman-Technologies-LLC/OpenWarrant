@@ -73,6 +73,12 @@ pub fn is_shared_value(raw: &str) -> bool {
 /// The workspace members' package and target names, `-` as `_`, from
 /// `cargo metadata` in `dir` with `vars`.
 pub fn members(dir: &Utf8Path, vars: &[(String, String)]) -> Result<Vec<String>, String> {
+    let out = metadata(dir, vars)?;
+    members_of(&out)
+}
+
+/// `cargo metadata --no-deps` in `dir` with `vars`: its JSON.
+pub fn metadata(dir: &Utf8Path, vars: &[(String, String)]) -> Result<Vec<u8>, String> {
     let mut command = std::process::Command::new("cargo");
     command
         .args([
@@ -94,10 +100,11 @@ pub fn members(dir: &Utf8Path, vars: &[(String, String)]) -> Result<Vec<String>,
     if !out.status.success() {
         return Err(format!("cargo metadata exited {}", out.status));
     }
-    members_of(&out.stdout)
+    Ok(out.stdout)
 }
 
-fn members_of(json: &[u8]) -> Result<Vec<String>, String> {
+/// The workspace members' names in `cargo metadata` JSON ([`members`]).
+pub fn members_of(json: &[u8]) -> Result<Vec<String>, String> {
     let v: serde_json::Value =
         serde_json::from_slice(json).map_err(|e| format!("cargo metadata: {e}"))?;
     let packages = v["packages"]
@@ -372,7 +379,35 @@ fn units(
     Ok(())
 }
 
+thread_local! {
+    /// When a seed on this thread must give up ([`seed_within`]).
+    static DEADLINE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// [`seed_into`], given up once `limit` has passed: the half-built dir is
+/// removed, `dest` is left absent, and the error is `TimedOut`.
+pub fn seed_within(
+    src: &Utf8Path,
+    dest: &Utf8Path,
+    members: &[String],
+    limit: std::time::Duration,
+) -> io::Result<Seeded> {
+    DEADLINE.with(|d| d.set(Some(std::time::Instant::now() + limit)));
+    let r = seed_into(src, dest, members);
+    DEADLINE.with(|d| d.set(None));
+    r
+}
+
 fn file(from: &Utf8Path, to: &Utf8Path, link: bool, done: &mut Seeded) -> io::Result<()> {
+    if DEADLINE
+        .with(std::cell::Cell::get)
+        .is_some_and(|t| std::time::Instant::now() > t)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "seed took too long",
+        ));
+    }
     let meta = std::fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
         #[cfg(unix)]
