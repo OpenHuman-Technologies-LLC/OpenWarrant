@@ -6,6 +6,11 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- `war new --prove "<claim>"` (repeat) and `--review` write an `agent` claim and `[done.review] by = "agent"` (FORMAT-2.0 §4.3, §4.4), which the blind verifier judges on the finished tree. Until now only hand-edited headers had them. MCP `war_new` takes `prove` and `review`.
+- The agent block gains one line: unit tests pass piece by piece, so a rule of the whole (every path, the running app) goes on the item that ends the work as `--prove`, with `--review`. This comes from the Argos 0.8 trial 1: the war arm's plan used only `--done` tests, and it shipped a net-policy bypass on new tabs and downloads the app never wired, while every test it named passed. The agent block's cap goes from 340 to 500 bytes.
+
 ## [1.0.0-alpha.13] — 2026-12-12
 
 ### Changed

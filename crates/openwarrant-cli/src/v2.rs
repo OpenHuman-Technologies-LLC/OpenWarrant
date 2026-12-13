@@ -52,6 +52,12 @@ enum Cmd {
         /// A command that must pass to finish (repeat).
         #[arg(long, value_name = "CMD")]
         done: Vec<String>,
+        /// A rule a blind verifier must find true on the finished tree (repeat).
+        #[arg(long, value_name = "CLAIM")]
+        prove: Vec<String>,
+        /// A blind verifier reviews the finished work.
+        #[arg(long)]
+        review: bool,
         /// A prerequisite document (repeat).
         #[arg(long, value_name = "ID")]
         after: Vec<String>,
@@ -522,6 +528,8 @@ const INIT_2_OPTIONS: &[&str] = &["--format", "--namespace", "--json", "--help",
 const NEW_FLAGS_2: &[&str] = &[
     "--owns",
     "--done",
+    "--prove",
+    "--review",
     "--after",
     "--open",
     "--distinct",
@@ -692,6 +700,8 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             title,
             owns,
             done,
+            prove,
+            review,
             after,
             open,
             distinct,
@@ -701,6 +711,8 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 title,
                 owns,
                 done,
+                prove,
+                review,
                 after,
                 open,
                 distinct,

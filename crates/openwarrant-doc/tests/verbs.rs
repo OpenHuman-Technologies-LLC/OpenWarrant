@@ -74,6 +74,8 @@ fn repo() -> (Scratch, Repo) {
 fn new(repo: &Repo, me: &Session, title: &str, owns: &[&str], done: &[&str]) -> Reply {
     let a = NewArgs {
         title: title.into(),
+        prove: vec![],
+        review: false,
         owns: owns.iter().map(|s| (*s).into()).collect(),
         done: done.iter().map(|s| (*s).into()).collect(),
         ..NewArgs::default()
@@ -243,6 +245,8 @@ fn ls_ends_with_next_and_a_repeat_is_unchanged_for_one_session_only() {
     let me = session("s1");
     let a = NewArgs {
         title: "Write the changelog".into(),
+        prove: vec![],
+        review: false,
         done: vec!["true".into()],
         open: true,
         ..NewArgs::default()
@@ -505,6 +509,8 @@ fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
     assert_eq!(brief::held(&repo, &session("other"), brief::BUDGET), "");
     let a = NewArgs {
         title: "Write the changelog".into(),
+        prove: vec![],
+        review: false,
         done: vec!["true".into()],
         open: true,
         ..NewArgs::default()
@@ -553,5 +559,68 @@ fn forgetting_makes_the_next_repeat_print_in_full() {
     assert_eq!(
         verbs::repeat(&repo, &me, "ls", "listing\n", false),
         "listing\n"
+    );
+}
+
+/// `war new --prove CLAIM --review` writes an `agent` claim and an agent
+/// review (§4.3, §4.4) that the reader accepts; without a verifier, `done`
+/// leaves both UNKNOWN and the work open (never PASS).
+#[test]
+fn prove_and_review_reach_the_header_and_never_pass_alone() {
+    let (_s, repo) = repo();
+    let me = session("perf");
+    // No verifier: the claims cannot PASS by themselves (§4.4.1 Unconfigured).
+    let toml = repo.root.join("openwarrant.toml");
+    let cfg = std::fs::read_to_string(&toml).unwrap();
+    let cfg: String = cfg
+        .lines()
+        .filter(|l| !l.starts_with("argv"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&toml, format!("{cfg}\n")).unwrap();
+    git(&repo.root, &["add", "-A"]);
+    git(
+        &repo.root,
+        &["-c", "commit.gpgsign=false", "commit", "-qm", "no verifier"],
+    );
+    let a = NewArgs {
+        title: "Every tab load passes policy".into(),
+        owns: vec!["src/**".into()],
+        done: vec!["true".into()],
+        prove: vec!["every new tab load passes the net policy".into()],
+        review: true,
+        ..NewArgs::default()
+    };
+    let r = verbs::new(&repo, &a, &me);
+    assert_eq!(r.code, 0, "{}", r.text);
+    let text =
+        std::fs::read_to_string(repo.root.join("work/every-tab-load-passes-policy.md")).unwrap();
+    assert!(text.contains("[[done.prove]]"), "{text}");
+    assert!(
+        text.contains("claim = \"every new tab load passes the net policy\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("agent = \"Establish on this tree that: every new tab load"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("cmd ="),
+        "an agent claim carries no cmd: {text}"
+    );
+    assert!(text.contains("[done.review]\nby = \"agent\""), "{text}");
+    std::fs::write(repo.root.join("src/b.txt"), "b\n").unwrap();
+    let d = verbs::done(&repo, None, &me);
+    assert_ne!(d.code, 0, "{}", d.text);
+    assert!(
+        d.text.contains("no verifier"),
+        "UNKNOWN for want of a verifier: {}",
+        d.text
+    );
+    assert!(
+        repo.root
+            .join("work/every-tab-load-passes-policy.md")
+            .exists(),
+        "still open"
     );
 }

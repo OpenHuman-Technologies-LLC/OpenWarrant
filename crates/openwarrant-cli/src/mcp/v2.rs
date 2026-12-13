@@ -53,6 +53,11 @@ pub struct NewP {
     /// Commands that must pass.
     #[serde(default)]
     pub done: Vec<String>,
+    /// Rules a blind verifier must find true.
+    #[serde(default)]
+    pub prove: Vec<String>,
+    #[serde(default)]
+    pub review: bool,
     #[serde(default)]
     pub after: Vec<String>,
     #[serde(default)]
@@ -283,6 +288,8 @@ impl V2Server {
             title: p.title,
             owns: p.owns,
             done: p.done,
+            prove: p.prove,
+            review: p.review,
             after: p.after,
             open: p.open,
             distinct: p.distinct,
