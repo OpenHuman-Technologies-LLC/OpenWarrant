@@ -16,6 +16,8 @@ Notable changes to OpenWarrant. Format loosely follows
   (`post-checkout.openwarrant-chained`), a `core.hooksPath` outside `.git` named rather than written.
   `openwarrant.toml [worktree] seed = false` turns both off. On a warm Argos 0.8 clone, a new worktree's first
   `cargo test -p argos-host --no-run` compiled 18 units in 482 s seeded against 370 units in 958 s cold.
+- A seed hard-links the old layout's build-script executables too (1.x `war admin seed` gains it): they were copied, and were
+  most of a seed's bytes (281 MB of 321 MB on that tree). What a build script's run writes is still copied.
 
 ## [1.0.0-alpha.13] — 2026-12-12
 
