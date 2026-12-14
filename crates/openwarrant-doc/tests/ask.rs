@@ -215,6 +215,8 @@ fn an_answer_on_work_becomes_a_decision_at_done() {
     let me = shell("perf");
     let a = NewArgs {
         title: "Pick a colour".into(),
+        prove: vec![],
+        review: false,
         owns: vec!["src/**".into()],
         done: vec!["true".into()],
         ..NewArgs::default()

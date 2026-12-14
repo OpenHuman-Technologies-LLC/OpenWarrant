@@ -633,10 +633,12 @@ paths = [
     "crates/openwarrant-doc/src/verify.rs", "crates/openwarrant-doc/src/eval.rs",
     "crates/openwarrant-doc/src/verbs.rs", "crates/openwarrant-cli/src/v2.rs",
     "crates/openwarrant-cli/src/upgrade.rs", "conformance/format-2/lib.sh",
+    "crates/openwarrant-doc/src/plan.rs",
 ]
 plants = [
     "409-verify-verdicts.sh", "410-verify-no-verdict.sh", "411-verify-blind.sh",
-    "412-verify-reuse.sh",
+    "412-verify-reuse.sh", "420-one-wait-one-call.sh", "421-usage-meter.sh",
+    "429-plan-review.sh",
 ]
 
 [[rule]]

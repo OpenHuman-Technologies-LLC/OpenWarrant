@@ -103,6 +103,9 @@ fi
 
 # ── the verifier's alone ───────────────────────────────────────────────────
 f2_verify "$R" "$L421/ctl"
+# The meter is one document's; the plan review on the last close (429) is not.
+printf '\n[plan]\nreview = false\n' >>"$R/openwarrant.toml"
+f2_git "$R" commit -qam "plan review off: this plant reads one document's meter" >/dev/null
 cat >"$L421/ctl/reply" <<'J'
 {"type":"result","result":"{\"claims\":[{\"index\":0,\"verdict\":\"PASS\",\"reason\":\"ok\"}]}","total_cost_usd":0.41,"usage":{"input_tokens":4000,"output_tokens":200}}
 J

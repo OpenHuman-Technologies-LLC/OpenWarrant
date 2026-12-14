@@ -376,6 +376,7 @@ Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, 
 | `[ci]` | local commands standing in for named CI checks |
 | `[questions]` | §10.2 |
 | `[verify]` | the blind verifier (§4.4.1): `argv`, the command, and `timeout` in seconds (default 300; a document's own `timeout`, §4.8, wins). `war init` and `war upgrade` write a default when a harness CLI is on PATH. |
+| `[plan]` | `review`: the plan review, tool behaviour and informative (below). Default on whenever `[verify]` is configured; `review = false` turns it off. |
 | `[defaults]` | header defaults by path or `kind` (`[defaults."releases/**"] done.sign = ["owner"]`). A document's own header wins. |
 | `[standing]` | conditions waived for paths or kinds (`[standing."docs/**"] start = {}`). Changing it requires a signature. |
 | `[resources]` | §12.3 |
@@ -383,6 +384,11 @@ Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, 
 | `[[import]]` | `kind` (`beads`, `openspec` or `speckit`) and `path`: another tool's work, read in place as open documents (§13.1). |
 
 A repository with only `[project]` is complete. Every other table is optional and has no effect until written.
+
+**The plan review** *(informative; tool behaviour, not a condition).* When `war done` closes the last open document, the reference tool runs the blind verifier (§4.4.1) once over the plan: the documents closed `done` since the last plan review, in the order they closed, with the diff from the `base` of the earliest `started` among them to the finished tree, and one claim: does the finished tree, as a running program, do what these documents together say, including the paths between them. Each document's `[done]` is still exactly its header's conditions; the last one has already closed when the review runs. A plan of one document whose own `[done]` the verifier judged is not reviewed again.
+- PASS and FAIL are recorded as an empty-tree `ow-event: review` commit on the archive's first-parent line (`key: plan.review`, `review: plan | <verdict>`, `tree:`, `ext.plan.base:`, `ext.plan.docs:`, `ext.plan.followup:`). Readers of §8.3 walk the archive's merges and do not see it; the next plan starts after it.
+- FAIL opens and takes, through `war new`, a document "Plan review: …" whose body lists the findings, whose `[done] run` holds every command of the plan, and whose header has `[done.review] by = "agent"`; `war done` exits 1 (`plan.review-fail`).
+- UNKNOWN is one line: nothing is recorded or opened, and the next plan review covers these documents again.
 
 ### 11.1 Limits
 

@@ -25,6 +25,7 @@ mod git;
 pub mod history;
 mod id;
 pub mod lease;
+pub mod plan;
 pub mod record;
 pub mod refs;
 pub mod sign;

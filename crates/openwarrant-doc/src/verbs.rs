@@ -114,6 +114,11 @@ pub struct NewArgs {
     pub title: String,
     pub owns: Vec<String>,
     pub done: Vec<String>,
+    /// `--prove CLAIM`: an `agent` claim (§4.3) the blind verifier judges on
+    /// the finished tree.
+    pub prove: Vec<String>,
+    /// `--review`: `[done.review] by = "agent"` (§4.4).
+    pub review: bool,
     pub after: Vec<String>,
     pub open: bool,
     pub distinct: Option<String>,
@@ -141,6 +146,7 @@ fn header_text(id: &str, a: &NewArgs) -> String {
     if !a.done.is_empty() {
         done["run"] = arr(&a.done);
     }
+    crate::plan::judged(&mut done, &a.prove, a.review);
     d["done"] = Item::Table(done);
     d.to_string()
 }
@@ -691,7 +697,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 &e,
                 &format!("{id}: done {title}"),
             )?;
-            Ok(Reply::ok(Some(&id), format!("{id} done\n{meter}")))
+            let r = Reply::ok(Some(&id), format!("{id} done\n{meter}"));
+            // The last open document closed: one blind review of the plan.
+            Ok(crate::plan::after_done(repo, &id, r, me))
         }
         State::Waiting => {
             let on: Vec<String> = failing
@@ -1222,7 +1230,7 @@ pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> S
 
 /// The file [`repeat`] keeps for `me` in this checkout, or None: no
 /// identity, or no git directory to keep it in.
-fn seen_path(repo: &Repo, me: &Session) -> Option<PathBuf> {
+pub(crate) fn seen_path(repo: &Repo, me: &Session) -> Option<PathBuf> {
     let who = identity(me)?;
     let file = Sha256::digest(format!("{who}\0{}", repo.root.display()));
     let dir = repo.git.local_dir("seen").ok()?;
@@ -1448,6 +1456,8 @@ mod tests {
     fn the_new_header_reads_back_and_validates() {
         let a = NewArgs {
             title: "Refresh \"expired\" tokens".into(),
+            prove: vec![],
+            review: false,
             owns: vec!["src/auth/**".into()],
             done: vec!["cargo test -p auth".into()],
             after: vec!["OW-AAAA".into()],
