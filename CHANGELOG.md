@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.14] — 2026-12-14
+
 ### Added
 
 - `war new --prove "<claim>"` (repeat) and `--review` write an `agent` claim and `[done.review] by = "agent"` (FORMAT-2.0 §4.3, §4.4), which the blind verifier judges on the finished tree. Until now only hand-edited headers had them. MCP `war_new` takes `prove` and `review`.
