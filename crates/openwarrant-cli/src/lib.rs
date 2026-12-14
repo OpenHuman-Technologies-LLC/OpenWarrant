@@ -154,6 +154,7 @@ pub mod watch;
 pub mod webui;
 pub mod work;
 pub mod work_rules;
+pub mod worktree_seed;
 pub mod worktrees;
 
 #[derive(clap::Subcommand, Debug)]

@@ -299,6 +299,9 @@ fn take_into(
                 format!("git could not add a worktree at {p}"),
             ));
         }
+        if let Some(seed) = repo.on_worktree {
+            seed(path);
+        }
     }
     let base = crate::Git::new(place).work_tree()?;
     Ok((took, base))

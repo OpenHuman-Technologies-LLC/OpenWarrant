@@ -148,7 +148,9 @@ enum Cmd {
         #[arg(long)]
         owner: bool,
     },
-    /// A harness hook: `war hook ask|context <harness>` reads its payload on stdin.
+    /// A harness hook: `war hook ask|context <harness>` reads its payload on
+    /// stdin. (`war hook seed`, run by git's post-checkout hook, is taken
+    /// before this parser: `intercept`.)
     #[command(hide = true)]
     Hook { kind: String, harness: String },
     /// Validate every document and every path reference.
@@ -277,6 +279,7 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
     repo.usage = Utf8Path::from_path(root)
         .is_some_and(crate::session_usage::enabled)
         .then_some(crate::session_usage::spent_since);
+    repo.on_worktree = Some(crate::worktree_seed::after_take);
     let me = lease::detect();
     // A blind verifier reads and judges; it never changes the work it judges
     // (FORMAT-2.0 §4.4). `war done` sets this in the verifier's environment.
@@ -566,6 +569,18 @@ pub fn intercept() -> Option<ExitCode> {
     }
     let here = std::env::current_dir().ok()?;
     let start = root_arg.clone().unwrap_or(here);
+    // `war hook seed`: git's post-checkout hook in a new worktree, whatever
+    // format the checked-out branch is on. Silent, and never fails git.
+    if first == Some("hook")
+        && words
+            .iter()
+            .filter(|w| !w.starts_with('-'))
+            .nth(1)
+            .map(String::as_str)
+            == Some("seed")
+    {
+        return Some(crate::worktree_seed::hook(&start));
+    }
     let root = work::find_root(&start);
     let v2 = root.as_deref().is_some_and(work::is_format2);
     let has = |f: &str| {
@@ -668,7 +683,21 @@ fn upgrade1(args: Vec<OsString>, root: &Path) -> ExitCode {
             keep_signing,
         },
     );
+    if !dry_run {
+        install_seed_hook(&root, &r);
+    }
     print("upgrade", &r, cli.json)
+}
+
+/// After `war init` or `war upgrade` succeeded: the post-checkout hook that
+/// seeds a new worktree's cargo build dir, and one line on stderr when it
+/// changed or could not be put in place.
+fn install_seed_hook(root: &Path, r: &Reply) {
+    if r.code == 0
+        && let Some(line) = crate::worktree_seed::install(root)
+    {
+        eprintln!("{line}");
+    }
 }
 
 /// `war sign`: human only, so it is here and nowhere in [`exec`], which the
@@ -706,6 +735,11 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         Err(e) => e.exit(),
     };
     let root = cli.root.clone().unwrap_or(root);
+    let sets_up = match &cli.cmd {
+        Cmd::Init { .. } => true,
+        Cmd::Upgrade { from, dry_run, .. } => from.is_none() && !dry_run,
+        _ => false,
+    };
     let (name, reply) = match cli.cmd {
         Cmd::New {
             title,
@@ -852,5 +886,8 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             };
         }
     };
+    if sets_up {
+        install_seed_hook(&root, &reply);
+    }
     print(name, &reply, cli.json)
 }

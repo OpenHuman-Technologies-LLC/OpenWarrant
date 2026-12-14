@@ -73,6 +73,12 @@ pub fn is_shared_value(raw: &str) -> bool {
 /// The workspace members' package and target names, `-` as `_`, from
 /// `cargo metadata` in `dir` with `vars`.
 pub fn members(dir: &Utf8Path, vars: &[(String, String)]) -> Result<Vec<String>, String> {
+    let out = metadata(dir, vars)?;
+    members_of(&out)
+}
+
+/// `cargo metadata --no-deps` in `dir` with `vars`: its JSON.
+pub fn metadata(dir: &Utf8Path, vars: &[(String, String)]) -> Result<Vec<u8>, String> {
     let mut command = std::process::Command::new("cargo");
     command
         .args([
@@ -94,10 +100,11 @@ pub fn members(dir: &Utf8Path, vars: &[(String, String)]) -> Result<Vec<String>,
     if !out.status.success() {
         return Err(format!("cargo metadata exited {}", out.status));
     }
-    members_of(&out.stdout)
+    Ok(out.stdout)
 }
 
-fn members_of(json: &[u8]) -> Result<Vec<String>, String> {
+/// The workspace members' names in `cargo metadata` JSON ([`members`]).
+pub fn members_of(json: &[u8]) -> Result<Vec<String>, String> {
     let v: serde_json::Value =
         serde_json::from_slice(json).map_err(|e| format!("cargo metadata: {e}"))?;
     let packages = v["packages"]
@@ -143,7 +150,8 @@ pub struct Seeded {
 
 /// Seed `dest` (absent) from `src`: the third-party units of every profile
 /// dir, outputs in `deps/` and `examples/` hard-linked, everything else
-/// copied with its mtime; members and `incremental/` left out. Built beside
+/// copied with its mtime (old layout: build-script executables linked too,
+/// see [`script_unit`]); members and `incremental/` left out. Built beside
 /// `dest` and renamed into place; `dest` already there is left alone.
 pub fn seed_into(src: &Utf8Path, dest: &Utf8Path, members: &[String]) -> io::Result<Seeded> {
     let members: BTreeSet<String> = members.iter().cloned().collect();
@@ -364,7 +372,11 @@ fn units(
         let to = dest.join(name);
         if entry.file_type()?.is_dir() {
             std::fs::create_dir(&to)?;
-            walk(entry.path(), &to, Kind::Copy, members, done)?;
+            if src.file_name() == Some("build") {
+                script_unit(entry.path(), &to, members, done)?;
+            } else {
+                walk(entry.path(), &to, Kind::Copy, members, done)?;
+            }
         } else {
             file(entry.path(), &to, kind == Kind::Link, done)?;
         }
@@ -372,7 +384,63 @@ fn units(
     Ok(())
 }
 
+/// Old layout `build/<unit>/`: the compiled build-script executables are
+/// rustc outputs, replaced by rename on a rebuild, so they are hard-linked
+/// (most of a seed's bytes: 276 files, 281 MB on the Argos 0.8 tree, which a
+/// copy also un-shared from cargo's own links). Everything a build script's
+/// run writes (`out/`, `output`, `stderr`, ...) can be rewritten in place
+/// when the script runs again, which would write through a link into the
+/// source checkout: those are copied.
+fn script_unit(
+    src: &Utf8Path,
+    dest: &Utf8Path,
+    members: &BTreeSet<String>,
+    done: &mut Seeded,
+) -> io::Result<()> {
+    for entry in src.read_dir_utf8()? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let to = dest.join(name);
+        if entry.file_type()?.is_dir() {
+            std::fs::create_dir(&to)?;
+            walk(entry.path(), &to, Kind::Copy, members, done)?;
+        } else {
+            let exe = name.starts_with("build-script-") || name.starts_with("build_script_");
+            file(entry.path(), &to, exe, done)?;
+        }
+    }
+    Ok(())
+}
+
+thread_local! {
+    /// When a seed on this thread must give up ([`seed_within`]).
+    static DEADLINE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// [`seed_into`], given up once `limit` has passed: the half-built dir is
+/// removed, `dest` is left absent, and the error is `TimedOut`.
+pub fn seed_within(
+    src: &Utf8Path,
+    dest: &Utf8Path,
+    members: &[String],
+    limit: std::time::Duration,
+) -> io::Result<Seeded> {
+    DEADLINE.with(|d| d.set(Some(std::time::Instant::now() + limit)));
+    let r = seed_into(src, dest, members);
+    DEADLINE.with(|d| d.set(None));
+    r
+}
+
 fn file(from: &Utf8Path, to: &Utf8Path, link: bool, done: &mut Seeded) -> io::Result<()> {
+    if DEADLINE
+        .with(std::cell::Cell::get)
+        .is_some_and(|t| std::time::Instant::now() > t)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "seed took too long",
+        ));
+    }
     let meta = std::fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
         #[cfg(unix)]
@@ -524,6 +592,51 @@ mod tests {
         assert_eq!(env_value(text, "B").as_deref(), Some("a b"));
         assert_eq!(env_value(text, "C").as_deref(), Some("it's"));
         assert_eq!(env_value(text, "D"), None);
+    }
+
+    #[test]
+    fn build_script_executables_are_linked_and_what_a_run_writes_is_copied() {
+        use std::os::unix::fs::MetadataExt as _;
+        let t = tempfile::tempdir().unwrap();
+        let root = Utf8Path::from_path(t.path()).unwrap();
+        let p = root.join("seed/debug");
+        for d in [
+            "deps",
+            ".fingerprint",
+            "build/ring-0123456789abcdef",
+            "build/ring-fedcba9876543210/out",
+        ] {
+            std::fs::create_dir_all(p.join(d)).unwrap();
+        }
+        for f in [
+            "build/ring-0123456789abcdef/build-script-build",
+            "build/ring-0123456789abcdef/build_script_build-0123456789abcdef",
+            "build/ring-fedcba9876543210/output",
+            "build/ring-fedcba9876543210/out/libring.a",
+        ] {
+            std::fs::write(p.join(f), f).unwrap();
+        }
+        let dest = root.join("build/wt-12345678");
+        seed_into(&root.join("seed"), &dest, &[]).unwrap();
+        let ino = |base: &Utf8Path, f: &str| std::fs::metadata(base.join(f)).unwrap().ino();
+        let q = dest.join("debug");
+        for f in [
+            "build/ring-0123456789abcdef/build-script-build",
+            "build/ring-0123456789abcdef/build_script_build-0123456789abcdef",
+        ] {
+            assert_eq!(ino(&p, f), ino(&q, f), "{f}: an executable is linked");
+        }
+        for f in [
+            "build/ring-fedcba9876543210/output",
+            "build/ring-fedcba9876543210/out/libring.a",
+        ] {
+            assert_ne!(
+                ino(&p, f),
+                ino(&q, f),
+                "{f}: a run's file is copied, never linked"
+            );
+            assert_eq!(std::fs::read_to_string(q.join(f)).unwrap(), f);
+        }
     }
 
     #[test]

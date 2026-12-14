@@ -14,6 +14,16 @@ Notable changes to OpenWarrant. Format loosely follows
   changed, on the finished tree, with the configured `[verify]`. PASS is one line; FAIL exits 1 (`plan.review-fail`),
   lists the findings and opens a taken "Plan review: …" document with `[done.review]`; UNKNOWN is one line and opens
   nothing. `[plan] review = false` in `openwarrant.toml` turns it off (FORMAT-2.0 §11, informative). Plant 429.
+- A new worktree of a Cargo repository on 2.0 starts with a warm build dir. `war take/new --worktree` seeds its build
+  dir from the main checkout's (third-party units only, hard-linked; members never carried over; an unrecognised
+  layout seeds nothing), within 120 seconds (`OPENWARRANT_SEED_LIMIT` seconds to change it), and a failure is one line that never fails the take. `war init` and
+  `war upgrade` install a git `post-checkout` hook that runs the hidden `war hook seed` after a plain
+  `git worktree add`: silent on success, always exit 0, an existing hook kept and run first
+  (`post-checkout.openwarrant-chained`), a `core.hooksPath` outside `.git` named rather than written.
+  `openwarrant.toml [worktree] seed = false` turns both off. On a warm Argos 0.8 clone, a new worktree's first
+  `cargo test -p argos-host --no-run` compiled 18 units in 482 s seeded against 370 units in 958 s cold.
+- A seed hard-links the old layout's build-script executables too (1.x `war admin seed` gains it): they were copied, and were
+  most of a seed's bytes (281 MB of 321 MB on that tree). What a build script's run writes is still copied.
 
 ## [1.0.0-alpha.13] — 2026-12-12
 
