@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Judged conditions a plan carries: `war new --prove` and `--review`
 //! (FORMAT-2.0 §4.3, §4.4), which the blind verifier judges on the finished
 //! tree rather than on the tests alone.
