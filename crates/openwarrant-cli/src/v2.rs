@@ -312,13 +312,24 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
         ),
         Verb::Drop { id, why } => (verbs::drop(&repo, id, why, &me), None, false),
     };
-    match key {
+    let mut reply = match key {
         Some(key) if reply.code == 0 => Reply {
             text: verbs::repeat(&repo, &me, &key, &reply.text, full),
             ..reply
         },
         _ => reply,
+    };
+    let took = matches!(verb, Verb::Take { .. }) || matches!(verb, Verb::New(a) if !a.open);
+    if took && reply.code == 0 {
+        let note = openwarrant_doc::plan::done_note(&repo, &me);
+        if !note.is_empty() {
+            if !reply.text.ends_with('\n') {
+                reply.text.push('\n');
+            }
+            reply.text.push_str(note);
+        }
     }
+    reply
 }
 
 /// `Label` or `Label: description`.

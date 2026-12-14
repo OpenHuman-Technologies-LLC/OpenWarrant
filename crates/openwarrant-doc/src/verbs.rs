@@ -252,7 +252,6 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
         let _ = write!(text, " {}", path.display());
     }
     started(repo, &id, me, &base)?;
-    text.push_str(crate::plan::done_note(repo, me));
     Ok(Reply::ok(Some(&id), text))
 }
 
@@ -541,7 +540,6 @@ fn take_inner(
     for c in strings(&o.doc, "context") {
         let _ = writeln!(text, "context: {c}");
     }
-    text.push_str(crate::plan::done_note(repo, me));
     Ok(Reply::ok(Some(&id), text))
 }
 

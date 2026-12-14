@@ -45,11 +45,12 @@ pub fn judged(done: &mut Table, prove: &[String], review: bool) {
 
 /// What `war done` does, said once per session and checkout, on its first
 /// take: an agent learns it from the tool instead of probing it.
-pub const DONE_NOTE: &str = "\nwar done: runs this item's [done] checks on what changed since the take, refuses \
-a changed path outside `owns` (formatting included), sends agent claims to a blind verifier, then \
-closes it or names what fails.\n";
+pub const DONE_NOTE: &str = "war done: runs [done] on the change since the take; refuses paths \
+outside `owns` (formatting too); agent claims go to a blind verifier.\n";
 
 /// [`DONE_NOTE`] the first time `me` takes work in this checkout, else "".
+/// Added by the CLI after repeat suppression, so it never makes a repeat
+/// look like a change.
 pub fn done_note(repo: &Repo, me: &Session) -> &'static str {
     let Some(seen) = crate::verbs::seen_path(repo, me) else {
         return "";
@@ -59,6 +60,8 @@ pub fn done_note(repo: &Repo, me: &Session) -> &'static str {
         return "";
     }
     DONE_NOTE
+}
+
 // ── the plan review ────────────────────────────────────────────────────────
 //
 // When `war done` closes the last open document, the tool runs one blind
@@ -327,8 +330,15 @@ fn review(repo: &Repo, id: &str, me: &Session) -> Result<Option<Said>, Refusal> 
         Ok(c) => c,
         Err(why) => return unknown(&why),
     };
-    let first = members.iter().filter_map(|m| m.started.as_ref()).min();
-    let Some((_, base)) = first.cloned() else {
+    // Earliest take by `at:`; `at:` is in whole seconds, so a tie goes to the
+    // document that comes first in the plan, never to the larger tree hash.
+    let first = members
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| m.started.as_ref().map(|(at, base)| (at, i, base)))
+        .min()
+        .map(|(at, _, base)| (at.clone(), base.clone()));
+    let Some((_, base)) = first else {
         return unknown("no document of the plan records where it was taken");
     };
     let tree = repo.git.work_tree()?;
