@@ -55,6 +55,9 @@ pub struct Repo {
     /// open beside `work/*.md`, never written. The reader of those files
     /// lives in the CLI; this is the seam it hands them through.
     pub imported: Vec<Doc>,
+    /// Run once `war take --worktree` has added a worktree, with its path:
+    /// the CLI seeds its build dir there. Never fails the take.
+    pub on_worktree: Option<fn(&std::path::Path)>,
 }
 
 /// An open document and where it was read.
@@ -97,6 +100,7 @@ impl Repo {
             config,
             usage: None,
             imported: Vec::new(),
+            on_worktree: None,
         })
     }
 

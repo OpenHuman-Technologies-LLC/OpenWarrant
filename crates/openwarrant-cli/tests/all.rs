@@ -158,3 +158,5 @@ mod repos_cli;
 mod unit_context_cli;
 #[path = "work_list.rs"]
 mod work_list;
+#[path = "worktree_seed_cli.rs"]
+mod worktree_seed_cli;
