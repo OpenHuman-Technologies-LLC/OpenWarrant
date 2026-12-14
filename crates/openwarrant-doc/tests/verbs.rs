@@ -624,3 +624,25 @@ fn prove_and_review_reach_the_header_and_never_pass_alone() {
         "still open"
     );
 }
+
+#[test]
+fn a_sessions_first_take_says_what_done_does_and_only_once() {
+    let (_s, repo) = repo();
+    let me = session("perf");
+    let mut texts = Vec::new();
+    for t in ["a", "b"] {
+        let a = NewArgs {
+            title: format!("item {t}"),
+            owns: vec![format!("src/{t}/**")],
+            done: vec!["true".into()],
+            ..NewArgs::default()
+        };
+        let r = verbs::new(&repo, &a, &me);
+        assert_eq!(r.code, 0, "{}", r.text);
+        texts.push(r.text.clone());
+        let d = verbs::done(&repo, None, &me);
+        assert_eq!(d.code, 0, "{}", d.text);
+    }
+    assert!(texts[0].contains("war done: runs"), "{}", texts[0]);
+    assert!(!texts[1].contains("war done: runs"), "{}", texts[1]);
+}

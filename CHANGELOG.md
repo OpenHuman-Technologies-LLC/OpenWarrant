@@ -9,6 +9,7 @@ Notable changes to OpenWarrant. Format loosely follows
 ### Added
 
 - `war new --prove "<claim>"` (repeat) and `--review` write an `agent` claim and `[done.review] by = "agent"` (FORMAT-2.0 §4.3, §4.4), which the blind verifier judges on the finished tree. Until now only hand-edited headers had them. MCP `war_new` takes `prove` and `review`.
+- A session's first `war take` in a checkout prints one line on what `war done` does (runs `[done]` on the change since the take, refuses paths outside `owns`, sends agent claims to the blind verifier). Argos 0.8 trial 1's agent spent 13 minutes on probe documents learning this.
 
 ## [1.0.0-alpha.13] — 2026-12-12
 

@@ -252,6 +252,7 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
         let _ = write!(text, " {}", path.display());
     }
     started(repo, &id, me, &base)?;
+    text.push_str(crate::plan::done_note(repo, me));
     Ok(Reply::ok(Some(&id), text))
 }
 
@@ -540,6 +541,7 @@ fn take_inner(
     for c in strings(&o.doc, "context") {
         let _ = writeln!(text, "context: {c}");
     }
+    text.push_str(crate::plan::done_note(repo, me));
     Ok(Reply::ok(Some(&id), text))
 }
 
@@ -1225,7 +1227,7 @@ pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> S
 
 /// The file [`repeat`] keeps for `me` in this checkout, or None: no
 /// identity, or no git directory to keep it in.
-fn seen_path(repo: &Repo, me: &Session) -> Option<PathBuf> {
+pub(crate) fn seen_path(repo: &Repo, me: &Session) -> Option<PathBuf> {
     let who = identity(me)?;
     let file = Sha256::digest(format!("{who}\0{}", repo.root.display()));
     let dir = repo.git.local_dir("seen").ok()?;

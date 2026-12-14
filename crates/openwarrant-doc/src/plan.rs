@@ -2,6 +2,8 @@
 //! (FORMAT-2.0 §4.3, §4.4), which the blind verifier judges on the finished
 //! tree rather than on the tests alone.
 
+use crate::lease::Session;
+use crate::work::Repo;
 use toml_edit::{ArrayOfTables, Item, Table, value};
 
 /// What `--review` asks the blind verifier (§4.4).
@@ -33,4 +35,22 @@ pub fn judged(done: &mut Table, prove: &[String], review: bool) {
         t["focus"] = value(REVIEW_FOCUS);
         done["review"] = Item::Table(t);
     }
+}
+
+/// What `war done` does, said once per session and checkout, on its first
+/// take: an agent learns it from the tool instead of probing it.
+pub const DONE_NOTE: &str = "\nwar done: runs this item's [done] checks on what changed since the take, refuses \
+a changed path outside `owns` (formatting included), sends agent claims to a blind verifier, then \
+closes it or names what fails.\n";
+
+/// [`DONE_NOTE`] the first time `me` takes work in this checkout, else "".
+pub fn done_note(repo: &Repo, me: &Session) -> &'static str {
+    let Some(seen) = crate::verbs::seen_path(repo, me) else {
+        return "";
+    };
+    let mark = seen.with_extension("done-note");
+    if mark.exists() || std::fs::write(&mark, "").is_err() {
+        return "";
+    }
+    DONE_NOTE
 }
