@@ -147,6 +147,7 @@ pub mod types;
 pub mod upgrade;
 pub mod v2;
 pub mod verify;
+pub mod verify_job;
 pub mod vfs;
 pub mod views;
 pub mod warrants;

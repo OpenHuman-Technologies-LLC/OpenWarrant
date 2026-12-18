@@ -6,6 +6,20 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- `war done` no longer holds its caller past the caller's limit while the blind verifier runs. It waits only as long as
+  the call may: about 110 s from a shell, the MCP tool limit over MCP, or `OPENWARRANT_CALL_LIMIT`. Then the verifier
+  carries on detached (`war hook verify`), and `war done` exits 2 with `done.verifying`, recording nothing. The next war
+  command says once when the verifier has answered, and `war done <id>` again records the verdict without a second run.
+  A plan review that outlives its call works the same way: `war done` with nothing held records it. A verifier that
+  dies without a verdict is UNKNOWN, never FAIL. In Argos 0.8 trial 2, the strong war arm slept 217 minutes guessing
+  how long a backgrounded `war done` would take, against about 65 minutes of actual runs. Plant 430.
+- A verifier FAIL prints the verifier's whole reason, up to 600 characters (was cut at 120 in the reply and 200 in the
+  record). The trial's agent dug through `.git/ow/verify` to read the rest.
+- The default `[verify] timeout` is 600 s (was 300). A release-gate review hit 300 s in the trial; a longer limit no
+  longer holds anyone up.
+
 ## [1.0.0-alpha.14] — 2026-12-14
 
 ### Added

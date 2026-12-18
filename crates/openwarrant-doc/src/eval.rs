@@ -144,6 +144,11 @@ pub struct Verify {
     pub text: String,
     /// What the diff starts from: the take's base tree or commit.
     pub base: String,
+    /// Starts the verifier detached ([`crate::job`]); None runs it in the call.
+    pub start: Option<crate::job::Starter>,
+    /// When the call stops waiting for a detached verifier: its claims are
+    /// then [`RUNNING`] and the run carries on.
+    pub deadline: std::time::Instant,
 }
 
 impl Evaluator<'_> {
@@ -334,7 +339,21 @@ impl Evaluator<'_> {
         let packet = verify::packet(&v.id, &v.rel, &v.text, &diff, &results, pending);
         let mut cfg = cfg.clone();
         cfg.timeout = timeout.unwrap_or(cfg.timeout);
-        let run = verify::judge(g.git, &cfg, tree, &packet, pending.len());
+        let Some(run) = crate::job::judge(
+            g.git,
+            &cfg,
+            tree,
+            &packet,
+            pending.len(),
+            &v.id,
+            v.start,
+            v.deadline,
+        ) else {
+            for r in out.iter_mut().filter(|r| is_pending(r)) {
+                r.detail = RUNNING.into();
+            }
+            return;
+        };
         let mut usage = run.usage.clone();
         for (c, verdict) in pending.iter().zip(&run.verdicts) {
             let Some(r) = out.iter_mut().find(|r| r.key == c.key) else {
@@ -464,6 +483,8 @@ pub fn phase_timeout(t: &toml::Table) -> Option<Duration> {
 /// The detail of an `agent` claim or review the verifier is about to judge;
 /// [`Evaluator::judge`] replaces it.
 const PENDING: &str = "awaiting the blind verifier";
+/// A claim whose verifier was still running when the call stopped waiting.
+pub const RUNNING: &str = "the blind verifier is still running";
 
 fn unknown(why: &str) -> Eval {
     (Outcome::Unknown, why.to_owned(), None)

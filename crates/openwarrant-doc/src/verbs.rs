@@ -576,9 +576,14 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     let (open, _) = repo.open_docs(&idx)?;
     let id = match target {
         Some(t) => repo.full_id(t),
-        None => which(repo, &open, me)?,
+        // Nothing held: a plan review still running is what is left to finish.
+        None => match which(repo, &open, me) {
+            Ok(id) => id,
+            Err(r) => return crate::plan::collect(repo, me).ok_or(r),
+        },
     };
     let o = find(&idx, &open, &id)?;
+    let deadline = std::time::Instant::now() + repo.wait;
     if !o.here {
         let place = lease::lease(&repo.git, &id)?.map_or_else(
             || o.branch.clone().unwrap_or_default(),
@@ -624,6 +629,8 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             std::fs::read_to_string(repo.root.join(&o.rel)).unwrap_or_default()
         },
         base: base.clone(),
+        start: repo.verify_start,
+        deadline,
     });
     let results = s.evaluate(
         Phase::Done,
@@ -634,6 +641,10 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         Some(&cache),
         verify.as_ref(),
     );
+    // The verifier outlived this call's wait: nothing is recorded yet.
+    if results.iter().any(|r| r.detail == crate::eval::RUNNING) {
+        return Ok(crate::job::verifying(&repo.git, &id));
+    }
     for r in &results {
         let mut e = stamp(Event::new("result", &id).with("tree", &tree), me).with("key", &r.key);
         let cached =
@@ -699,7 +710,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             )?;
             let r = Reply::ok(Some(&id), format!("{id} done\n{meter}"));
             // The last open document closed: one blind review of the plan.
-            Ok(crate::plan::after_done(repo, &id, r, me))
+            Ok(crate::plan::after_done(repo, &id, r, me, deadline))
         }
         State::Waiting => {
             let on: Vec<String> = failing
@@ -720,11 +731,16 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             let rule = r
                 .refusal
                 .unwrap_or(if fail { "done.fail" } else { "done.unknown" });
+            // A verifier's reason whole: it is what the fix needs.
+            let room = r
+                .judged
+                .as_ref()
+                .map_or(120, |_| crate::verify::REASON_CAP + 10);
             let mut text = format!(
                 "{rule}: {id} {} {}: {}",
                 r.key,
                 r.outcome,
-                cap(&r.detail, 120)
+                cap(&r.detail, room)
             );
             if failing.len() > 1 {
                 let _ = write!(text, " (+{} more)", failing.len() - 1);

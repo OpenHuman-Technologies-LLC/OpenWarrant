@@ -93,14 +93,16 @@ fi
 L409_OUTS+=("$F2_RAW")
 
 # ── a FAIL reason that is long is capped in the reply ──────────────────────
+# The cap is the verifier's reason cap (600 characters, alpha.15): the reason
+# is what the fix needs, so it is cut only past that.
 # The first claim's PASS is reused on this tree (§8.4), so the one claim
 # sent is index 0.
 printf '{"claims":[{"index":0,"verdict":"FAIL","reason":"%s"}]}' \
-    "$(printf 'x%.0s' $(seq 1 600))" >"$CTL/reply"
+    "$(printf 'x%.0s' $(seq 1 1200))" >"$CTL/reply"
 f2 "$R" perf done "$L409_F"
 L409_LONG=$F2_OUT; L409_LONG_RC=$F2_RC
 /usr/bin/rm -f "$CTL/reply"
-if [[ $L409_LONG_RC == 1 && $(wc -l <<<"$L409_LONG") == 1 && ${#L409_LONG} -le 200 && "$L409_LONG" == *"…" ]]; then
+if [[ $L409_LONG_RC == 1 && $(wc -l <<<"$L409_LONG") == 1 && ${#L409_LONG} -le 700 && ${#L409_LONG} -ge 600 && "$L409_LONG" == *"…" ]]; then
     f2_ok "a long FAIL reason is capped" "one line, ${#L409_LONG} chars"
 else
     f2_fail "a long FAIL reason is capped" "exit $L409_LONG_RC, ${#L409_LONG} chars: ${L409_LONG:0:120}"

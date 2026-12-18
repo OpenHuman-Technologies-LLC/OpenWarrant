@@ -35,13 +35,13 @@ use std::time::{Duration, Instant};
 use toml::{Table, Value};
 
 /// How long the verifier may run when `[verify] timeout` is unset.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 /// The one line an `agent` claim or review gets when nothing is configured.
 pub const NONE: &str = "no verifier: set [verify] argv in openwarrant.toml";
 /// Bytes of diff the packet carries before it says it was capped.
 pub const DIFF_CAP: usize = 48 * 1024;
 /// Characters of a verdict's reason kept in the record and the reply.
-pub const REASON_CAP: usize = 200;
+pub const REASON_CAP: usize = 600;
 /// Set in the verifier's environment: the writing verbs refuse under it.
 pub const MARK: &str = "OPENWARRANT_VERIFIER";
 /// `OPENWARRANT_VERIFY_DETECT=off` writes no default `[verify]` (plants and

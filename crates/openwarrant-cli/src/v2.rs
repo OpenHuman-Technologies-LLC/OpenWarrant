@@ -268,6 +268,12 @@ impl Verb {
 /// Run one verb in the repository at `root`. A repeat `take`, `ls` or
 /// `log` whose bytes did not change says `unchanged (<digest>)` instead.
 pub fn exec(root: &Path, verb: &Verb) -> Reply {
+    exec_via(root, verb, openwarrant_doc::ask::Via::Shell)
+}
+
+/// [`exec`], made through `via`: how long `war done` may wait for a blind
+/// verifier before saying it is still running is that caller's limit.
+pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Reply {
     let mut repo = match Repo::open(root) {
         Ok(r) => r,
         Err(r) => return verbs::refused(r),
@@ -280,7 +286,10 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
         .is_some_and(crate::session_usage::enabled)
         .then_some(crate::session_usage::spent_since);
     repo.on_worktree = Some(crate::worktree_seed::after_take);
+    repo.verify_start = Some(crate::verify_job::start);
     let me = lease::detect();
+    repo.wait =
+        std::time::Duration::from_secs(openwarrant_doc::ask::wait_secs(&repo, &me, None, via));
     // A blind verifier reads and judges; it never changes the work it judges
     // (FORMAT-2.0 §4.4). `war done` sets this in the verifier's environment.
     if std::env::var_os(openwarrant_doc::verify::MARK).is_some()
@@ -331,6 +340,18 @@ pub fn exec(root: &Path, verb: &Verb) -> Reply {
             }
             reply.text.push_str(note);
         }
+    }
+    // A verifier that finished after its call stopped waiting: said once.
+    for label in openwarrant_doc::job::ready(&repo.git) {
+        if !reply.text.ends_with('\n') && !reply.text.is_empty() {
+            reply.text.push('\n');
+        }
+        let line = if label == openwarrant_doc::plan::LABEL {
+            "plan review: the verifier has answered; `war done` records it\n".to_owned()
+        } else {
+            format!("{label}: the verifier has answered; `war done {label}` records it\n")
+        };
+        reply.text.push_str(&line);
     }
     reply
 }
@@ -580,6 +601,15 @@ pub fn intercept() -> Option<ExitCode> {
             == Some("seed")
     {
         return Some(crate::worktree_seed::hook(&start));
+    }
+    // `war hook verify <dir>`: a blind verifier `war done` left running.
+    let mut bare = words.iter().filter(|w| !w.starts_with('-'));
+    if first == Some("hook") && bare.nth(1).map(String::as_str) == Some("verify") {
+        let Some(dir) = bare.next() else {
+            eprintln!("war hook verify: want the job's directory");
+            return Some(ExitCode::from(2));
+        };
+        return Some(crate::verify_job::hook(&start, Path::new(dir)));
     }
     let root = work::find_root(&start);
     let v2 = root.as_deref().is_some_and(work::is_format2);
