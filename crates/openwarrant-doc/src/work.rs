@@ -58,6 +58,12 @@ pub struct Repo {
     /// Run once `war take --worktree` has added a worktree, with its path:
     /// the CLI seeds its build dir there. Never fails the take.
     pub on_worktree: Option<fn(&std::path::Path)>,
+    /// Starts a blind verifier detached (`war hook verify`, [`crate::job`]);
+    /// None runs it inside the call.
+    pub verify_start: Option<crate::job::Starter>,
+    /// How long one call may wait for a detached verifier before it says the
+    /// verifier is still running: the caller's limit ([`crate::ask::wait_secs`]).
+    pub wait: std::time::Duration,
 }
 
 /// An open document and where it was read.
@@ -101,6 +107,8 @@ impl Repo {
             usage: None,
             imported: Vec::new(),
             on_worktree: None,
+            verify_start: None,
+            wait: std::time::Duration::from_secs(crate::ask::MAX_WAIT_SECS),
         })
     }
 

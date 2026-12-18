@@ -100,5 +100,12 @@ budget = 150
 # why: raised from 250 (2026-12-13): the end-of-plan review landed (375 counted
 # lines after rustfmt): reading the plan from the archive, its packet, the
 # follow-up document through `war new`, and its record on the archive
-budget = 400
+# why: raised from 400 (2026-12-18): a plan review that outlives its call
+# (Argos 0.8 trial 2) is collected by a bare `war done` (`collect`)
+budget = 440
 target = 300
+
+# new 2026-12-18: a blind verifier that outlives the call that started it
+# (Argos 0.8 trial 2), kept out of verify.rs and verbs.rs
+["crates/openwarrant-doc/src/job.rs"]
+budget = 260

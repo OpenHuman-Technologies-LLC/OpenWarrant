@@ -3,6 +3,7 @@
 //! (FORMAT-2.0 §4.3, §4.4), which the blind verifier judges on the finished
 //! tree rather than on the tests alone.
 
+use crate::job;
 use crate::lease::{self, Session};
 use crate::record::{ARCHIVE, Event};
 use crate::verbs::{self, NewArgs, Reply};
@@ -10,6 +11,7 @@ use crate::verify::{self, one_line};
 use crate::work::{Repo, utc};
 use crate::{Doc, Git, Outcome, Phase, Refusal, str_list};
 use std::fmt::Write as _;
+use std::time::Instant;
 use toml::Value;
 use toml_edit::{ArrayOfTables, Item, Table, value};
 
@@ -252,8 +254,8 @@ fn packet(members: &[Member], diff: &str) -> String {
 
 /// After `war done` closed `id` (`reply`): when no open document is left,
 /// the plan review, its outcome added to the reply.
-pub fn after_done(repo: &Repo, id: &str, reply: Reply, me: &Session) -> Reply {
-    match review(repo, id, me) {
+pub fn after_done(repo: &Repo, id: &str, reply: Reply, me: &Session, by: Instant) -> Reply {
+    match review(repo, Some(id), me, by) {
         Ok(None) => reply,
         Ok(Some(said)) => said.into_reply(reply),
         Err(r) => {
@@ -295,7 +297,33 @@ impl Said {
     }
 }
 
-fn review(repo: &Repo, id: &str, me: &Session) -> Result<Option<Said>, Refusal> {
+/// `war done` with nothing held: a plan review whose verifier outlived the
+/// call that started it, waited for until `by` and recorded. None when no
+/// plan review is running or answered. Waits as long as the call may.
+pub fn collect(repo: &Repo, me: &Session) -> Option<Reply> {
+    if !job::exists(&repo.git, LABEL) {
+        return None;
+    }
+    let by = Instant::now() + repo.wait;
+    let r = Reply::ok(None, String::new());
+    Some(match review(repo, None, me, by) {
+        Ok(None) => return None,
+        Ok(Some(said)) => said.into_reply(r),
+        Err(e) => Said::Line(format!("plan review: UNKNOWN, nothing opened: {e}")).into_reply(r),
+    })
+}
+
+/// The job label of the plan review ([`job::ready`]).
+pub const LABEL: &str = "plan";
+
+/// `id` is the document whose close ends the plan; None takes the plan's
+/// last document ([`collect`]).
+fn review(
+    repo: &Repo,
+    id: Option<&str>,
+    me: &Session,
+    by: Instant,
+) -> Result<Option<Said>, Refusal> {
     let Some(cfg) = enabled(repo) else {
         return Ok(None);
     };
@@ -321,6 +349,8 @@ fn review(repo: &Repo, id: &str, me: &Session) -> Result<Option<Said>, Refusal> 
         format!("{n} documents")
     };
     let names: Vec<&str> = members.iter().map(|m| m.id.as_str()).collect();
+    let id = id.unwrap_or(names[n - 1]).to_owned();
+    let id = id.as_str();
     let names = names.join(" ");
     let unknown = |why: &str| {
         Ok(Some(Said::Line(format!(
@@ -344,7 +374,13 @@ fn review(repo: &Repo, id: &str, me: &Session) -> Result<Option<Said>, Refusal> 
     };
     let tree = repo.git.work_tree()?;
     let diff = verify::diff(&repo.git, &base, &tree);
-    let run = verify::judge(&repo.git, &cfg, &tree, &packet(&members, &diff), 1);
+    let packet = packet(&members, &diff);
+    let start = repo.verify_start;
+    let Some(run) = job::judge(&repo.git, &cfg, &tree, &packet, 1, LABEL, start, by) else {
+        return Ok(Some(Said::Line(format!(
+            "plan review: running over {docs}; `war done` waits for its verdict"
+        ))));
+    };
     let v = &run.verdicts[0];
     let mut e = Event::new("review", id)
         .with("tree", &tree)

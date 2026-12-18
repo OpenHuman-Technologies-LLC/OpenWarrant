@@ -26,7 +26,7 @@ use rmcp::{tool, tool_router};
 use serde::Deserialize;
 
 use crate::repo::RepoError;
-use crate::v2::{Verb, envelope, exec};
+use crate::v2::{Verb, envelope, exec_via};
 use openwarrant_doc::ask::{Via, Wait};
 use openwarrant_doc::lease;
 use openwarrant_doc::verbs::{NewArgs, Reply};
@@ -265,7 +265,7 @@ impl V2Server {
     }
 
     fn answer(&self, verb: &Verb, json: bool) -> ToolResult {
-        let reply = exec(&self.root, verb);
+        let reply = exec_via(&self.root, verb, Via::Mcp);
         let mut r = if json {
             let env = envelope(verb.name(), &reply);
             let mut r = CallToolResult::structured(env.clone());
