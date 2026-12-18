@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.15] — 2026-12-18
+
 ### Changed
 
 - `war done` no longer holds its caller past the caller's limit while the blind verifier runs. It waits only as long as
