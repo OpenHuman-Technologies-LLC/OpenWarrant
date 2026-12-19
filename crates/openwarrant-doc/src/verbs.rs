@@ -618,9 +618,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     }
     let cache = PassCache::open(&repo.git)?;
     // The blind verifier (§4.3, §4.4): spawned here, by the tool, never
-    // answered by the caller.
-    let verify = crate::verify::config(&repo.config).map(|config| Verify {
-        config,
+    // answered by the caller. Its starter also detaches `run` commands.
+    let verify = Some(Verify {
+        config: crate::verify::config(&repo.config).unwrap_or(Err(crate::verify::NONE.into())),
         id: id.clone(),
         rel: o.rel.clone(),
         text: if o.foreign {
@@ -641,9 +641,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         Some(&cache),
         verify.as_ref(),
     );
-    // The verifier outlived this call's wait: nothing is recorded yet.
-    if results.iter().any(|r| r.detail == crate::eval::RUNNING) {
-        return Ok(crate::job::verifying(&repo.git, &id));
+    // Its commands or the verifier outlived this call's wait: nothing is recorded yet.
+    if let Some(r) = crate::job::verifying(&repo.git, &id, &results) {
+        return Ok(r);
     }
     for r in &results {
         let mut e = stamp(Event::new("result", &id).with("tree", &tree), me).with("key", &r.key);

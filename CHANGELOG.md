@@ -6,6 +6,17 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- `war done`'s `[done] run` commands no longer hold the caller past its limit either. They carry on detached like the
+  verifier, under the same `done.verifying` reply ("its `run` commands have run Ns"), and the next war command says
+  once when they finished. A command whose tree changed while it ran (one that writes a tracked file, or an edit made
+  meanwhile) is UNKNOWN, never PASS. In Argos 0.8 trial 3, two `war done` calls blocked 528 s and 600 s on a whole CI
+  gate run inline. Plant 431.
+- The blind verifier's packet, for a document and for the plan review, lists the assertions and `#[test]` lines the
+  change deletes and does not put back in the same file. In trial 3 an agent turned a failing `assert!` into an
+  `eprintln!` five minutes before tagging. It is a fact for the verifier to judge, not a rule. Plant 432.
+
 ## [1.0.0-alpha.15] — 2026-12-18
 
 ### Changed

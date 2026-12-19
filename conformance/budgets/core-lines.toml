@@ -71,7 +71,9 @@ budget = 1250
 target = 900
 
 ["crates/openwarrant-doc/src/verify.rs"]
-budget = 600
+# why: 600 -> 620 for `removed`, the assertions a change deletes, read from the
+# whole diff for the verifier's packet (Argos 0.8 trial 3)
+budget = 620
 
 ["crates/openwarrant-doc/src/work.rs"]
 budget = 300
@@ -108,4 +110,6 @@ target = 300
 # new 2026-12-18: a blind verifier that outlives the call that started it
 # (Argos 0.8 trial 2), kept out of verify.rs and verbs.rs
 ["crates/openwarrant-doc/src/job.rs"]
-budget = 260
+# why: 260 -> 340 for `run` commands that outlive the call too, and the job
+# kinds they share with the verifier (Argos 0.8 trial 3: `war done` blocked 600 s)
+budget = 340

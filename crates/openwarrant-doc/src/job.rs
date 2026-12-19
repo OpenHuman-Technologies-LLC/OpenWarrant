@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-//! A verifier run that outlives the call that started it (Argos 0.8 trial 2).
+//! Work that outlives the call that started it (Argos 0.8 trials 2 and 3).
 //!
-//! The blind verifier takes minutes; a harness ends a shell command after
-//! about two. So `war done` waits for the verdict only as long as its caller
-//! can, and the run carries on without it: in a detached `war hook verify`,
-//! under `<git common dir>/ow/verify-jobs/<key>/`. The key is what is judged
-//! (argv, tree, document, claim count), so asking again joins the same run, and
-//! a changed tree starts a new one. The verdict is read once and the job's
-//! directory removed; a job whose process died without a verdict is UNKNOWN
-//! for every claim, never FAIL.
+//! The blind verifier takes minutes, and so can a document's `run` commands;
+//! a harness ends a shell command after about two. So `war done` waits only
+//! as long as its caller can, and the work carries on without it: in a
+//! detached `war hook verify`, under `<git common dir>/ow/verify-jobs/<key>/`.
+//! The key is what is done (the verifier's argv or the commands, the tree, the
+//! document), so asking again joins the same job, and a changed tree starts a
+//! new one. The result is read once and the job's directory removed; a job
+//! whose process died without a result is UNKNOWN, never FAIL. Commands whose
+//! tree changed while they ran are UNKNOWN too: their exit says nothing about
+//! the tree now.
 //!
 //! The CLI hands the starter in ([`Starter`], `Repo::verify_start`); with
 //! none the run happens inside the call, as before (library tests).
@@ -41,12 +43,16 @@ fn now() -> u64 {
 /// it), whose claims, how many. Not the packet: its command results carry
 /// timings that differ from one call to the next.
 fn key(cfg: &Config, tree: &str, label: &str, n: usize) -> String {
+    let (argv, secs) = (cfg.argv.join("\0"), cfg.timeout.as_secs().to_string());
+    hash(&[&argv, tree, label, &n.to_string(), &secs])
+}
+
+fn hash(parts: &[&str]) -> String {
     let mut h = Sha256::new();
-    for part in [cfg.argv.join("\0").as_str(), tree, label, &n.to_string()] {
+    for part in parts {
         h.update(part.as_bytes());
         h.update([0]);
     }
-    h.update(cfg.timeout.as_secs().to_string());
     h.finalize()
         .iter()
         .take(12)
@@ -140,42 +146,132 @@ pub fn judge(
     let Some(start) = start else {
         return inline();
     };
-    let Ok(root) = git.local_dir(DIR) else {
-        return inline();
+    let job = serde_json::json!({
+        "kind": "verify", "argv": cfg.argv, "timeout": cfg.timeout.as_secs(), "tree": tree, "n": n,
+    });
+    let files = [("packet", packet)];
+    let got = attend(
+        git,
+        &key(cfg, tree, label, n),
+        label,
+        &job,
+        &files,
+        start,
+        deadline,
+    );
+    match got? {
+        Err(Some(why)) => Some(unknown(cfg, n, &format!("verifier {why}"))),
+        Err(None) => inline(),
+        Ok(text) => Some(
+            decode(&text, n)
+                .unwrap_or_else(|| unknown(cfg, n, "verifier job wrote an unreadable verdict")),
+        ),
+    }
+}
+
+/// One `run` command's exit in a detached job: passed, and its output.
+pub type Exit = Result<(bool, String, Duration), String>;
+
+/// What running `cmds` in `root` came to, one exit per command; None while
+/// they are still running (they carry on). Detached, over the ground's tree
+/// until `war done`'s deadline, when its verifier context has a starter;
+/// else in the call.
+pub fn commands(
+    ground: Option<&crate::eval::Ground>,
+    root: &Path,
+    cmds: &[&str],
+    limit: Duration,
+) -> Option<Vec<Exit>> {
+    let at = ground.and_then(|g| Some((g.git, g.tree?, g.verify?)));
+    let Some((git, tree, v, start)) = at.and_then(|(g, t, v)| Some((g, t, v, v.start?))) else {
+        let timed = |c: &&str| {
+            let t = Instant::now();
+            crate::eval::sh(c, root, limit, None).map(|(ok, out)| (ok, out, t.elapsed()))
+        };
+        return Some(cmds.iter().map(timed).collect());
     };
-    let dir = root.join(key(cfg, tree, label, n));
-    // A job that died without a verdict is UNKNOWN once; asking again starts anew.
+    let (label, deadline) = (v.id.as_str(), v.deadline);
+    let secs = limit.as_secs();
+    let job = serde_json::json!({
+        "kind": "commands", "cmds": cmds, "timeout": secs, "tree": tree,
+        "root": root.to_string_lossy(),
+    });
+    let k = hash(&[&cmds.join("\0"), tree, label, &secs.to_string(), "commands"]);
+    let all = |why: String| Some(cmds.iter().map(|_| Err(why.clone())).collect());
+    match attend(git, &k, label, &job, &[], start, deadline)? {
+        Err(why) => all(why.map_or_else(
+            || "could not start its job".into(),
+            |w| format!("command {w}"),
+        )),
+        Ok(text) => {
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            if v["changed"].as_bool() == Some(true) {
+                return all("the tree changed while it ran; war done runs it again".into());
+            }
+            let ran = v["ran"].as_array().filter(|a| a.len() == cmds.len());
+            let Some(ran) = ran else {
+                return all("command job wrote an unreadable result".into());
+            };
+            Some(
+                ran.iter()
+                    .map(|x| match x["ok"].as_bool() {
+                        Some(ok) => Ok((
+                            ok,
+                            x["out"].as_str().unwrap_or("").to_owned(),
+                            Duration::from_millis(x["ms"].as_u64().unwrap_or(0)),
+                        )),
+                        None => Err(x["err"].as_str().unwrap_or("no exit status").to_owned()),
+                    })
+                    .collect(),
+            )
+        }
+    }
+}
+
+/// Starts the job `k` unless it is running or answered, then waits for its
+/// result until `deadline`. None: still running. Err(None): no job could be
+/// made (run it in the call); Err(Some(why)): it ended without a result.
+#[allow(clippy::too_many_arguments)]
+fn attend(
+    git: &Git,
+    k: &str,
+    label: &str,
+    job: &serde_json::Value,
+    files: &[(&str, &str)],
+    start: Starter,
+    deadline: Instant,
+) -> Option<Result<String, Option<&'static str>>> {
+    let Ok(root) = git.local_dir(DIR) else {
+        return Some(Err(None));
+    };
+    let dir = root.join(k);
+    const DIED: &str = "job ended without a verdict";
+    // A job that died without a result is UNKNOWN once; asking again starts anew.
     if dir.join("started").exists() && !dir.join("result").exists() && !running(&dir) {
         let _ = std::fs::remove_dir_all(&dir);
-        return Some(unknown(cfg, n, "verifier job ended without a verdict"));
+        return Some(Err(Some(DIED)));
     }
     if !dir.join("result").exists() && !running(&dir) {
-        let job = serde_json::json!({
-            "argv": cfg.argv, "timeout": cfg.timeout.as_secs(), "tree": tree, "n": n,
-        });
         let _ = std::fs::remove_dir_all(&dir);
         let made = std::fs::create_dir_all(&dir)
-            .and_then(|()| write(&dir, "packet", packet))
+            .and_then(|()| files.iter().try_for_each(|(n, t)| write(&dir, n, t)))
             .and_then(|()| write(&dir, "label", label))
             .and_then(|()| write(&dir, "job.json", &job.to_string()))
             .and_then(|()| write(&dir, "started", &now().to_string()))
             .and_then(|()| start(&dir));
         if made.is_err() {
             let _ = std::fs::remove_dir_all(&dir);
-            return inline();
+            return Some(Err(None));
         }
     }
     loop {
         if let Some(text) = read(&dir, "result") {
             let _ = std::fs::remove_dir_all(&dir);
-            return Some(
-                decode(&text, n)
-                    .unwrap_or_else(|| unknown(cfg, n, "verifier job wrote an unreadable verdict")),
-            );
+            return Some(Ok(text));
         }
         if !running(&dir) {
             let _ = std::fs::remove_dir_all(&dir);
-            return Some(unknown(cfg, n, "verifier job ended without a verdict"));
+            return Some(Err(Some(DIED)));
         }
         if Instant::now() >= deadline {
             return None;
@@ -191,19 +287,31 @@ pub fn exists(git: &Git, label: &str) -> bool {
     })
 }
 
-/// `war done`'s reply while `id`'s verifier is still running: exit 2,
-/// nothing recorded.
-pub fn verifying(git: &Git, id: &str) -> crate::verbs::Reply {
+/// `war done`'s reply while `id`'s `run` commands or verifier are still
+/// running: exit 2, nothing recorded. None when nothing is.
+pub fn verifying(
+    git: &Git,
+    id: &str,
+    results: &[crate::CondResult],
+) -> Option<crate::verbs::Reply> {
+    let running = |d: &str| results.iter().any(|r| r.detail == d);
+    let what = if running(crate::eval::RUNNING_CMDS) {
+        "its `run` commands have run"
+    } else if running(crate::eval::RUNNING) {
+        "the blind verifier has run"
+    } else {
+        return None;
+    };
     let secs = running_for(git, id).unwrap_or(0);
-    crate::verbs::Reply::not(
+    Some(crate::verbs::Reply::not(
         2,
         "done.verifying",
         Some(id),
         format!(
-            "done.verifying: {id}: the blind verifier has run {secs}s and carries on without you.\n\
+            "done.verifying: {id}: {what} {secs}s and carries on without you.\n\
              `war done {id}` waits for its verdict; your next war command says when it is in.\n"
         ),
-    )
+    ))
 }
 
 /// How long the job for `label` has run, in seconds, when one is running.
@@ -231,8 +339,9 @@ fn jobs(git: &Git) -> Vec<PathBuf> {
 }
 
 /// The labels of jobs that finished since they were last reported, each
-/// reported once; stale jobs are removed.
-pub fn ready(git: &Git) -> Vec<String> {
+/// reported once, with whether the job ran `run` commands (else the
+/// verifier); stale jobs are removed.
+pub fn ready(git: &Git) -> Vec<(String, bool)> {
     let mut out = vec![];
     for d in jobs(git) {
         let started = read(&d, "started").and_then(|s| s.trim().parse::<u64>().ok());
@@ -242,7 +351,8 @@ pub fn ready(git: &Git) -> Vec<String> {
         }
         if d.join("result").exists() && !d.join("told").exists() {
             let _ = write(&d, "told", "");
-            out.extend(read(&d, "label"));
+            let cmds = read(&d, "job.json").is_some_and(|j| j.contains(r#""kind":"commands""#));
+            out.extend(read(&d, "label").map(|l| (l, cmds)));
         }
     }
     out.sort();
@@ -255,6 +365,9 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
     write(dir, "pid", &std::process::id().to_string()).map_err(|e| e.to_string())?;
     let job: serde_json::Value = serde_json::from_str(&read(dir, "job.json").ok_or("no job.json")?)
         .map_err(|e| e.to_string())?;
+    if job["kind"] == "commands" {
+        return run_commands(dir, &job);
+    }
     let argv: Vec<String> = job["argv"]
         .as_array()
         .ok_or("no argv")?
@@ -270,6 +383,27 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
     let packet = read(dir, "packet").ok_or("no packet")?;
     let run = verify::judge(git, &cfg, tree, &packet, n);
     write(dir, "result", &encode(&run)).map_err(|e| e.to_string())
+}
+
+/// A `commands` job: each command in the job's root, in order, under its
+/// timeout; then whether the tree is still the one they ran over.
+fn run_commands(dir: &Path, job: &serde_json::Value) -> Result<(), String> {
+    let root = Path::new(job["root"].as_str().ok_or("no root")?);
+    let limit = Duration::from_secs(job["timeout"].as_u64().unwrap_or(600));
+    let mut ran = vec![];
+    for cmd in job["cmds"].as_array().ok_or("no cmds")? {
+        let started = Instant::now();
+        let exit = crate::eval::sh(cmd.as_str().unwrap_or("false"), root, limit, None);
+        let ms = started.elapsed().as_millis() as u64;
+        ran.push(match exit {
+            Ok((ok, out)) => serde_json::json!({"ok": ok, "out": out, "ms": ms}),
+            Err(e) => serde_json::json!({"err": e, "ms": ms}),
+        });
+    }
+    let now = Git::new(root).work_tree().ok();
+    let changed = now.as_deref() != job["tree"].as_str();
+    let result = serde_json::json!({"changed": changed, "ran": ran});
+    write(dir, "result", &result.to_string()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

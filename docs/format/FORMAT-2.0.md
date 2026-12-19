@@ -375,7 +375,7 @@ Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, 
 | `[signers]` | §9.1 |
 | `[ci]` | local commands standing in for named CI checks |
 | `[questions]` | §10.2 |
-| `[verify]` | the blind verifier (§4.4.1): `argv`, the command, and `timeout` in seconds (default 600; a document's own `timeout`, §4.8, wins). Tool behaviour, informative: the reference tool's `war done` waits for the verifier only as long as its caller may (a harness ends a shell call after about two minutes); then the verifier carries on detached and `war done` again records its verdict. `war init` and `war upgrade` write a default when a harness CLI is on PATH. |
+| `[verify]` | the blind verifier (§4.4.1): `argv`, the command, and `timeout` in seconds (default 600; a document's own `timeout`, §4.8, wins). Tool behaviour, informative: the reference tool's `war done` waits for its `run` commands and the verifier only as long as its caller may (a harness ends a shell call after about two minutes); then they carry on detached and `war done` again records their result. Its packet lists the assertions and tests the change deletes. `war init` and `war upgrade` write a default when a harness CLI is on PATH. |
 | `[plan]` | `review`: the plan review, tool behaviour and informative (below). Default on whenever `[verify]` is configured; `review = false` turns it off. |
 | `[defaults]` | header defaults by path or `kind` (`[defaults."releases/**"] done.sign = ["owner"]`). A document's own header wins. |
 | `[standing]` | conditions waived for paths or kinds (`[standing."docs/**"] start = {}`). Changing it requires a signature. |
