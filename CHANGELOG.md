@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.16] — 2026-12-19
+
 ### Changed
 
 - `war done`'s `[done] run` commands no longer hold the caller past its limit either. They carry on detached like the
