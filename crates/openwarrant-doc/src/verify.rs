@@ -374,6 +374,50 @@ pub fn packet(
     p
 }
 
+/// The assertions and tests the change from `base` to `tree` deletes and
+/// does not put back in the same file, as a packet section ("" when none):
+/// a fact for the verifier, read from the whole diff, not the capped one.
+pub fn removed(git: &Git, base: &str, tree: &str) -> String {
+    let args = [
+        "diff",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-renames",
+        base,
+        tree,
+    ];
+    let Ok(out) = git.output(&args, None) else {
+        return String::new();
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let (mut file, mut gone, mut added) = ("", vec![], vec![]);
+    for line in text.lines() {
+        if let Some(f) = line.strip_prefix("+++ ") {
+            file = f.strip_prefix("b/").unwrap_or(f);
+        } else if let Some(l) = line.strip_prefix('-').filter(|_| !line.starts_with("---")) {
+            let t = l.trim();
+            if t.to_lowercase().contains("assert") || t.starts_with("#[test]") {
+                gone.push((file, t));
+            }
+        } else if let Some(l) = line.strip_prefix('+').filter(|_| !line.starts_with("+++")) {
+            added.push((file, l.trim()));
+        }
+    }
+    gone.retain(|g| !added.contains(g));
+    if gone.is_empty() {
+        return String::new();
+    }
+    let mut p = String::from("\n## Assertions and tests this change deletes\n\n");
+    for (f, t) in gone.iter().take(20) {
+        let _ = writeln!(p, "- {f}: `{}`", one_line(t, 160));
+    }
+    if gone.len() > 20 {
+        let _ = writeln!(p, "- and {} more", gone.len() - 20);
+    }
+    p
+}
+
 /// `s` on one line, control characters as spaces, at most `n` characters.
 pub fn one_line(s: &str, n: usize) -> String {
     let s: String = s

@@ -127,8 +127,8 @@ pub struct Ground<'a> {
     /// False derives state without running anything: a command with no
     /// reusable PASS is UNKNOWN.
     pub rerun: bool,
-    /// The blind verifier and what its packet carries; None when
-    /// `[verify]` is not configured.
+    /// The blind verifier and what its packet carries (`war done`). Its
+    /// starter and deadline also detach `run` commands ([`RUNNING_CMDS`]).
     pub verify: Option<&'a Verify>,
 }
 
@@ -144,7 +144,8 @@ pub struct Verify {
     pub text: String,
     /// What the diff starts from: the take's base tree or commit.
     pub base: String,
-    /// Starts the verifier detached ([`crate::job`]); None runs it in the call.
+    /// Starts the verifier and `run` commands detached ([`crate::job`]);
+    /// None runs them in the call.
     pub start: Option<crate::job::Starter>,
     /// When the call stops waiting for a detached verifier: its claims are
     /// then [`RUNNING`] and the run carries on.
@@ -191,9 +192,12 @@ impl Evaluator<'_> {
                 .unwrap_or_else(|| vec![value]);
             match kind.as_str() {
                 "pin" | "timeout" => {}
-                "run" => items.iter().enumerate().for_each(|(i, v)| {
-                    push(at(Some(i)), text(v), self.run(v.as_str(), limit), None)
-                }),
+                "run" => {
+                    let cmds: Vec<Option<&str>> = items.iter().map(|v| v.as_str()).collect();
+                    for (i, (v, e)) in items.iter().zip(self.runs(&cmds, limit)).enumerate() {
+                        push(at(Some(i)), text(v), e, None);
+                    }
+                }
                 "bench" => items.iter().enumerate().for_each(|(i, v)| {
                     push(at(Some(i)), field(v, "metric"), self.bench(v, limit), None)
                 }),
@@ -335,7 +339,7 @@ impl Evaluator<'_> {
             return;
         }
         let results: Vec<CondResult> = out.iter().filter(|r| !is_pending(r)).cloned().collect();
-        let diff = verify::diff(g.git, &v.base, tree);
+        let diff = verify::diff(g.git, &v.base, tree) + &verify::removed(g.git, &v.base, tree);
         let packet = verify::packet(&v.id, &v.rel, &v.text, &diff, &results, pending);
         let mut cfg = cfg.clone();
         cfg.timeout = timeout.unwrap_or(cfg.timeout);
@@ -373,47 +377,57 @@ impl Evaluator<'_> {
         }
     }
 
-    fn run(&self, cmd: Option<&str>, limit: Duration) -> Eval {
-        let Some(cmd) = cmd else {
-            return unknown("not a command");
+    /// Every `run` command, each not already PASS for this tree: detached
+    /// when `war done` can wait no longer than its caller, else in the call.
+    fn runs(&self, cmds: &[Option<&str>], limit: Duration) -> Vec<Eval> {
+        let g = self.ground.as_ref();
+        let reuse = g.and_then(|g| Some((g.cache?, g.tree?, g.rerun)));
+        let hit = |c: &str| reuse.is_some_and(|(cache, tree, _)| cache.hit(c, tree));
+        let todo: Vec<&str> = cmds.iter().flatten().copied().filter(|c| !hit(c)).collect();
+        let exits = if todo.is_empty() || reuse.is_some_and(|r| !r.2) {
+            Some(vec![])
+        } else {
+            crate::job::commands(g, self.root, &todo, limit)
         };
-        let reuse = self
-            .ground
-            .as_ref()
-            .and_then(|g| Some((g.cache?, g.tree?, g.rerun)));
-        if let Some((cache, tree, rerun)) = reuse {
-            if cache.hit(cmd, tree) {
-                return (Outcome::Pass, format!("{cmd}: cached"), None);
-            }
-            if !rerun {
-                return unknown(&format!("{cmd}: no PASS for this tree, not rerun"));
-            }
-        }
-        let started = Instant::now();
-        let ran = |output: String| {
-            let took = started.elapsed();
-            Some(Ran {
-                took,
-                output: output.into_bytes(),
-            })
-        };
-        match sh(cmd, self.root, limit, None) {
-            Ok((true, out)) => {
-                if let Some((cache, tree, _)) = reuse {
-                    cache.store(cmd, tree);
+        cmds.iter()
+            .map(|c| {
+                let Some(c) = *c else {
+                    return unknown("not a command");
+                };
+                let Some(i) = todo.iter().position(|t| *t == c) else {
+                    return (Outcome::Pass, format!("{c}: cached"), None);
+                };
+                let Some(exits) = &exits else {
+                    return unknown(RUNNING_CMDS);
+                };
+                let Some(exit) = exits.get(i) else {
+                    return unknown(&format!("{c}: no PASS for this tree, not rerun"));
+                };
+                match exit.clone() {
+                    Ok((ok, out, took)) => {
+                        let ran = Some(Ran {
+                            took,
+                            output: out.into_bytes(),
+                        });
+                        if !ok {
+                            return (Outcome::Fail, format!("{c}: nonzero exit"), ran);
+                        }
+                        if let Some((cache, tree, _)) = reuse {
+                            cache.store(c, tree);
+                        }
+                        (Outcome::Pass, format!("{c}: exit 0"), ran)
+                    }
+                    Err(e) => unknown(&format!("{c}: {e}")),
                 }
-                (Outcome::Pass, format!("{cmd}: exit 0"), ran(out))
-            }
-            Ok((false, out)) => (Outcome::Fail, format!("{cmd}: nonzero exit"), ran(out)),
-            Err(e) => unknown(&format!("{cmd}: {e}")),
-        }
+            })
+            .collect()
     }
 
     fn prove(&self, v: &Value, claim: &Claim, limit: Duration) -> (Eval, Option<&'static str>) {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k)).and_then(Value::as_str);
         match (field("cmd"), field("agent")) {
-            (Some(cmd), None) => (self.run(Some(cmd), limit), None),
+            (Some(cmd), None) => (self.runs(&[Some(cmd)], limit).remove(0), None),
             (None, Some(_)) => match self.agent(claim) {
                 None => (unknown(PENDING), None),
                 // No verifier: the session at hand is all there is, and the
@@ -485,6 +499,8 @@ pub fn phase_timeout(t: &toml::Table) -> Option<Duration> {
 const PENDING: &str = "awaiting the blind verifier";
 /// A claim whose verifier was still running when the call stopped waiting.
 pub const RUNNING: &str = "the blind verifier is still running";
+/// A `run` command's detail while its detached job carries on.
+pub const RUNNING_CMDS: &str = "still running without you";
 
 fn unknown(why: &str) -> Eval {
     (Outcome::Unknown, why.to_owned(), None)

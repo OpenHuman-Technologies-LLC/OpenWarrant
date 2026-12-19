@@ -342,12 +342,14 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         }
     }
     // A verifier that finished after its call stopped waiting: said once.
-    for label in openwarrant_doc::job::ready(&repo.git) {
+    for (label, cmds) in openwarrant_doc::job::ready(&repo.git) {
         if !reply.text.ends_with('\n') && !reply.text.is_empty() {
             reply.text.push('\n');
         }
         let line = if label == openwarrant_doc::plan::LABEL {
             "plan review: the verifier has answered; `war done` records it\n".to_owned()
+        } else if cmds {
+            format!("{label}: its `run` commands have finished; `war done {label}` records them\n")
         } else {
             format!("{label}: the verifier has answered; `war done {label}` records it\n")
         };

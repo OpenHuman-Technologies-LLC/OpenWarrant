@@ -373,7 +373,7 @@ fn review(
         return unknown("no document of the plan records where it was taken");
     };
     let tree = repo.git.work_tree()?;
-    let diff = verify::diff(&repo.git, &base, &tree);
+    let diff = verify::diff(&repo.git, &base, &tree) + &verify::removed(&repo.git, &base, &tree);
     let packet = packet(&members, &diff);
     let start = repo.verify_start;
     let Some(run) = job::judge(&repo.git, &cfg, &tree, &packet, 1, LABEL, start, by) else {
