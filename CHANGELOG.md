@@ -6,6 +6,13 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A repeat `war take`, `ls` or `log` that would say `unchanged (<digest>)` now says how to see it again
+  (`ask again or --full reprints`), and a session that asks again right after `unchanged` is given the whole text.
+  In Argos 0.8 trial 4 an agent cut its first `war take` short with `| head -5`; every take, ls and log after that was
+  `unchanged`, and it looped for 3h37m without reading its document. Plant 433.
+
 ## [1.0.0-alpha.16] — 2026-12-19
 
 ### Changed
