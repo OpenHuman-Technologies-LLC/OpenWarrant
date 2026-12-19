@@ -266,7 +266,8 @@ impl Verb {
 }
 
 /// Run one verb in the repository at `root`. A repeat `take`, `ls` or
-/// `log` whose bytes did not change says `unchanged (<digest>)` instead.
+/// `log` whose bytes did not change says `unchanged (<digest>)` instead; asking
+/// again right after that reprints.
 pub fn exec(root: &Path, verb: &Verb) -> Reply {
     exec_via(root, verb, openwarrant_doc::ask::Via::Shell)
 }

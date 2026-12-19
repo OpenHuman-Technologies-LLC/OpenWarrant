@@ -4,7 +4,7 @@
 #
 # Each claim beside its refusal:
 # - Within one session, a repeat `take`, `ls` or `log` whose bytes did not
-#   change is one line, `unchanged (<8 hex>)`. Refused: `--full` reprints;
+#   change is one line, `unchanged (<8 hex>): ...`. Refused: `--full` reprints;
 #   another session is given everything; with no session identity the repeat
 #   is the full answer; a change in state reprints.
 # - `war ls` ends with exactly one `next:` line naming the next ready
@@ -34,7 +34,7 @@ else
     f2_fail "ls ends with one next: line" "exit $L401_LS1_RC: $L401_LS1"
 fi
 
-if [[ "$L401_LS2" =~ ^unchanged\ \([0-9a-f]{8}\)$ ]]; then
+if [[ "$L401_LS2" =~ ^unchanged\ \([0-9a-f]{8}\):\  ]]; then
     f2_ok "a repeat ls says unchanged" "'$L401_LS2'"
 else
     f2_fail "a repeat ls says unchanged" "'$L401_LS2'"
@@ -53,7 +53,7 @@ fi
 f2 "$R" s1 take "$L401_A"; L401_T1=$F2_OUT; L401_T1_RC=$F2_RC
 f2 "$R" s1 take "$L401_A"; L401_T2=$F2_OUT
 f2 "$R" s1 ls; L401_LS3=$F2_OUT
-if [[ $L401_T1_RC == 0 && "$L401_T1" == "$L401_A taken: Write the changelog"* && "$L401_T2" =~ ^unchanged\ \([0-9a-f]{8}\)$ \
+if [[ $L401_T1_RC == 0 && "$L401_T1" == "$L401_A taken: Write the changelog"* && "$L401_T2" =~ ^unchanged\ \([0-9a-f]{8}\):\  \
     && "$L401_LS3" == *"$L401_A taken: Write the changelog"* && "$(tail -1 <<<"$L401_LS3")" == "next: nothing ready" ]]; then
     f2_ok "a repeat take; a state change reprints" "take then '$L401_T2'; ls reprinted with '$(tail -1 <<<"$L401_LS3")'"
 else
@@ -68,7 +68,7 @@ f2 "$R" s1 log; L401_L2=$F2_OUT
 f2 "$R" s1 take "$L401_B"; f2 "$R" s1 done "$L401_B"
 f2 "$R" s1 log; L401_L3=$F2_OUT
 if [[ "$L401_DONE" == "$L401_A done" && "$(tail -1 <<<"$L401_LS4")" == "next: war take $L401_B (Publish the release)" \
-    && "$L401_L1" == "$L401_A done: Write the changelog" && "$L401_L2" =~ ^unchanged\ \([0-9a-f]{8}\)$ \
+    && "$L401_L1" == "$L401_A done: Write the changelog" && "$L401_L2" =~ ^unchanged\ \([0-9a-f]{8}\):\  \
     && "$L401_L3" == *"$L401_B done: Publish the release"* ]]; then
     f2_ok "next follows after; log repeats" "after $L401_A: '$(tail -1 <<<"$L401_LS4")'; log '$L401_L2', then reprinted"
 else

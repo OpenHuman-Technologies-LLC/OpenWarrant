@@ -1220,7 +1220,11 @@ pub fn identity(s: &Session) -> Option<String> {
 
 /// `text`, or `unchanged (<digest8>)` when this session was given exactly
 /// these bytes under `key` in this checkout the last time it asked. `full`
-/// reprints. The record is digests only, under `<common git dir>/ow/seen/`.
+/// reprints, and so does asking again right after an `unchanged`: a session
+/// that asks twice did not get it (its first copy may have been cut short),
+/// so no loop of `unchanged` can form. The record is digests only, under
+/// `<common git dir>/ow/seen/`; a digest ending in `!` was last answered
+/// `unchanged`.
 pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> String {
     let Some(path) = seen_path(repo, me) else {
         return text.to_owned();
@@ -1232,16 +1236,16 @@ pub fn repeat(repo: &Repo, me: &Session, key: &str, text: &str, full: bool) -> S
         .filter_map(|l| l.split_once('\t'))
         .map(|(k, d)| (k.to_owned(), d.to_owned()))
         .collect();
-    let same = kept.iter().any(|(k, d)| k == key && *d == digest);
+    let short = !full && kept.iter().any(|(k, d)| k == key && *d == digest);
     kept.retain(|(k, _)| k != key);
-    kept.push((key.to_owned(), digest.clone()));
+    let mark = if short { "!" } else { "" };
+    kept.push((key.to_owned(), format!("{digest}{mark}")));
     let body: String = kept.iter().map(|(k, d)| format!("{k}\t{d}\n")).collect();
     let _ = std::fs::write(&path, body);
-    if same && !full {
-        format!("unchanged ({digest})\n")
-    } else {
-        text.to_owned()
+    if !short {
+        return text.to_owned();
     }
+    format!("unchanged ({digest}): given to this session already; ask again or --full reprints\n")
 }
 
 /// The file [`repeat`] keeps for `me` in this checkout, or None: no

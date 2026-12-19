@@ -262,7 +262,16 @@ fn ls_ends_with_next_and_a_repeat_is_unchanged_for_one_session_only() {
     let first = verbs::repeat(&repo, &me, "ls", &ls.text, false);
     let second = verbs::repeat(&repo, &me, "ls", &ls.text, false);
     assert_eq!(first, ls.text);
-    assert!(second.starts_with("unchanged (") && second.len() == "unchanged (12345678)\n".len());
+    assert!(
+        second.starts_with("unchanged (") && second.contains("--full reprints"),
+        "{second}"
+    );
+    assert_eq!(
+        verbs::repeat(&repo, &me, "ls", &ls.text, false),
+        ls.text,
+        "asking again right after `unchanged` reprints"
+    );
+    assert!(verbs::repeat(&repo, &me, "ls", &ls.text, false).starts_with("unchanged ("));
     assert_eq!(
         verbs::repeat(&repo, &me, "ls", &ls.text, true),
         ls.text,
@@ -551,6 +560,11 @@ fn forgetting_makes_the_next_repeat_print_in_full() {
     verbs::repeat(&repo, &me, "ls", "listing\n", false);
     assert!(verbs::repeat(&repo, &me, "ls", "listing\n", false).starts_with("unchanged ("));
     verbs::forget(&repo, &session("s2"));
+    assert_eq!(
+        verbs::repeat(&repo, &me, "ls", "listing\n", false),
+        "listing\n",
+        "asked again right after `unchanged`"
+    );
     assert!(
         verbs::repeat(&repo, &me, "ls", "listing\n", false).starts_with("unchanged ("),
         "another session's forget leaves this one's record"
