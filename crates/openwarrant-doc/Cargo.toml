@@ -21,5 +21,5 @@ sha2 = { workspace = true }
 # Header writes keep comments and key order (§3.3). This version is already
 # in Cargo.lock (through toml 0.8); writing adds one small crate, toml_write
 # (MIT OR Apache-2.0, the same authors).
-toml_edit = "=0.22.27"
+toml_edit = "=0.25.21"
 
