@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.17] — 2026-12-19
+
 ### Fixed
 
 - A repeat `war take`, `ls` or `log` that would say `unchanged (<digest>)` now says how to see it again
