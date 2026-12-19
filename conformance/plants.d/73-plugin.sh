@@ -124,6 +124,8 @@ pl_claude plant-s1 ls
 PL_LS1=$PL_OUT
 pl_claude plant-s1 ls
 PL_LS2=$PL_OUT
+pl_claude plant-s1 ls   # asked again right after `unchanged`: in full (plant 433)
+PL_LS2B=$PL_OUT
 pl_load "$PL_R" plant-other compact
 pl_claude plant-s1 ls
 PL_LS3=$PL_OUT
@@ -131,7 +133,7 @@ pl_load "$PL_R" plant-s1 compact
 PL_COMPACT=$PL_OUT
 pl_claude plant-s1 ls
 PL_LS4=$PL_OUT
-if [[ $PL_LS1 == *"$PL_ID"* && $PL_LS2 == "unchanged ("* && $PL_LS3 == "unchanged ("* \
+if [[ $PL_LS1 == *"$PL_ID"* && $PL_LS2 == "unchanged ("* && $PL_LS2B == "$PL_LS1" && $PL_LS3 == "unchanged ("* \
     && $PL_COMPACT == *"holds $PL_ID"* && $PL_LS4 == "$PL_LS1" ]]; then
     pl_ok "compaction reloads and forgets" "the brief again; war ls in full; another session's compact left it"
 else
