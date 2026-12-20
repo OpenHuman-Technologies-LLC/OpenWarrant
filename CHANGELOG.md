@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.18] — 2026-12-19
+
 ### Added
 
 - `war run <id>`: one document worked by a fresh agent session, in its own worktree, under its own session id. It
