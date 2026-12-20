@@ -67,7 +67,9 @@ budget = 170
 # path, a path in another tree, a build output, a link inside a code span) and
 # a code span named by its suffix; without them every repository with a past
 # fails its first `war check`
-budget = 420
+# why: 420 -> 425 for the paths an open document owns, which are its to write
+# and not stale before it writes them (Argos 0.8 trial 4)
+budget = 425
 
 ["crates/openwarrant-doc/src/sign.rs"]
 budget = 300

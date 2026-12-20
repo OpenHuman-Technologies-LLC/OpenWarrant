@@ -30,6 +30,9 @@ Notable changes to OpenWarrant. Format loosely follows
   took the work at (`ext.take.head:` on `started`); work taken before this falls back to the whole change. In Argos 0.8
   trial 4 the gate document was refused `limits.outside-owns` on a fix document's merged files, and the agent dropped
   and recreated it twice (about 13M tokens). Plant 434.
+- `war check` no longer calls a missing path stale while a document not yet closed owns it (exactly or by glob); once
+  that document closes without writing it, the reference is stale again. In trial 4 the plan named the gate's report
+  before the gate document wrote it, and the refusal cost a plan rewrite. Plant 436.
 
 ## [1.0.0-alpha.17] — 2026-12-19
 

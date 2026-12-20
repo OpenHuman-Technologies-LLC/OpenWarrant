@@ -29,7 +29,7 @@
 
 use crate::verbs::Reply;
 use crate::work::Repo;
-use crate::{Doc, Refusal, str_list, valid_id};
+use crate::{Doc, Refusal, path_in, str_list, valid_id};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
@@ -349,9 +349,11 @@ pub fn stale(root: &Path, files: &[String], tracked: &[String]) -> (Vec<Stale>, 
     (out, count)
 }
 
-/// `out` without the missing files git ignores: build outputs, which exist
-/// only after a build.
-fn built(repo: &Repo, mut out: Vec<Stale>) -> Result<Vec<Stale>, Refusal> {
+/// `out` without the missing files git ignores (build outputs, which exist
+/// only after a build) and those `owned` names: what a document not yet
+/// closed owns is its to write (Argos 0.8 trial 4: a plan named the gate's
+/// report before the gate wrote it).
+fn built(repo: &Repo, mut out: Vec<Stale>, owned: &[&str]) -> Result<Vec<Stale>, Refusal> {
     let paths = |s: &Stale| {
         let p = split(&s.target, true).0;
         let dir = Path::new(&s.file).parent().unwrap_or(Path::new(""));
@@ -365,7 +367,8 @@ fn built(repo: &Repo, mut out: Vec<Stale>) -> Result<Vec<Stale>, Refusal> {
         .collect();
     let ignored =
         crate::history::ignored(repo, &gone.iter().map(String::as_str).collect::<Vec<_>>())?;
-    out.retain(|s| s.why != "no such file" || !paths(s).iter().any(|p| ignored.contains(p)));
+    let kept = |p: &String| !ignored.contains(p) && !owned.iter().any(|g| path_in(g, p));
+    out.retain(|s| s.why != "no such file" || paths(s).iter().all(kept));
     Ok(out)
 }
 
@@ -375,10 +378,12 @@ pub type More = fn(&Repo, &[String]) -> (Vec<Stale>, usize);
 
 /// The stale references in the tracked markdown and in `docs` (documents
 /// read from elsewhere), how many references were read, and how many files
-/// were left out as history, generated or vendored.
+/// were left out as history, generated or vendored. A missing path an
+/// `owned` glob matches is not stale.
 pub fn found(
     repo: &Repo,
     docs: &[&str],
+    owned: &[&str],
     more: Option<More>,
 ) -> Result<(Vec<Stale>, usize, usize), Refusal> {
     let tracked = repo.tracked(&[])?;
@@ -400,7 +405,7 @@ pub fn found(
         out.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         count += read;
     }
-    Ok((built(repo, out)?, count, left))
+    Ok((built(repo, out, owned)?, count, left))
 }
 
 /// `war check`: documents, then references unless `refs` is false.
@@ -434,7 +439,8 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
                 .filter(|o| o.here && !o.foreign)
                 .map(|o| o.rel.as_str())
                 .collect();
-            found(repo, &here, more)?
+            let owned: Vec<&str> = open.iter().flat_map(|o| o.doc.owns()).collect();
+            found(repo, &here, &owned, more)?
         } else {
             (vec![], 0, 0)
         };
