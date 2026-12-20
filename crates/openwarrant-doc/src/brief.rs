@@ -76,3 +76,15 @@ fn fit(text: String, budget: usize, rel: &str) -> String {
     let at = text[..at].rfind('\n').map_or(at, |i| i + 1);
     format!("{}{tail}", &text[..at])
 }
+
+/// The agent block (at most 6 lines, markers included), between the markers
+/// 1.x uses in `AGENTS.md`. Its facts are the ones an agent otherwise probes
+/// for (Argos 0.8 trial 4: 14 steps in a throwaway clone): what `war done`
+/// compares, where a worktree take puts the work, and that `war run` exists.
+pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
+Work items are `work/*.md` (OpenWarrant 2.0), via `war`: `ls`, `take <id> [--worktree]`, `run <id>`,
+`new \"<title>\" --owns <glob> --done \"<test>\"`, `done`, `drop <id> \"<why>\"`.
+`war done` checks the change since the take; it refuses changes outside `owns`, and a worker's own verdict.
+`war run <id>`: one document, a fresh agent session, its own worktree.
+<!-- openwarrant:end -->
+";

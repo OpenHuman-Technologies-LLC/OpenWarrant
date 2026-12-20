@@ -1268,14 +1268,7 @@ pub fn forget(repo: &Repo, me: &Session) {
 
 // ── init --format 2 ────────────────────────────────────────────────────────
 
-/// The agent block (at most 6 lines, markers included), between the markers
-/// 1.x uses in `AGENTS.md`.
-pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
-Work items are `work/*.md` (OpenWarrant 2.0), handled by the `war` CLI: `ls`, `take <id>`,
-`new \"<title>\" --owns <glob> --done \"<test>\"`, `done`, `drop <id> \"<why>\"`.
-`war done` runs the checks; it refuses changes outside `owns`, and a worker's own verdict.
-<!-- openwarrant:end -->
-";
+pub use crate::brief::AGENT_BLOCK;
 
 const BEGIN: &str = "<!-- openwarrant:begin -->";
 const END: &str = "<!-- openwarrant:end -->";

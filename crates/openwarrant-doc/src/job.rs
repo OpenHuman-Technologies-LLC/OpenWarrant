@@ -251,18 +251,12 @@ fn attend(
         let _ = std::fs::remove_dir_all(&dir);
         return Some(Err(Some(DIED)));
     }
-    if !dir.join("result").exists() && !running(&dir) {
+    if !dir.join("result").exists()
+        && !running(&dir)
+        && make(&dir, label, job, files, start).is_err()
+    {
         let _ = std::fs::remove_dir_all(&dir);
-        let made = std::fs::create_dir_all(&dir)
-            .and_then(|()| files.iter().try_for_each(|(n, t)| write(&dir, n, t)))
-            .and_then(|()| write(&dir, "label", label))
-            .and_then(|()| write(&dir, "job.json", &job.to_string()))
-            .and_then(|()| write(&dir, "started", &now().to_string()))
-            .and_then(|()| start(&dir));
-        if made.is_err() {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Some(Err(None));
-        }
+        return Some(Err(None));
     }
     loop {
         if let Some(text) = read(&dir, "result") {
@@ -278,6 +272,40 @@ fn attend(
         }
         std::thread::sleep(POLL);
     }
+}
+
+/// A fresh job in `dir`, started: its files, label, `job.json` and start time.
+fn make(
+    dir: &Path,
+    label: &str,
+    job: &serde_json::Value,
+    files: &[(&str, &str)],
+    start: Starter,
+) -> std::io::Result<()> {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir)?;
+    files.iter().try_for_each(|(n, t)| write(dir, n, t))?;
+    write(dir, "label", label)?;
+    write(dir, "job.json", &job.to_string())?;
+    write(dir, "started", &now().to_string())?;
+    start(dir)
+}
+
+/// Starts the detached job keyed by `parts` (`war run`'s), unless one is still
+/// running; it is not waited on.
+pub fn detach(
+    git: &Git,
+    parts: &[&str],
+    label: &str,
+    job: &serde_json::Value,
+    files: &[(&str, &str)],
+    start: Starter,
+) -> Result<(), String> {
+    let dir = git.local_dir(DIR).map_err(|r| r.detail)?.join(hash(parts));
+    if running(&dir) && !dir.join("result").exists() {
+        return Err("it is still running".into());
+    }
+    make(&dir, label, job, files, start).map_err(|e| e.to_string())
 }
 
 /// A job for `label` is running, or has a verdict nobody has read.
@@ -339,9 +367,9 @@ fn jobs(git: &Git) -> Vec<PathBuf> {
 }
 
 /// The labels of jobs that finished since they were last reported, each
-/// reported once, with whether the job ran `run` commands (else the
-/// verifier); stale jobs are removed.
-pub fn ready(git: &Git) -> Vec<(String, bool)> {
+/// reported once, with the job's kind (`verify`, `commands` or `run`); stale
+/// jobs are removed.
+pub fn ready(git: &Git) -> Vec<(String, String)> {
     let mut out = vec![];
     for d in jobs(git) {
         let started = read(&d, "started").and_then(|s| s.trim().parse::<u64>().ok());
@@ -351,8 +379,10 @@ pub fn ready(git: &Git) -> Vec<(String, bool)> {
         }
         if d.join("result").exists() && !d.join("told").exists() {
             let _ = write(&d, "told", "");
-            let cmds = read(&d, "job.json").is_some_and(|j| j.contains(r#""kind":"commands""#));
-            out.extend(read(&d, "label").map(|l| (l, cmds)));
+            let job = read(&d, "job.json").unwrap_or_default();
+            let kind = serde_json::from_str::<serde_json::Value>(&job).unwrap_or_default();
+            let kind = kind["kind"].as_str().unwrap_or("verify").to_owned();
+            out.extend(read(&d, "label").map(|l| (l, kind)));
         }
     }
     out.sort();
@@ -367,6 +397,10 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if job["kind"] == "commands" {
         return run_commands(dir, &job);
+    }
+    if job["kind"] == "run" {
+        let ended = crate::run::work(git, &job, &read(dir, "packet").unwrap_or_default())?;
+        return write(dir, "result", &ended).map_err(|e| e.to_string());
     }
     let argv: Vec<String> = job["argv"]
         .as_array()

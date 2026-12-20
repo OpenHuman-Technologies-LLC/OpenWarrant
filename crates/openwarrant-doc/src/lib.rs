@@ -29,6 +29,7 @@ pub mod lease;
 pub mod plan;
 pub mod record;
 pub mod refs;
+pub mod run;
 pub mod sign;
 pub mod usage;
 pub mod verbs;

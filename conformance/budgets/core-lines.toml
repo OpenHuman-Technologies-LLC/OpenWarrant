@@ -53,6 +53,10 @@ budget = 350
 ["crates/openwarrant-doc/src/record.rs"]
 budget = 300
 
+["crates/openwarrant-doc/src/run.rs"]
+# new: `war run`, one document worked by a fresh agent session (Argos 0.8 trial 4)
+budget = 170
+
 ["crates/openwarrant-doc/src/refs.rs"]
 # raised from 350 (OW-878E): what is no reference (a MIME type, a filesystem
 # path, a path in another tree, a build output, a link inside a code span) and
@@ -112,4 +116,6 @@ target = 300
 ["crates/openwarrant-doc/src/job.rs"]
 # why: 260 -> 340 for `run` commands that outlive the call too, and the job
 # kinds they share with the verifier (Argos 0.8 trial 3: `war done` blocked 600 s)
-budget = 340
+# why: 340 -> 370 for `war run`'s job kind and the start-without-waiting it needs
+# (a document worked by a fresh session; Argos 0.8 trial 4)
+budget = 370

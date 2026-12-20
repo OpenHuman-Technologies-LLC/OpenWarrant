@@ -648,7 +648,7 @@ pub fn judge(git: &Git, cfg: &Config, tree: &str, packet: &str, n: usize) -> Run
             );
         }
     };
-    let out = spawn(cfg, &wt.path, packet);
+    let out = spawn(cfg, &wt.path, packet, &[(MARK, "1")]);
     drop(wt);
     match out {
         Err(why) => run(unknown_all(n, &why), None),
@@ -671,10 +671,15 @@ pub fn judge(git: &Git, cfg: &Config, tree: &str, packet: &str, n: usize) -> Run
     }
 }
 
-/// Spawn `argv` in `dir` with `input` on stdin and the scrubbed environment.
-/// Ok((success, exit code, stdout, stderr tail)), or Err when it could not
-/// start or gave no exit status in time (its process group is killed).
-fn spawn(cfg: &Config, dir: &Path, input: &str) -> Result<(bool, String, String, String), String> {
+/// Spawn `argv` in `dir` with `input` on stdin and the scrubbed environment
+/// plus `env`. Ok((success, exit code, stdout, stderr tail)), or Err when it
+/// could not start or gave no exit status in time (its group is killed).
+pub(crate) fn spawn(
+    cfg: &Config,
+    dir: &Path,
+    input: &str,
+    env: &[(&str, &str)],
+) -> Result<(bool, String, String, String), String> {
     let mut c = Command::new(&cfg.argv[0]);
     c.args(&cfg.argv[1..])
         .current_dir(dir)
@@ -687,7 +692,7 @@ fn spawn(cfg: &Config, dir: &Path, input: &str) -> Result<(bool, String, String,
             c.env_remove(&k);
         }
     }
-    c.env(MARK, "1");
+    c.envs(env.iter().copied());
     let mut child = c
         .spawn()
         .map_err(|e| format!("verifier {} could not start: {e}", cfg.argv[0]))?;
