@@ -33,6 +33,11 @@ Notable changes to OpenWarrant. Format loosely follows
 - `war check` no longer calls a missing path stale while a document not yet closed owns it (exactly or by glob); once
   that document closes without writing it, the reference is stale again. In trial 4 the plan named the gate's report
   before the gate document wrote it, and the refusal cost a plan rewrite. Plant 436.
+- Refusals about who holds or closed the work name the sessions, as the record names them (`<harness>:<id>`):
+  `done.which` names the asking session and who holds each document here, `take.held` adds the asking session,
+  `work.closed` names who closed it and who is asking, and `done.not-taken` names the asking session. In trial 4 the
+  cheap agent, unable to tell who held what, decided its identity was wrong and wrapped war in identity-override
+  scripts. Plant 437.
 
 ## [1.0.0-alpha.17] — 2026-12-19
 

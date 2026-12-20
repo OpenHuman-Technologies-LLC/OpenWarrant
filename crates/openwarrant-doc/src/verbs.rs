@@ -322,7 +322,13 @@ fn take_into(
 
 /// The open document `id`, which must validate (§3.3, §4): a header the
 /// reader refuses is never taken or evaluated.
-fn find<'a>(idx: &Index, open: &'a [Open], id: &str) -> Result<&'a Open, Refusal> {
+fn find<'a>(
+    repo: &Repo,
+    idx: &Index,
+    open: &'a [Open],
+    id: &str,
+    me: &Session,
+) -> Result<&'a Open, Refusal> {
     if let Some(o) = open.iter().find(|o| o.doc.id() == Some(id)) {
         o.doc
             .validate(true)
@@ -330,9 +336,17 @@ fn find<'a>(idx: &Index, open: &'a [Open], id: &str) -> Result<&'a Open, Refusal
         return Ok(o);
     }
     if idx.archived.contains_key(id) || idx.chains.contains(id) {
+        // Who closed it, and who is asking (Argos 0.8 trial 4): an agent
+        // that cannot tell them apart suspects its own identity.
+        let last = idx.archived.get(id).and_then(|h| {
+            let msg = repo.git.run(&["log", "-1", "--format=%B", h], None).ok()?;
+            let e = Event::parse(&msg);
+            Some(format!(" ({} by {})", e.kind, e.field("by")?))
+        });
+        let by = last.unwrap_or_default();
         return Err(Refusal::new(
             "work.closed",
-            format!("{id} is closed; war log {id}"),
+            format!("{id} is closed{by}; asking: {}; war log {id}", who(me)),
         ));
     }
     Err(Refusal::new(
@@ -502,7 +516,7 @@ fn take_inner(
     let id = repo.full_id(target);
     let idx = repo.index()?;
     let (open, _) = repo.open_docs(&idx)?;
-    let o = find(&idx, &open, &id)?;
+    let o = find(repo, &idx, &open, &id, me)?;
     let s = Subject::new(repo, &idx, o)?;
     let d = state_of(&open, &s, me)?;
     match d.state {
@@ -536,7 +550,12 @@ fn take_inner(
         return Ok(Reply::not(code, "take.start", Some(&id), line));
     }
     let path = worktree.map(|p| p.unwrap_or_else(|| default_worktree(repo, &id)));
-    let (took, base) = take_into(repo, &id, me, path.as_deref())?;
+    let (took, base) = take_into(repo, &id, me, path.as_deref()).map_err(|mut r| {
+        if r.code == "take.held" {
+            let _ = write!(r.detail, "; asking: {}", who(me));
+        }
+        r
+    })?;
     if took != Took::Already {
         started(repo, &id, me, &base)?;
     }
@@ -567,10 +586,29 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
         .collect();
     match held.as_slice() {
         [one] => Ok(one.clone()),
-        [] => Err(Refusal::new(
-            "done.which",
-            "this session holds no work here; war done <id>",
-        )),
+        [] => {
+            // Who holds what here, beside who is asking (Argos 0.8 trial 4).
+            let held: Vec<String> = open
+                .iter()
+                .filter(|o| o.here)
+                .filter_map(|o| {
+                    let id = o.doc.id()?;
+                    let (l, live) = lease::lease(&repo.git, id).ok()??;
+                    (live != lease::Liveness::Dead).then(|| format!("{id} by {}", who(&l.session)))
+                })
+                .collect();
+            let held = match held.as_slice() {
+                [] => String::new(),
+                h => format!("; held: {}", cap(&h.join(", "), 120)),
+            };
+            Err(Refusal::new(
+                "done.which",
+                format!(
+                    "this session ({}) holds no work here{held}; war done <id>",
+                    who(me)
+                ),
+            ))
+        }
         many => Err(Refusal::new(
             "done.which",
             format!("this session holds {}; name one", many.join(", ")),
@@ -593,7 +631,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             Err(r) => return crate::plan::collect(repo, me).ok_or(r),
         },
     };
-    let o = find(&idx, &open, &id)?;
+    let o = find(repo, &idx, &open, &id, me)?;
     let deadline = std::time::Instant::now() + repo.wait;
     if !o.here {
         let place = lease::lease(&repo.git, &id)?.map_or_else(
@@ -611,7 +649,10 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     let Some(performer) = s.performer() else {
         return Err(Refusal::new(
             "done.not-taken",
-            format!("{id} is open, not taken; war take {id}"),
+            format!(
+                "{id} is open, not taken; asking: {}; war take {id}",
+                who(me)
+            ),
         ));
     };
     // `base:` is a tree written at take; if git has since pruned it, the
@@ -822,7 +863,7 @@ pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
         let id = repo.full_id(target);
         let idx = repo.index()?;
         let (open, _) = repo.open_docs(&idx)?;
-        let o = find(&idx, &open, &id)?;
+        let o = find(repo, &idx, &open, &id, me)?;
         let title = o.doc.title().unwrap_or("").to_owned();
         let e = stamp(Event::new("dropped", &id), me)
             .with("title", &title)
