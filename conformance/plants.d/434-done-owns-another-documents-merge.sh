@@ -14,6 +14,8 @@
 #   still `limits.outside-owns`, naming only that path, not B's.
 # - Refused: a path B's commit changed that A's own commit also changed is
 #   A's change too, and is named.
+# - Refused: a commit on A's own line is A's whatever it names. A change
+#   outside A's owns committed in A's worktree as `B: …` is still named.
 
 echo "== done judges owns against this document's own commits =="
 source "$REPO_ROOT/conformance/format-2/lib.sh"
@@ -65,4 +67,15 @@ if [[ $L434_BOTH_RC == 1 && "$L434_BOTH" == "limits.outside-owns: $A changed 1 p
     f2_ok "a path both changed is A's too" "names b/x.txt"
 else
     f2_fail "a path both changed is A's too" "exit $L434_BOTH_RC '$L434_BOTH'"
+fi
+
+l434_setup misnamed
+mkdir -p "$R/c" && echo c >"$R/c/z.txt"
+f2_git "$R" add c/z.txt && f2_git "$R" commit -qm "$B: not really B's" >/dev/null
+f2 "$R" s1 done "$A"; L434_MIS=$F2_OUT; L434_MIS_RC=$F2_RC
+if [[ $L434_MIS_RC == 1 && "$L434_MIS" == "limits.outside-owns: $A changed 1 path(s) outside owns;"* \
+    && "$L434_MIS" == *"c/: z.txt"* ]]; then
+    f2_ok "a commit on A's line is A's" "named for B, still names c/z.txt"
+else
+    f2_fail "a commit on A's line is A's" "exit $L434_MIS_RC '$L434_MIS'"
 fi

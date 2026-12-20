@@ -102,7 +102,8 @@ pub fn check(
 }
 
 /// The paths only other documents changed between `head` and HEAD: every
-/// non-merge commit touching them is named `<ID>: …` for a known document
+/// non-merge commit touching them came in through a merge (not on this
+/// work's first-parent line) and is named `<ID>: …` for a known document
 /// that is not `id`, and this work's uncommitted changes (HEAD to `tree`)
 /// leave them alone. Empty when git cannot say.
 fn others(
@@ -120,19 +121,26 @@ fn others(
         "--no-merges",
         "--no-renames",
         "--name-only",
-        "--format=%x01%s",
+        "--format=%x01%H %s",
         &range,
     ];
-    let Ok(log) = repo.git.run(&args, None) else {
+    // This work's own commits are its first-parent line; another lane's come
+    // in through a merge. A subject is the performer's to write, so a commit
+    // on this line counts as this work's whatever document it names.
+    let line = ["rev-list", "--first-parent", &range];
+    let (Ok(log), Ok(own)) = (repo.git.run(&args, None), repo.git.run(&line, None)) else {
         return HashSet::new();
     };
+    let own: HashSet<&str> = own.lines().collect();
     let (mut theirs, mut mine) = (HashSet::new(), HashSet::new());
     let mut other = false;
     for line in log.lines().filter(|l| !l.is_empty()) {
-        if let Some(subject) = line.strip_prefix('\x01') {
-            other = subject
-                .split_once(':')
-                .is_some_and(|(by, _)| by != id && valid_id(by) && known(by));
+        if let Some(c) = line.strip_prefix('\x01') {
+            let (hash, subject) = c.split_once(' ').unwrap_or((c, ""));
+            other = !own.contains(hash)
+                && subject
+                    .split_once(':')
+                    .is_some_and(|(by, _)| by != id && valid_id(by) && known(by));
         } else if other {
             theirs.insert(line.to_owned());
         } else {

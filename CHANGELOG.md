@@ -23,13 +23,13 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ### Fixed
 
-- `war done` judges `owns` against this document's own change. A path that, since the take, only commits named for
-  another document (`<ID>: …`, as `war new`, `war done` and work commits are named) changed, and that this work's own
+- `war done` judges `owns` against this document's own change. A path that, since the take, only commits merged in from
+  another lane and named for another document (`<ID>: …`, as `war new`, `war done` and work commits are named) changed, and that this work's own
   commits and uncommitted changes left alone, is that document's: merging another lane in no longer counts against
   this one. A path this work changed outside `owns` is still refused, and named alone. `war take` records the commit it
   took the work at (`ext.take.head:` on `started`); work taken before this falls back to the whole change. In Argos 0.8
   trial 4 the gate document was refused `limits.outside-owns` on a fix document's merged files, and the agent dropped
-  and recreated it twice (about 13M tokens). Plant 434.
+  and recreated it twice (about 13M tokens). A commit on this work's own line counts as its own, whatever document it names. Plant 434.
 - `war check` no longer calls a missing path stale while a document not yet closed owns it (exactly or by glob); once
   that document closes without writing it, the reference is stale again. In trial 4 the plan named the gate's report
   before the gate document wrote it, and the refusal cost a plan rewrite. Plant 436.
