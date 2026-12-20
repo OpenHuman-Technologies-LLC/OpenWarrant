@@ -5,9 +5,10 @@ reads it and keeps its record in git. This repository runs on
 [Format 2.0](docs/format/FORMAT-2.0.md).
 
 <!-- openwarrant:begin -->
-Work items are `work/*.md` (OpenWarrant 2.0), handled by the `war` CLI: `ls`, `take <id>`,
+Work items are `work/*.md` (OpenWarrant 2.0), via `war`: `ls`, `take <id> [--worktree]`, `run <id>`,
 `new "<title>" --owns <glob> --done "<test>"`, `done`, `drop <id> "<why>"`.
-`war done` runs the checks; it refuses changes outside `owns`, and a worker's own verdict.
+`war done` checks the change since the take; it refuses changes outside `owns`, and a worker's own verdict.
+`war run <id>`: one document, a fresh agent session, its own worktree.
 <!-- openwarrant:end -->
 
 ## Read what the task needs

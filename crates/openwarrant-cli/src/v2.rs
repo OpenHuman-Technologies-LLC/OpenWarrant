@@ -102,6 +102,8 @@ enum Cmd {
     },
     /// Close work as dropped, with the reason.
     Drop { id: String, why: String },
+    /// Work a document in a fresh agent session, in its own worktree.
+    Run { id: String },
     /// Ask the orchestrator a question and wait for its answer.
     Ask {
         #[arg(required_unless_present = "resume")]
@@ -250,6 +252,9 @@ pub enum Verb {
         id: String,
         why: String,
     },
+    Run {
+        id: String,
+    },
 }
 
 impl Verb {
@@ -261,6 +266,7 @@ impl Verb {
             Verb::Ls { .. } => "ls",
             Verb::Log { .. } => "log",
             Verb::Drop { .. } => "drop",
+            Verb::Run { .. } => "run",
         }
     }
 }
@@ -296,7 +302,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
     if std::env::var_os(openwarrant_doc::verify::MARK).is_some()
         && matches!(
             verb,
-            Verb::New(_) | Verb::Take { .. } | Verb::Done(_) | Verb::Drop { .. }
+            Verb::New(_) | Verb::Take { .. } | Verb::Done(_) | Verb::Drop { .. } | Verb::Run { .. }
         )
     {
         let line = format!(
@@ -324,6 +330,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
             *full,
         ),
         Verb::Drop { id, why } => (verbs::drop(&repo, id, why, &me), None, false),
+        Verb::Run { id } => (openwarrant_doc::run::run(&repo, id), None, false),
     };
     let mut reply = match key {
         Some(key) if reply.code == 0 => Reply {
@@ -343,14 +350,19 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         }
     }
     // A verifier that finished after its call stopped waiting: said once.
-    for (label, cmds) in openwarrant_doc::job::ready(&repo.git) {
+    for (label, kind) in openwarrant_doc::job::ready(&repo.git) {
         if !reply.text.ends_with('\n') && !reply.text.is_empty() {
             reply.text.push('\n');
         }
         let line = if label == openwarrant_doc::plan::LABEL {
             "plan review: the verifier has answered; `war done` records it\n".to_owned()
-        } else if cmds {
+        } else if kind == "commands" {
             format!("{label}: its `run` commands have finished; `war done {label}` records them\n")
+        } else if kind == "run" {
+            format!(
+                "{label}: its run ended; report: .git/ow/reports/{label}-run.txt; \
+                 its branch is work/{label}\n"
+            )
         } else {
             format!("{label}: the verifier has answered; `war done {label}` records it\n")
         };
@@ -805,6 +817,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         Cmd::Ls { graph, usage, full } => ("ls", exec(&root, &Verb::Ls { graph, usage, full })),
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
+        Cmd::Run { id } => ("run", exec(&root, &Verb::Run { id })),
         Cmd::Check { no_refs } => match Repo::open(&root) {
             Ok(mut repo) => match crate::interop::f2::load(&root, repo.ns(), &repo.config) {
                 Ok(docs) => {

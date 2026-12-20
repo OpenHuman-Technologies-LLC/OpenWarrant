@@ -21,7 +21,7 @@ f2_repo "$R"
 L419_TOOLS=900       # war mcp
 L419_ALL=3350        # war mcp --all, for a harness with no shell
 L419_INSTR=80
-L419_BLOCK=340
+L419_BLOCK=410       # why: +70 bytes (about 18 tokens a step) carry what trial 4's agent spent 14 steps, 2.7M tokens, probing for
 
 cat >"$L419/surface.py" <<'PY'
 import json, os, subprocess, sys

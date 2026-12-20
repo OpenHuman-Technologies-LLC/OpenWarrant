@@ -110,8 +110,21 @@ pub struct Session {
     pub daemon: bool,
 }
 
+/// Set by `war run` for the session it starts: every call under it is that
+/// run, whatever harness runs it, so the run holds the document it took.
+pub const RUN: &str = "OPENWARRANT_RUN";
+
 /// The session of the calling process.
 pub fn detect() -> Session {
+    if let Some(id) = std::env::var(RUN).ok().filter(|v| !v.is_empty()) {
+        return Session {
+            harness: "shell",
+            id,
+            pid: 0,
+            start: 0,
+            daemon: false,
+        };
+    }
     let mut chain = Vec::new();
     let mut pid = read_proc(std::process::id()).map_or(0, |p| p.ppid);
     while pid > 1 && chain.len() < 64 {
@@ -608,6 +621,19 @@ pub fn take(
     };
     write_lease(git, id, &Lease::of(me, worktree, now()))?;
     Ok(took)
+}
+
+/// Hold `me`'s lease on `id` until `until` (Unix seconds): a run outlasts a
+/// shell lease's half hour.
+pub fn extend(git: &Git, id: &str, me: &Session, until: u64) -> Result<(), Refusal> {
+    let _lock = locked(git, id)?;
+    match lease(git, id)? {
+        Some((mut l, _)) if l.is(me) => {
+            l.expires = until;
+            write_lease(git, id, &l)
+        }
+        _ => refuse("lease.lost", format!("{id} is no longer held by {}", me.id)),
+    }
 }
 
 /// The ids whose live lease `me` holds, sorted: what `war done` with no id

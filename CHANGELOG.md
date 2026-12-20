@@ -6,6 +6,21 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- `war run <id>`: one document worked by a fresh agent session, in its own worktree, under its own session id. It
+  returns at once; the run's own `war done` closes the document, its report goes to `.git/ow/reports/<id>-run.txt`,
+  and the caller's next war command says once that it ended. A run that leaves the document open gives the claim
+  back. `[run] argv`/`timeout` configure it; without them the `[verify]` harness and model are used. Refused:
+  `run.nested` (a run starting a run), `run.none` (no harness). In Argos 0.8 trial 4 one session did all the work, and
+  every step re-read all of it: about 100K tokens a step at the start, 600K at the end. Plant 440.
+
+### Changed
+
+- The agent block names `take --worktree` and `war run`, and says what `war done` compares (the change since the
+  take): the facts trial 4's agent spent 14 steps and 2.7M tokens finding out in a throwaway clone. Plant 419's block
+  cap is 410 bytes.
+
 ## [1.0.0-alpha.17] — 2026-12-19
 
 ### Fixed
