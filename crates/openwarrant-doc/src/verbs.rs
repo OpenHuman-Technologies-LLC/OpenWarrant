@@ -19,7 +19,7 @@ use crate::usage::{self, Budget};
 use crate::work::{Index, Open, Repo, utc};
 use crate::{
     CondResult, Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, Verify,
-    check_new, derive, mint_id, path_in, split_header, state_after_done, str_list,
+    check_new, derive, mint_id, split_header, state_after_done, str_list,
 };
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -267,8 +267,19 @@ fn default_worktree(repo: &Repo, id: &str) -> PathBuf {
     parent.join(format!("{name}-{}", id.to_ascii_lowercase()))
 }
 
-fn started(repo: &Repo, id: &str, me: &Session, base: &str) -> Result<(), Refusal> {
-    let e = stamp(Event::new("started", id), me).with("base", base);
+/// The `started` field naming the commit HEAD was at when the work was
+/// taken: where [`crate::limits`] starts reading other documents' commits.
+pub const TAKE_HEAD: &str = "ext.take.head";
+
+fn started(
+    repo: &Repo,
+    id: &str,
+    me: &Session,
+    (base, head): &(String, String),
+) -> Result<(), Refusal> {
+    let e = stamp(Event::new("started", id), me)
+        .with("base", base)
+        .with(TAKE_HEAD, head);
     record::append(&repo.git, id, &e).map(|_| ())
 }
 
@@ -282,7 +293,7 @@ fn take_into(
     id: &str,
     me: &Session,
     worktree: Option<&Path>,
-) -> Result<(Took, String), Refusal> {
+) -> Result<(Took, (String, String)), Refusal> {
     let head = repo
         .git
         .resolve("HEAD")?
@@ -304,7 +315,7 @@ fn take_into(
         }
     }
     let base = crate::Git::new(place).work_tree()?;
-    Ok((took, base))
+    Ok((took, (base, head)))
 }
 
 // ── reading one document's state ───────────────────────────────────────────
@@ -613,7 +624,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         })
         .map_or_else(|| format!("refs/heads/work/{id}"), str::to_owned);
     let tree = repo.git.work_tree()?;
-    if let Some(r) = limits(repo, &o.doc, &o.rel, &base, &tree)? {
+    let head = last_field(&s.events, "started", TAKE_HEAD);
+    let known = |x: &str| idx.chains.contains(x) || idx.archived.contains_key(x);
+    if let Some(r) = crate::limits::check(repo, &o.doc, &o.rel, (&base, head, &tree), &known)? {
         return Ok(r);
     }
     let cache = PassCache::open(&repo.git)?;
@@ -797,116 +810,6 @@ fn close(repo: &Repo, id: &str, rel: &str, e: &Event, message: &str) -> Result<(
         }
     }
     Ok(())
-}
-
-// ── limits (§11.1) ─────────────────────────────────────────────────────────
-
-/// Changes since `base` outside `owns` or under `limits.deny`, refused with
-/// the paths grouped by directory, at most [`NAMES_SHOWN`] named, the full
-/// list in a local report. The document's own file is always its to change.
-/// The live guard hook in each harness is a later stage; this is the check
-/// at `done`.
-fn limits(
-    repo: &Repo,
-    doc: &Doc,
-    rel: &str,
-    base: &str,
-    tree: &str,
-) -> Result<Option<Reply>, Refusal> {
-    let diff = repo.git.run(
-        &["diff", "--name-status", "-z", "--no-renames", base, tree],
-        None,
-    )?;
-    // A document another `war new` added since the base is that work's, not
-    // a change of this one.
-    let other_doc = |status: &str, p: &str| {
-        status == "A"
-            && p.strip_prefix(repo.work_dir())
-                .and_then(|r| r.strip_prefix('/'))
-                .is_some_and(|r| !r.contains('/') && r.ends_with(".md"))
-    };
-    let fields: Vec<&str> = diff.split('\0').collect();
-    let changed: Vec<&str> = fields
-        .chunks(2)
-        .filter_map(|c| match c {
-            [status, p] if !p.is_empty() && *p != rel && !other_doc(status, p) => Some(*p),
-            _ => None,
-        })
-        .collect();
-    let owns = doc.owns();
-    let own_deny = doc.header.get("limits").and_then(|l| l.get("deny"));
-    let mut deny = repo.deny();
-    deny.extend(str_list(own_deny));
-    deny.retain(|d| !TOOL_NAMES.contains(d));
-    let denied: Vec<&str> = changed
-        .iter()
-        .copied()
-        .filter(|p| deny.iter().any(|d| path_in(d, p)))
-        .collect();
-    // An empty `owns` sets no bound.
-    let outside: Vec<&str> = changed
-        .iter()
-        .copied()
-        .filter(|p| !owns.is_empty() && !owns.iter().any(|g| path_in(g, p)))
-        .filter(|p| !denied.contains(p))
-        .collect();
-    if denied.is_empty() && outside.is_empty() {
-        return Ok(None);
-    }
-    let id = doc.id().unwrap_or("");
-    let (rule, what, paths) = if denied.is_empty() {
-        ("limits.outside-owns", "outside owns", &outside)
-    } else {
-        ("limits.denied", "under limits.deny", &denied)
-    };
-    let mut report = String::new();
-    for (label, list) in [("denied", &denied), ("outside owns", &outside)] {
-        for p in list.iter() {
-            let _ = writeln!(report, "{label}\t{p}");
-        }
-    }
-    let shown = repo.report(&format!("{id}-paths.txt"), &report)?;
-    let total = denied.len() + outside.len();
-    let mut text = format!(
-        "{rule}: {id} changed {} path(s) {what}; full list: {shown}\n",
-        paths.len()
-    );
-    if total > paths.len() {
-        let _ = writeln!(
-            text,
-            "  ({} more under the other rule)",
-            total - paths.len()
-        );
-    }
-    text.push_str(&grouped(paths, NAMES_SHOWN));
-    Ok(Some(Reply::not(1, rule, Some(id), text)))
-}
-
-/// Paths grouped by directory, `cap` names at most, then how many more.
-pub fn grouped(paths: &[&str], cap: usize) -> String {
-    let mut by: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
-    for p in paths {
-        let (dir, name) = p.rsplit_once('/').unwrap_or((".", p));
-        by.entry(dir).or_default().push(name);
-    }
-    let (mut out, mut shown) = (String::new(), 0);
-    for (dir, names) in by {
-        if shown >= cap {
-            break;
-        }
-        let take: Vec<&str> = names.iter().copied().take(cap - shown).collect();
-        shown += take.len();
-        let rest = names.len() - take.len();
-        let _ = write!(out, "  {dir}/: {}", take.join(", "));
-        if rest > 0 {
-            let _ = write!(out, " (+{rest})");
-        }
-        out.push('\n');
-    }
-    if paths.len() > shown {
-        let _ = writeln!(out, "  … {} more", paths.len() - shown);
-    }
-    out
 }
 
 // ── drop ───────────────────────────────────────────────────────────────────
@@ -1191,7 +1094,7 @@ fn events_text(repo: &Repo, id: &str) -> Result<Reply, Refusal> {
             e.field("at").unwrap_or("-"),
             e.field("by").unwrap_or("-")
         );
-        let skip = ["id", "tree", "by", "at", "tail", "slug", "base"];
+        let skip = ["id", "tree", "by", "at", "tail", "slug", "base", TAKE_HEAD];
         let said: Vec<&str> = e
             .lines
             .iter()
@@ -1507,7 +1410,7 @@ mod tests {
         let paths: Vec<String> = (0..14).map(|i| format!("src/f{i:02}.rs")).collect();
         let mut refs: Vec<&str> = paths.iter().map(String::as_str).collect();
         refs.push("top.txt");
-        let out = grouped(&refs, NAMES_SHOWN);
+        let out = crate::limits::grouped(&refs, NAMES_SHOWN);
         assert_eq!(out.matches(".rs").count() + out.matches(".txt").count(), 10);
         assert!(out.contains("  … 5 more"), "{out}");
         assert!(out.starts_with("  ./: top.txt\n"), "{out}");

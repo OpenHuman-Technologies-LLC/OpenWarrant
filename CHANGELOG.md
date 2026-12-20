@@ -21,6 +21,16 @@ Notable changes to OpenWarrant. Format loosely follows
   take): the facts trial 4's agent spent 14 steps and 2.7M tokens finding out in a throwaway clone. Plant 419's block
   cap is 410 bytes.
 
+### Fixed
+
+- `war done` judges `owns` against this document's own change. A path that, since the take, only commits named for
+  another document (`<ID>: …`, as `war new`, `war done` and work commits are named) changed, and that this work's own
+  commits and uncommitted changes left alone, is that document's: merging another lane in no longer counts against
+  this one. A path this work changed outside `owns` is still refused, and named alone. `war take` records the commit it
+  took the work at (`ext.take.head:` on `started`); work taken before this falls back to the whole change. In Argos 0.8
+  trial 4 the gate document was refused `limits.outside-owns` on a fix document's merged files, and the agent dropped
+  and recreated it twice (about 13M tokens). Plant 434.
+
 ## [1.0.0-alpha.17] — 2026-12-19
 
 ### Fixed
