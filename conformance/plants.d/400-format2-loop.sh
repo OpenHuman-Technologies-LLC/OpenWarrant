@@ -13,7 +13,8 @@
 #   another session gets a different UNKNOWN, so the rule is the performer's.
 # - A change outside owns is refused, grouped, capped at 10 names, with the
 #   full list in a report; inside owns it closes. A missing signature waits.
-# - Every successful reply is at most 200 bytes (take's body aside), the
+# - Every successful reply is at most 200 bytes (take's body and a closing
+#   done's state lines aside, plant 435), the
 #   agent block at most 6 lines, help lists only the 2.0 verbs. The budget
 #   reader refuses a planted 201-byte reply, a 7-line block and an extra verb.
 # - war mcp serves the two tools the CLI cannot replace (#532); war mcp --all
@@ -62,7 +63,7 @@ L4_ID=$(f2_id "$L4_NEW")
 f2 "$R" perf ls; L4_LS1=$F2_OUT; L4_OK+=("$F2_RAW")
 echo b >"$R/src/b.txt"
 f2 "$R" perf done
-L4_DONE=$F2_OUT; L4_DONE_RC=$F2_RC; L4_OK+=("$F2_RAW")
+L4_DONE=$F2_HEAD; L4_DONE_RC=$F2_RC; L4_OK+=("$F2_HEAD_RAW")
 L4_LEFT=$(ls "$R/work" 2>/dev/null | wc -l)
 L4_CHAIN=$(f2_git "$R" for-each-ref --format='%(refname)' "refs/ow/$L4_ID" | wc -l)
 L4_ARCH=$(f2_git "$R" log --format=%s refs/ow/archive 2>/dev/null | grep -c "ow-archive: $L4_ID")
@@ -166,7 +167,7 @@ L4_REPORT="$R/.git/ow/reports/$L4_O-paths.txt"
 L4_REPORT_N=$(grep -c 'outside' "$L4_REPORT" 2>/dev/null || echo 0)
 /usr/bin/rm -rf "$R/outside"
 f2 "$R" perf done "$L4_O"
-L4_IN=$F2_OUT; L4_IN_RC=$F2_RC; [[ $F2_RC == 0 ]] && L4_OK+=("$F2_RAW")
+L4_IN=$F2_HEAD; L4_IN_RC=$F2_RC; [[ $F2_RC == 0 ]] && L4_OK+=("$F2_HEAD_RAW")
 if [[ $L4_OUT_RC == 1 && "$L4_OUT" == "limits.outside-owns: $L4_O changed 12 path(s) outside owns;"* \
     && $L4_NAMED == 10 && "$L4_OUT" != *"x.txt"* && "$L4_OUT" == *"… 2 more"* && $L4_REPORT_N == 12 \
     && $L4_IN_RC == 0 && "$L4_IN" == "$L4_O done" ]]; then

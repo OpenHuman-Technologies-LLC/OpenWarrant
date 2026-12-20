@@ -83,6 +83,11 @@ fn new(repo: &Repo, me: &Session, title: &str, owns: &[&str], done: &[&str]) -> 
     verbs::new(repo, &a, me)
 }
 
+/// What a closing `war done` ends with: the lines `war ls` prints.
+fn state(repo: &Repo, me: &Session) -> String {
+    verbs::ls(repo, false, me).text
+}
+
 fn id_of(r: &Reply) -> String {
     r.id.clone().expect("a reply naming its id")
 }
@@ -102,10 +107,8 @@ fn one_call_starts_and_one_finishes() {
     assert_eq!(r.text, format!("{id} taken\n"));
     std::fs::write(repo.root.join("src/b.txt"), "b\n").unwrap();
     let d = verbs::done(&repo, None, &me);
-    assert_eq!(
-        (d.code, d.text.as_str()),
-        (0, format!("{id} done\n").as_str())
-    );
+    let want = format!("{id} done\n{}", state(&repo, &me));
+    assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
     assert!(!repo.root.join("work/refresh-expired-tokens.md").exists());
     let l = verbs::log(&repo, &[]);
     assert_eq!(l.text, format!("{id} done: Refresh expired tokens\n"));
@@ -235,7 +238,7 @@ fn a_change_outside_owns_is_refused_and_what_was_there_before_is_not() {
     std::fs::remove_file(repo.root.join("stray.txt")).unwrap();
     assert_eq!(
         verbs::done(&repo, Some(&id), &me).text,
-        format!("{id} done\n")
+        format!("{id} done\n{}", state(&repo, &me))
     );
 }
 
@@ -688,17 +691,19 @@ fn the_last_close_reviews_the_plan_once_and_the_next_plan_starts_after_it() {
     std::fs::create_dir_all(repo.root.join("dl")).unwrap();
     std::fs::write(repo.root.join("dl/x.txt"), "xdl\n").unwrap();
     let d = verbs::done(&repo, Some(&a), &me);
-    assert_eq!(
-        (d.code, d.text.as_str()),
-        (0, format!("{a} done\n").as_str())
-    );
+    let want = format!("{a} done\n{}", state(&repo, &me));
+    assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
+    assert!(want.contains(&format!("next: war take {b} ")), "{want}");
     assert_eq!(calls(&ctl), 0, "a document is still open: no plan review");
 
     assert_eq!(verbs::take(&repo, &b, &me, None).code, 0);
     std::fs::create_dir_all(repo.root.join("tabs")).unwrap();
     std::fs::write(repo.root.join("tabs/y.txt"), "ytabs\n").unwrap();
     let d = verbs::done(&repo, Some(&b), &me);
-    let want = format!("{b} done\nplan review: PASS over 2 documents: fake PASS\n");
+    let want = format!(
+        "{b} done\nplan review: PASS over 2 documents: fake PASS\n{}",
+        state(&repo, &me)
+    );
     assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
     assert_eq!(calls(&ctl), 1, "exactly one review for the plan");
     let p = std::fs::read_to_string(ctl.join("packet.1")).unwrap();
@@ -744,7 +749,10 @@ fn the_last_close_reviews_the_plan_once_and_the_next_plan_starts_after_it() {
     let d = verbs::done(&repo, Some(&c), &me);
     assert_eq!(
         d.text,
-        format!("{c} done\nplan review: PASS over 1 document: fake PASS\n")
+        format!(
+            "{c} done\nplan review: PASS over 1 document: fake PASS\n{}",
+            state(&repo, &me)
+        )
     );
     let p = std::fs::read_to_string(ctl.join("packet.2")).unwrap();
     assert!(
@@ -795,13 +803,15 @@ fn a_failing_plan_review_opens_a_follow_up_and_exits_1() {
         )
     );
     assert_eq!(
-        lines[1..],
+        lines[1..4],
         [
             "  - downloads never reach the repaint loop",
             "  - new tabs skip the net policy",
             format!("{a} done").as_str()
         ]
     );
+    // Then where things stand: the follow-up is the work now held.
+    assert_eq!(lines[4..].join("\n") + "\n", state(&repo, &me));
     let rel = "work/plan-review-downloads-never-reach-the-repaint.md";
     let text = std::fs::read_to_string(repo.root.join(rel)).unwrap();
     assert!(text.contains("[done.review]\nby = \"agent\""), "{text}");
@@ -816,10 +826,8 @@ fn a_failing_plan_review_opens_a_follow_up_and_exits_1() {
     std::fs::remove_file(ctl.join("reply")).unwrap();
     std::fs::write(repo.root.join("dl/x.txt"), "fixed\n").unwrap();
     let d = verbs::done(&repo, None, &me);
-    assert_eq!(
-        (d.code, d.text.as_str()),
-        (0, format!("{f} done\n").as_str())
-    );
+    let want = format!("{f} done\n{}", state(&repo, &me));
+    assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
     assert_eq!(
         calls(&ctl),
         2,
@@ -843,7 +851,11 @@ fn an_unknown_plan_review_opens_nothing_and_it_can_be_turned_off() {
         &["true"],
     ));
     let d = verbs::done(&repo, Some(&a), &me);
-    assert_eq!(d.text, format!("{a} done\n"), "no [verify]: no plan review");
+    assert_eq!(
+        d.text,
+        format!("{a} done\n{}", state(&repo, &me)),
+        "no [verify]: no plan review"
+    );
 
     let repo = configure(&repo, "\n[verify]\nargv = [\"/nonexistent/ow-verifier\"]\n");
     let b = id_of(&new(
@@ -857,7 +869,7 @@ fn an_unknown_plan_review_opens_nothing_and_it_can_be_turned_off() {
     let d = verbs::done(&repo, Some(&b), &me);
     assert_eq!(d.code, 0, "{}", d.text);
     let lines: Vec<&str> = d.text.lines().collect();
-    assert_eq!(lines.len(), 2, "{}", d.text);
+    assert_eq!(lines.len(), 3, "{}", d.text);
     assert_eq!(lines[0], format!("{b} done"));
     assert!(lines[1].starts_with("plan review: UNKNOWN over 2 documents, nothing opened: verifier /nonexistent/ow-verifier could not start"), "{}", lines[1]);
     assert!(
@@ -881,9 +893,7 @@ fn an_unknown_plan_review_opens_nothing_and_it_can_be_turned_off() {
         &["true"],
     ));
     let d = verbs::done(&repo2, Some(&c), &me);
-    assert_eq!(
-        (d.code, d.text.as_str()),
-        (0, format!("{c} done\n").as_str())
-    );
+    let want = format!("{c} done\n{}", state(&repo2, &me));
+    assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
     assert_eq!(calls(&ctl), 0, "[plan] review = false: no verifier run");
 }

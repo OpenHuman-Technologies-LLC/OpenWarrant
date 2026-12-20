@@ -89,7 +89,7 @@ fi
 # The control: the same document with a well-formed reply closes.
 sed -i 's/^run = \["sh cache\/fail.sh"\]$/run = ["true"]/' "$L410_F"
 f2 "$R" perf done "$L410_ID"
-L410_CLOSE=$F2_OUT; L410_CLOSE_RC=$F2_RC
+L410_CLOSE=$F2_HEAD; L410_CLOSE_RC=$F2_RC
 if [[ $L410_CLOSE_RC == 0 && "$L410_CLOSE" == "$L410_ID done" && $(f2_wts "$R") == 0 ]]; then
     f2_ok "a well-formed PASS then closes" "'$L410_CLOSE'; no worktree left"
 else

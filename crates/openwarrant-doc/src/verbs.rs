@@ -5,7 +5,8 @@
 //! them, so both say the same thing.
 //!
 //! Output budget: one line on success, at most 200 bytes, except `take`,
-//! whose reply is the document's body (the start packet) and its `context`.
+//! whose reply is the document's body (the start packet) and its `context`,
+//! and a closing `done`, which ends with the state lines `ls` prints.
 //! A refusal is one line naming its rule (`new.owns-overlap: …`) and what
 //! would be accepted; a FAIL at `done` adds the failing command's last lines, capped.
 //!
@@ -19,7 +20,7 @@ use crate::usage::{self, Budget};
 use crate::work::{Index, Open, Repo, utc};
 use crate::{
     CondResult, Derived, Doc, Evaluator, Facts, Ground, Outcome, Phase, Refusal, State, Verify,
-    check_new, derive, mint_id, path_in, split_header, state_after_done, str_list,
+    check_new, derive, mint_id, split_header, state_after_done, str_list,
 };
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -267,8 +268,19 @@ fn default_worktree(repo: &Repo, id: &str) -> PathBuf {
     parent.join(format!("{name}-{}", id.to_ascii_lowercase()))
 }
 
-fn started(repo: &Repo, id: &str, me: &Session, base: &str) -> Result<(), Refusal> {
-    let e = stamp(Event::new("started", id), me).with("base", base);
+/// The `started` field naming the commit HEAD was at when the work was
+/// taken: where [`crate::limits`] starts reading other documents' commits.
+pub const TAKE_HEAD: &str = "ext.take.head";
+
+fn started(
+    repo: &Repo,
+    id: &str,
+    me: &Session,
+    (base, head): &(String, String),
+) -> Result<(), Refusal> {
+    let e = stamp(Event::new("started", id), me)
+        .with("base", base)
+        .with(TAKE_HEAD, head);
     record::append(&repo.git, id, &e).map(|_| ())
 }
 
@@ -282,7 +294,7 @@ fn take_into(
     id: &str,
     me: &Session,
     worktree: Option<&Path>,
-) -> Result<(Took, String), Refusal> {
+) -> Result<(Took, (String, String)), Refusal> {
     let head = repo
         .git
         .resolve("HEAD")?
@@ -304,14 +316,20 @@ fn take_into(
         }
     }
     let base = crate::Git::new(place).work_tree()?;
-    Ok((took, base))
+    Ok((took, (base, head)))
 }
 
 // ── reading one document's state ───────────────────────────────────────────
 
 /// The open document `id`, which must validate (§3.3, §4): a header the
 /// reader refuses is never taken or evaluated.
-fn find<'a>(idx: &Index, open: &'a [Open], id: &str) -> Result<&'a Open, Refusal> {
+fn find<'a>(
+    repo: &Repo,
+    idx: &Index,
+    open: &'a [Open],
+    id: &str,
+    me: &Session,
+) -> Result<&'a Open, Refusal> {
     if let Some(o) = open.iter().find(|o| o.doc.id() == Some(id)) {
         o.doc
             .validate(true)
@@ -319,9 +337,17 @@ fn find<'a>(idx: &Index, open: &'a [Open], id: &str) -> Result<&'a Open, Refusal
         return Ok(o);
     }
     if idx.archived.contains_key(id) || idx.chains.contains(id) {
+        // Who closed it, and who is asking (Argos 0.8 trial 4): an agent
+        // that cannot tell them apart suspects its own identity.
+        let last = idx.archived.get(id).and_then(|h| {
+            let msg = repo.git.run(&["log", "-1", "--format=%B", h], None).ok()?;
+            let e = Event::parse(&msg);
+            Some(format!(" ({} by {})", e.kind, e.field("by")?))
+        });
+        let by = last.unwrap_or_default();
         return Err(Refusal::new(
             "work.closed",
-            format!("{id} is closed; war log {id}"),
+            format!("{id} is closed{by}; asking: {}; war log {id}", who(me)),
         ));
     }
     Err(Refusal::new(
@@ -491,7 +517,7 @@ fn take_inner(
     let id = repo.full_id(target);
     let idx = repo.index()?;
     let (open, _) = repo.open_docs(&idx)?;
-    let o = find(&idx, &open, &id)?;
+    let o = find(repo, &idx, &open, &id, me)?;
     let s = Subject::new(repo, &idx, o)?;
     let d = state_of(&open, &s, me)?;
     match d.state {
@@ -525,7 +551,12 @@ fn take_inner(
         return Ok(Reply::not(code, "take.start", Some(&id), line));
     }
     let path = worktree.map(|p| p.unwrap_or_else(|| default_worktree(repo, &id)));
-    let (took, base) = take_into(repo, &id, me, path.as_deref())?;
+    let (took, base) = take_into(repo, &id, me, path.as_deref()).map_err(|mut r| {
+        if r.code == "take.held" {
+            let _ = write!(r.detail, "; asking: {}", who(me));
+        }
+        r
+    })?;
     if took != Took::Already {
         started(repo, &id, me, &base)?;
     }
@@ -556,10 +587,29 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
         .collect();
     match held.as_slice() {
         [one] => Ok(one.clone()),
-        [] => Err(Refusal::new(
-            "done.which",
-            "this session holds no work here; war done <id>",
-        )),
+        [] => {
+            // Who holds what here, beside who is asking (Argos 0.8 trial 4).
+            let held: Vec<String> = open
+                .iter()
+                .filter(|o| o.here)
+                .filter_map(|o| {
+                    let id = o.doc.id()?;
+                    let (l, live) = lease::lease(&repo.git, id).ok()??;
+                    (live != lease::Liveness::Dead).then(|| format!("{id} by {}", who(&l.session)))
+                })
+                .collect();
+            let held = match held.as_slice() {
+                [] => String::new(),
+                h => format!("; held: {}", cap(&h.join(", "), 120)),
+            };
+            Err(Refusal::new(
+                "done.which",
+                format!(
+                    "this session ({}) holds no work here{held}; war done <id>",
+                    who(me)
+                ),
+            ))
+        }
         many => Err(Refusal::new(
             "done.which",
             format!("this session holds {}; name one", many.join(", ")),
@@ -582,7 +632,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             Err(r) => return crate::plan::collect(repo, me).ok_or(r),
         },
     };
-    let o = find(&idx, &open, &id)?;
+    let o = find(repo, &idx, &open, &id, me)?;
     let deadline = std::time::Instant::now() + repo.wait;
     if !o.here {
         let place = lease::lease(&repo.git, &id)?.map_or_else(
@@ -600,7 +650,10 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     let Some(performer) = s.performer() else {
         return Err(Refusal::new(
             "done.not-taken",
-            format!("{id} is open, not taken; war take {id}"),
+            format!(
+                "{id} is open, not taken; asking: {}; war take {id}",
+                who(me)
+            ),
         ));
     };
     // `base:` is a tree written at take; if git has since pruned it, the
@@ -613,7 +666,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         })
         .map_or_else(|| format!("refs/heads/work/{id}"), str::to_owned);
     let tree = repo.git.work_tree()?;
-    if let Some(r) = limits(repo, &o.doc, &o.rel, &base, &tree)? {
+    let head = last_field(&s.events, "started", TAKE_HEAD);
+    let known = |x: &str| idx.chains.contains(x) || idx.archived.contains_key(x);
+    if let Some(r) = crate::limits::check(repo, &o.doc, &o.rel, (&base, head, &tree), &known)? {
         return Ok(r);
     }
     let cache = PassCache::open(&repo.git)?;
@@ -710,7 +765,13 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             )?;
             let r = Reply::ok(Some(&id), format!("{id} done\n{meter}"));
             // The last open document closed: one blind review of the plan.
-            Ok(crate::plan::after_done(repo, &id, r, me, deadline))
+            let mut r = crate::plan::after_done(repo, &id, r, me, deadline);
+            // Then where things stand, as `war ls` says it (Argos 0.8 trial 4).
+            if !r.text.is_empty() && !r.text.ends_with('\n') {
+                r.text.push('\n');
+            }
+            r.text.push_str(&state(repo, me));
+            Ok(r)
         }
         State::Waiting => {
             let on: Vec<String> = failing
@@ -799,116 +860,6 @@ fn close(repo: &Repo, id: &str, rel: &str, e: &Event, message: &str) -> Result<(
     Ok(())
 }
 
-// ── limits (§11.1) ─────────────────────────────────────────────────────────
-
-/// Changes since `base` outside `owns` or under `limits.deny`, refused with
-/// the paths grouped by directory, at most [`NAMES_SHOWN`] named, the full
-/// list in a local report. The document's own file is always its to change.
-/// The live guard hook in each harness is a later stage; this is the check
-/// at `done`.
-fn limits(
-    repo: &Repo,
-    doc: &Doc,
-    rel: &str,
-    base: &str,
-    tree: &str,
-) -> Result<Option<Reply>, Refusal> {
-    let diff = repo.git.run(
-        &["diff", "--name-status", "-z", "--no-renames", base, tree],
-        None,
-    )?;
-    // A document another `war new` added since the base is that work's, not
-    // a change of this one.
-    let other_doc = |status: &str, p: &str| {
-        status == "A"
-            && p.strip_prefix(repo.work_dir())
-                .and_then(|r| r.strip_prefix('/'))
-                .is_some_and(|r| !r.contains('/') && r.ends_with(".md"))
-    };
-    let fields: Vec<&str> = diff.split('\0').collect();
-    let changed: Vec<&str> = fields
-        .chunks(2)
-        .filter_map(|c| match c {
-            [status, p] if !p.is_empty() && *p != rel && !other_doc(status, p) => Some(*p),
-            _ => None,
-        })
-        .collect();
-    let owns = doc.owns();
-    let own_deny = doc.header.get("limits").and_then(|l| l.get("deny"));
-    let mut deny = repo.deny();
-    deny.extend(str_list(own_deny));
-    deny.retain(|d| !TOOL_NAMES.contains(d));
-    let denied: Vec<&str> = changed
-        .iter()
-        .copied()
-        .filter(|p| deny.iter().any(|d| path_in(d, p)))
-        .collect();
-    // An empty `owns` sets no bound.
-    let outside: Vec<&str> = changed
-        .iter()
-        .copied()
-        .filter(|p| !owns.is_empty() && !owns.iter().any(|g| path_in(g, p)))
-        .filter(|p| !denied.contains(p))
-        .collect();
-    if denied.is_empty() && outside.is_empty() {
-        return Ok(None);
-    }
-    let id = doc.id().unwrap_or("");
-    let (rule, what, paths) = if denied.is_empty() {
-        ("limits.outside-owns", "outside owns", &outside)
-    } else {
-        ("limits.denied", "under limits.deny", &denied)
-    };
-    let mut report = String::new();
-    for (label, list) in [("denied", &denied), ("outside owns", &outside)] {
-        for p in list.iter() {
-            let _ = writeln!(report, "{label}\t{p}");
-        }
-    }
-    let shown = repo.report(&format!("{id}-paths.txt"), &report)?;
-    let total = denied.len() + outside.len();
-    let mut text = format!(
-        "{rule}: {id} changed {} path(s) {what}; full list: {shown}\n",
-        paths.len()
-    );
-    if total > paths.len() {
-        let _ = writeln!(
-            text,
-            "  ({} more under the other rule)",
-            total - paths.len()
-        );
-    }
-    text.push_str(&grouped(paths, NAMES_SHOWN));
-    Ok(Some(Reply::not(1, rule, Some(id), text)))
-}
-
-/// Paths grouped by directory, `cap` names at most, then how many more.
-pub fn grouped(paths: &[&str], cap: usize) -> String {
-    let mut by: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
-    for p in paths {
-        let (dir, name) = p.rsplit_once('/').unwrap_or((".", p));
-        by.entry(dir).or_default().push(name);
-    }
-    let (mut out, mut shown) = (String::new(), 0);
-    for (dir, names) in by {
-        if shown >= cap {
-            break;
-        }
-        let take: Vec<&str> = names.iter().copied().take(cap - shown).collect();
-        shown += take.len();
-        let rest = names.len() - take.len();
-        let _ = write!(out, "  {dir}/: {}", take.join(", "));
-        if rest > 0 {
-            let _ = write!(out, " (+{rest})");
-        }
-        out.push('\n');
-    }
-    if paths.len() > shown {
-        let _ = writeln!(out, "  … {} more", paths.len() - shown);
-    }
-    out
-}
-
 // ── drop ───────────────────────────────────────────────────────────────────
 
 pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
@@ -919,7 +870,7 @@ pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
         let id = repo.full_id(target);
         let idx = repo.index()?;
         let (open, _) = repo.open_docs(&idx)?;
-        let o = find(&idx, &open, &id)?;
+        let o = find(repo, &idx, &open, &id, me)?;
         let title = o.doc.title().unwrap_or("").to_owned();
         let e = stamp(Event::new("dropped", &id), me)
             .with("title", &title)
@@ -1101,6 +1052,31 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
     run().unwrap_or_else(refused)
 }
 
+/// Rows of `war ls` a closing `war done` repeats before it says how many more.
+pub const STATE_ROWS: usize = 8;
+
+/// What `war ls` prints, for a closing `war done`: at most [`STATE_ROWS`]
+/// rows, then the `next:` line. Empty when `ls` is refused.
+fn state(repo: &Repo, me: &Session) -> String {
+    let r = ls(repo, false, me);
+    if r.code != 0 {
+        return String::new();
+    }
+    let lines: Vec<&str> = r.text.lines().collect();
+    let (rows, next) = lines.split_at(lines.len().saturating_sub(1));
+    let mut out = String::new();
+    for l in rows.iter().take(STATE_ROWS) {
+        let _ = writeln!(out, "{l}");
+    }
+    if rows.len() > STATE_ROWS {
+        let _ = writeln!(out, "  … {} more; war ls", rows.len() - STATE_ROWS);
+    }
+    for l in next {
+        let _ = writeln!(out, "{l}");
+    }
+    out
+}
+
 /// One `war ls` row: creation time, id, the document, its state.
 type Row<'a> = (String, String, &'a Open, Derived);
 
@@ -1191,7 +1167,7 @@ fn events_text(repo: &Repo, id: &str) -> Result<Reply, Refusal> {
             e.field("at").unwrap_or("-"),
             e.field("by").unwrap_or("-")
         );
-        let skip = ["id", "tree", "by", "at", "tail", "slug", "base"];
+        let skip = ["id", "tree", "by", "at", "tail", "slug", "base", TAKE_HEAD];
         let said: Vec<&str> = e
             .lines
             .iter()
@@ -1507,7 +1483,7 @@ mod tests {
         let paths: Vec<String> = (0..14).map(|i| format!("src/f{i:02}.rs")).collect();
         let mut refs: Vec<&str> = paths.iter().map(String::as_str).collect();
         refs.push("top.txt");
-        let out = grouped(&refs, NAMES_SHOWN);
+        let out = crate::limits::grouped(&refs, NAMES_SHOWN);
         assert_eq!(out.matches(".rs").count() + out.matches(".txt").count(), 10);
         assert!(out.contains("  … 5 more"), "{out}");
         assert!(out.starts_with("  ./: top.txt\n"), "{out}");

@@ -103,7 +103,7 @@ f2 "$R" perf done "$L420_A"; L420_RUN=$F2_OUT; L420_RUN_RC=$F2_RC
 sed -i 's/^timeout = .*/timeout = "soon"/' "$L420_AF"
 f2 "$R" perf done "$L420_A"; L420_SOON=$F2_OUT; L420_SOON_RC=$F2_RC
 sed -i 's/^timeout = .*/timeout = "20m"/' "$L420_AF"
-f2 "$R" perf done "$L420_A"; L420_LONG=$F2_OUT
+f2 "$R" perf done "$L420_A"; L420_LONG=$F2_HEAD
 if [[ $L420_RUN_RC == 2 && "$L420_RUN" == "done.unknown: $L420_A done.run[0] UNKNOWN: sleep 3: no exit status within 1s" \
     && $L420_SOON_RC == 1 && "$L420_SOON" == "condition.timeout: "* && "$L420_LONG" == "$L420_A done" ]]; then
     f2_ok "run: the document's timeout" "1s: '$L420_RUN'; 20m: done; soon: refused"
@@ -118,7 +118,7 @@ awk -v add=$'[[done.prove]]\nclaim = "it is quick"\ncmd = "sleep 3"' 'BEGIN{n=0}
     "$L420_BF" >"$L420_BF.tmp" && /usr/bin/mv -f "$L420_BF.tmp" "$L420_BF"
 f2 "$R" perf done "$L420_B"; L420_PROVE=$F2_OUT; L420_PROVE_RC=$F2_RC
 sed -i 's/^timeout = .*/timeout = "20m"/' "$L420_BF"
-f2 "$R" perf done "$L420_B"; L420_PROVE2=$F2_OUT
+f2 "$R" perf done "$L420_B"; L420_PROVE2=$F2_HEAD
 # The verifier: [verify] gives it 2 s; the document 1 s, then 20 m, over a 3 s run.
 f2_verify "$R" "$L420/ctl" 2
 echo 3 >"$L420/ctl/sleep"
@@ -129,7 +129,7 @@ f2 "$R" perf done "$L420_C"; L420_V0=$F2_OUT
 l420_doc "$L420_CF" 'timeout = "1s"'
 f2 "$R" perf done "$L420_C"; L420_V1=$F2_OUT; L420_V1_RC=$F2_RC
 sed -i 's/^timeout = .*/timeout = "20m"/' "$L420_CF"
-f2 "$R" perf done "$L420_C"; L420_V2=$F2_OUT
+f2 "$R" perf done "$L420_C"; L420_V2=$F2_HEAD
 if [[ $L420_PROVE_RC == 2 && "$L420_PROVE" == "done.unknown: $L420_B done.prove[0] UNKNOWN: "*"within 1s" && "$L420_PROVE2" == "$L420_B done" \
     && "$L420_V0" == *"no verdict within 2s" && $L420_V1_RC == 2 && "$L420_V1" == *"UNKNOWN: verifier: verifier gave no verdict within 1s" \
     && "$L420_V2" == "$L420_C done"$'\n'"plan review: UNKNOWN over "*"within 2s" ]]; then

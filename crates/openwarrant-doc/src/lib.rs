@@ -26,6 +26,7 @@ pub mod history;
 mod id;
 pub mod job;
 pub mod lease;
+pub mod limits;
 pub mod plan;
 pub mod record;
 pub mod refs;

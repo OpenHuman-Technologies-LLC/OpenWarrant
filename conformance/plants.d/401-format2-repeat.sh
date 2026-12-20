@@ -61,7 +61,7 @@ else
 fi
 
 # done: the blocked one becomes next; log repeats, then reprints after more work.
-f2 "$R" s1 done "$L401_A"; L401_DONE=$F2_OUT
+f2 "$R" s1 done "$L401_A"; L401_DONE=$F2_HEAD
 f2 "$R" s1 ls; L401_LS4=$F2_OUT
 f2 "$R" s1 log; L401_L1=$F2_OUT
 f2 "$R" s1 log; L401_L2=$F2_OUT

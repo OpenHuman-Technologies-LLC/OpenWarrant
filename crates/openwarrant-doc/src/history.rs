@@ -110,7 +110,7 @@ pub fn tails(tracked: &[String]) -> HashMap<String, String> {
 /// there are none.
 pub fn baseline(root: &Path) -> Result<usize, Refusal> {
     let repo = Repo::open(root)?;
-    let (stale, _, _) = crate::refs::found(&repo, &[], None)?;
+    let (stale, _, _) = crate::refs::found(&repo, &[], &[], None)?;
     let files: BTreeSet<&str> = stale.iter().map(|s| s.file.as_str()).collect();
     if files.is_empty() {
         return Ok(0);

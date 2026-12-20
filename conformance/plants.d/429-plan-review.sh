@@ -31,11 +31,11 @@ f2 "$R" perf new "Tabs open from the keyboard" --owns 'tabs/**' --done true --op
 L429_B=$(f2_id "$F2_OUT")
 mkdir -p "$R/dl" && echo dl >"$R/dl/x.txt"
 f2 "$R" perf done "$L429_A"
-L429_FIRST=$F2_OUT; L429_C1=$(l429_calls)
+L429_FIRST=$F2_HEAD; L429_C1=$(l429_calls)
 f2 "$R" perf take "$L429_B" >/dev/null
 mkdir -p "$R/tabs" && echo tabs >"$R/tabs/y.txt"
 f2 "$R" perf done "$L429_B"
-L429_LAST=$F2_OUT; L429_LAST_RC=$F2_RC; L429_C2=$(l429_calls)
+L429_LAST=$F2_HEAD; L429_LAST_RC=$F2_RC; L429_C2=$(l429_calls)
 L429_PKT=$(cat "$CTL/packet.1" 2>/dev/null)
 if [[ "$L429_FIRST" == "$L429_A done" && $L429_C1 == 0 && $L429_LAST_RC == 0 && $L429_C2 == 1 \
     && "$L429_LAST" == "$L429_B done"$'\n'"plan review: PASS over 2 documents: fake PASS for claim 0" \
@@ -74,7 +74,7 @@ echo 3 >"$CTL/rc"
 f2 "$R" perf new "Bookmarks keep their order" --owns 'bm/**' --done true
 L429_D=$(f2_id "$F2_OUT")
 f2 "$R" perf done "$L429_D"
-L429_UNK=$F2_OUT; L429_UNK_RC=$F2_RC
+L429_UNK=$F2_HEAD; L429_UNK_RC=$F2_RC
 /usr/bin/rm -f "$CTL/rc"
 f2 "$R" perf ls
 if [[ $L429_UNK_RC == 0 && $(wc -l <<<"$L429_UNK") == 2 \
@@ -92,7 +92,7 @@ L429_B4=$(l429_calls)
 f2 "$R" perf new "Search keeps its history" --owns 'search/**' --done true
 L429_E=$(f2_id "$F2_OUT")
 f2 "$R" perf done "$L429_E"
-if [[ $F2_RC == 0 && "$F2_OUT" == "$L429_E done" && $(l429_calls) == "$L429_B4" ]]; then
+if [[ $F2_RC == 0 && "$F2_HEAD" == "$L429_E done" && $(l429_calls) == "$L429_B4" ]]; then
     f2_ok "[plan] review = false runs nothing" "'$F2_OUT'; no verifier run"
 else
     f2_fail "[plan] review = false runs nothing" "exit $F2_RC '$F2_OUT'; calls $L429_B4 -> $(l429_calls)"

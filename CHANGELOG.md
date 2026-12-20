@@ -21,6 +21,30 @@ Notable changes to OpenWarrant. Format loosely follows
   take): the facts trial 4's agent spent 14 steps and 2.7M tokens finding out in a throwaway clone. Plant 419's block
   cap is 410 bytes.
 
+### Fixed
+
+- `war done` judges `owns` against this document's own change. A path that, since the take, only commits merged in from
+  another lane and named for another document (`<ID>: …`, as `war new`, `war done` and work commits are named) changed, and that this work's own
+  commits and uncommitted changes left alone, is that document's: merging another lane in no longer counts against
+  this one. A path this work changed outside `owns` is still refused, and named alone. `war take` records the commit it
+  took the work at (`ext.take.head:` on `started`); work taken before this falls back to the whole change. In Argos 0.8
+  trial 4 the gate document was refused `limits.outside-owns` on a fix document's merged files, and the agent dropped
+  and recreated it twice (about 13M tokens). A commit on this work's own line counts as its own, whatever document it names. Plant 434.
+- `war check` no longer calls a missing path stale while a document not yet closed owns it (exactly or by glob); once
+  that document closes without writing it, the reference is stale again. In trial 4 the plan named the gate's report
+  before the gate document wrote it, and the refusal cost a plan rewrite. Plant 436.
+- Refusals about who holds or closed the work name the sessions, as the record names them (`<harness>:<id>`):
+  `done.which` names the asking session and who holds each document here, `take.held` adds the asking session,
+  `work.closed` names who closed it and who is asking, and `done.not-taken` names the asking session. In trial 4 the
+  cheap agent, unable to tell who held what, decided its identity was wrong and wrapped war in identity-override
+  scripts. Plant 437.
+
+### Changed
+
+- A `war done` that closes its document ends with where things stand: the rows and the `next:` line `war ls` prints,
+  at most 8 rows and then how many more. A `done` that does not close prints none. In trial 4 the strong agent called
+  `war ls` 20 times, mostly right after `war done` or `war take`. Plant 435.
+
 ## [1.0.0-alpha.17] — 2026-12-19
 
 ### Fixed
