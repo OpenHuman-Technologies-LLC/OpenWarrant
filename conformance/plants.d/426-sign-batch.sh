@@ -115,7 +115,7 @@ for L426_I in "$L426_A" "$L426_B" "$L426_C"; do
         && L426_LINKED=$((L426_LINKED + 1))
 done
 f2 "$R" s1 ls; L426_LS1=$F2_OUT
-f2 "$R" s1 done "$L426_C"; L426_DONE=$F2_OUT; L426_DONE_RC=$F2_RC
+f2 "$R" s1 done "$L426_C"; L426_DONE=$F2_HEAD; L426_DONE_RC=$F2_RC
 l426_sign --list; L426_AFTER=$F2_OUT
 if [[ $L426_YES_RC == 0 && "$L426_YES" == "owner signed 3 in one batch "* && $L426_N == 1 && $L426_ITEMS == 3 \
     && "$L426_MSG" == "ow-batch: signed"$'\n'"by: owner"* && $L426_LINKED == 3 \

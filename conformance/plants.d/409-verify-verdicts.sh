@@ -60,7 +60,7 @@ f2_claim "$L409_PF" prove "the error names the path" "Read load/x.txt."
 f2_claim "$L409_PF" review "Does the change match the title?"
 mkdir -p "$R/load" && echo x >"$R/load/x.txt"
 f2 "$R" perf done "$L409_P"
-L409_PASS=$F2_OUT; L409_PASS_RC=$F2_RC; L409_OUTS+=("$F2_RAW")
+L409_PASS=$F2_HEAD; L409_PASS_RC=$F2_RC; L409_OUTS+=("$F2_HEAD_RAW")
 f2 "$R" perf log "$L409_P"
 L409_PLOG=$F2_OUT
 L409_CALLS=$(cat "$CTL/calls" 2>/dev/null || echo 0)

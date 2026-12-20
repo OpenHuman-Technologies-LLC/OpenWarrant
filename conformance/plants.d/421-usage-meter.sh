@@ -44,6 +44,7 @@ l421() {
     for _ in $(seq 1 600); do [[ -s "$o.rc" ]] && break; sleep 0.05; done
     L421_RC=$(cat "$o.rc" 2>/dev/null || echo timeout)
     L421_OUT=$(cat "$o" 2>/dev/null)
+    L421_HEAD=$(f2_head "$o")
 }
 # l421_msg SESSION MSGID WHEN TOKENS: one assistant message, as two lines.
 l421_msg() {
@@ -63,7 +64,7 @@ l421_msg s1 m1 "+2 seconds" 181000
 l421_header "$R/work/metered-work.md" 'budget = { tokens = 2e6, minutes = 60 }'
 l421 s1 ls --usage; L421_LSU=$L421_OUT
 l421 s1 ls; L421_LS=$L421_OUT
-l421 s1 done; L421_DONE=$L421_OUT; L421_DONE_RC=$L421_RC
+l421 s1 done; L421_DONE=$L421_HEAD; L421_DONE_RC=$L421_RC
 f2 "$R" "" log "$L421_A"; L421_LOG=$F2_OUT
 L421_WANT="usage: 182k tokens, <1m (budget 2M tokens, 1h)"
 if [[ $L421_DONE_RC == 0 && "$L421_DONE" == "$L421_A done"$'\n'"$L421_WANT" && ${#L421_DONE} -le 200 \
@@ -83,16 +84,16 @@ fi
 # ── absent when unknown ────────────────────────────────────────────────────
 l421 gone new "No transcript" --done true --owns 'a/**'; L421_B=$(f2_id "$L421_OUT")
 l421 gone ls --usage; L421_B_LS=$L421_OUT
-l421 gone done; L421_B_DONE=$L421_OUT
+l421 gone done; L421_B_DONE=$L421_HEAD
 f2 "$R" w new "A plain shell" --done true --owns 'b/**'; L421_C=$(f2_id "$F2_OUT")
-f2 "$R" w done; L421_C_DONE=$F2_OUT
+f2 "$R" w done; L421_C_DONE=$F2_HEAD
 l421 s2 new "One of two" --done true; L421_D=$(f2_id "$L421_OUT")
 l421 s2 new "The other" --done true; L421_E=$(f2_id "$L421_OUT")
 l421_msg s2 m1 "+2 seconds" 9000
-l421 s2 done "$L421_D"; L421_D_DONE=$L421_OUT
+l421 s2 done "$L421_D"; L421_D_DONE=$L421_HEAD
 l421 s2 ls --usage; L421_E_LS=$L421_OUT
 printf '\n[usage]\nrecord = false\n' >>"$R/openwarrant.toml"
-l421 s2 done "$L421_E"; L421_E_DONE=$L421_OUT
+l421 s2 done "$L421_E"; L421_E_DONE=$L421_HEAD
 sed -i '/^\[usage\]$/d; /^record = false$/d' "$R/openwarrant.toml"
 if [[ "$L421_B_DONE" == "$L421_B done" && "$L421_B_LS" == *"$L421_B taken"* && "$L421_B_LS" != *usage* && "$L421_C_DONE" == "$L421_C done" \
     && "$L421_D_DONE" == "$L421_D done" && "$L421_E_LS" == *"$L421_E taken: The other; usage: 10k tokens"* && "$L421_E_DONE" == "$L421_E done" ]]; then
@@ -111,7 +112,7 @@ cat >"$L421/ctl/reply" <<'J'
 J
 f2 "$R" w new "Judged work" --done true --owns 'e/**'; L421_V=$(f2_id "$F2_OUT")
 f2_claim "$R/work/judged-work.md" prove "it reads well" "Read it."
-f2 "$R" w done; L421_V_DONE=$F2_OUT
+f2 "$R" w done; L421_V_DONE=$F2_HEAD
 if [[ "$L421_V_DONE" == "$L421_V done"$'\n'"usage (verifier only): 4.2k tokens, \$0.41, <1m" ]]; then
     f2_ok "the verifier's usage, labelled" "'${L421_V_DONE#*$'\n'}'"
 else
@@ -126,12 +127,12 @@ l421_header "$L421_OF" 'budget = { tokens = 100000, hard = true }'
 l421 s3 done; L421_HARD=$L421_OUT; L421_HARD_RC=$L421_RC
 L421_KEPT=no; [[ -f $L421_OF ]] && L421_KEPT=yes
 sed -i 's/^budget = .*/budget = { tokens = 100000 }/' "$L421_OF"
-l421 s3 done; L421_SOFT=$L421_OUT; L421_SOFT_RC=$L421_RC
+l421 s3 done; L421_SOFT=$L421_HEAD; L421_SOFT_RC=$L421_RC
 f2 "$R" w new "Unread budget" --done true --owns 'g/**'; L421_U=$(f2_id "$F2_OUT")
 l421_header "$R/work/unread-budget.md" 'budget = { tokens = 100000, hard = true }'
 f2 "$R" w done; L421_UNK=$F2_OUT; L421_UNK_RC=$F2_RC
 sed -i 's/^budget = .*/budget = { minutes = 60, hard = true }/' "$R/work/unread-budget.md"
-f2 "$R" w done; L421_IN=$F2_OUT
+f2 "$R" w done; L421_IN=$F2_HEAD
 if [[ $L421_HARD_RC == 1 && "$L421_HARD" == "budget.over: $L421_O used 182k tokens of a hard 100k tokens" && $L421_KEPT == yes \
     && $L421_SOFT_RC == 0 && "$L421_SOFT" == "$L421_O done"$'\n'"usage: 182k tokens, <1m (budget 100k tokens)" \
     && $L421_UNK_RC == 2 && "$L421_UNK" == "budget.unknown: $L421_U "* && "$L421_IN" == "$L421_U done" ]]; then

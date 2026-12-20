@@ -37,7 +37,7 @@ else
     f2_fail "take.held names both sessions" "exit $L437_HELD_RC '$L437_HELD'"
 fi
 
-f2 "$R" s1 done; L437_DONE=$F2_OUT; L437_DONE_RC=$F2_RC
+f2 "$R" s1 done; L437_DONE=$F2_HEAD; L437_DONE_RC=$F2_RC
 f2 "$R" s2 take "$L437_A"; L437_CLOSED=$F2_OUT; L437_CLOSED_RC=$F2_RC
 if [[ $L437_DONE_RC == 0 && "$L437_DONE" == "$L437_A done" && $L437_CLOSED_RC == 1 \
     && "$L437_CLOSED" == "work.closed: $L437_A is closed (done by shell:s1); asking: shell:s2; war log $L437_A" ]]; then

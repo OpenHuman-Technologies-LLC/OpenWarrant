@@ -29,7 +29,9 @@ f2_scratch() {
 
 # f2run DIR SESSION CMD...: CMD in DIR, orphaned, with OPENWARRANT_SESSION_ID
 # set to SESSION unless it is empty. Sets F2_OUT (the output),
-# F2_RAW (a file holding its exact bytes), F2_BYTES and F2_RC.
+# F2_RAW (a file holding its exact bytes), F2_BYTES and F2_RC; and F2_HEAD
+# and F2_HEAD_RAW, the same without the state lines a closing `war done`
+# ends with (f2_head).
 F2_N=0
 f2run() {
     local d=$1 s=$2; shift 2
@@ -44,6 +46,25 @@ f2run() {
     F2_RAW=$f
     F2_OUT=$(cat "$f")
     F2_BYTES=$(wc -c <"$f")
+    f2_head "$f" >"$f.head"
+    F2_HEAD_RAW="$f.head"
+    F2_HEAD=$(cat "$f.head")
+}
+
+# f2_head FILE: FILE without the state lines a closing `war done` ends with:
+# a last `next: ` line and the `war ls` rows (and `  … N more; war ls`) just
+# before it. Anything else is kept as it is.
+f2_head() {
+    awk -v row='^[A-Z][A-Z0-9]*-[0-9A-Z]+ (open|taken|blocked|waiting|superseded)( on [^:]*)?: ' '
+        { line[NR] = $0 }
+        END {
+            n = NR
+            if (n > 0 && line[n] ~ /^next: /) {
+                n--
+                while (n > 0 && (line[n] ~ row || line[n] ~ /^  … [0-9]+ more; war ls$/)) n--
+            }
+            for (i = 1; i <= n; i++) print line[i]
+        }' "$1"
 }
 f2() { local d=$1 s=$2; shift 2; f2run "$d" "$s" "$F2_WAR" "$@"; }
 

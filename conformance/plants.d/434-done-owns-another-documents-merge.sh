@@ -33,12 +33,12 @@ l434_setup() {
     f2 "$R" s2 take "$B" --worktree "$R-b"
     echo fixed >>"$R-b/b/x.txt"
     f2_git "$R-b" commit -qam "$B: fix the loader" >/dev/null
-    f2 "$R-b" s2 done "$B"; L434_BDONE=$F2_OUT
+    f2 "$R-b" s2 done "$B"; L434_BDONE=$F2_HEAD
     f2_git "$R" merge -q --no-ff "work/$B" -m "Merge the loader fix" >/dev/null 2>&1
 }
 
 l434_setup merged
-f2 "$R" s1 done "$A"; L434_OK=$F2_OUT; L434_OK_RC=$F2_RC
+f2 "$R" s1 done "$A"; L434_OK=$F2_HEAD; L434_OK_RC=$F2_RC
 if [[ "$L434_BDONE" == "$B done" && $L434_OK_RC == 0 && "$L434_OK" == "$A done" ]]; then
     f2_ok "another document's merge is not A's" "B done in its lane, merged; then '$L434_OK'"
 else

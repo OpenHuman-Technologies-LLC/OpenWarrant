@@ -39,6 +39,12 @@ Notable changes to OpenWarrant. Format loosely follows
   cheap agent, unable to tell who held what, decided its identity was wrong and wrapped war in identity-override
   scripts. Plant 437.
 
+### Changed
+
+- A `war done` that closes its document ends with where things stand: the rows and the `next:` line `war ls` prints,
+  at most 8 rows and then how many more. A `done` that does not close prints none. In trial 4 the strong agent called
+  `war ls` 20 times, mostly right after `war done` or `war take`. Plant 435.
+
 ## [1.0.0-alpha.17] — 2026-12-19
 
 ### Fixed

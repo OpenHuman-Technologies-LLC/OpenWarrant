@@ -49,7 +49,7 @@ L411_ENV=()
 for v in "${L411_VARS[@]}"; do L411_ENV+=("$v=$L411_M"); done
 L411_ENV+=("CLAUDE_CODE_CHILD_NOTES_DIR=$L411/child-notes" "SSH_AUTH_SOCK=$L411/agent.sock" "SSH_AGENT_PID=4242")
 f2run "$R" perf env "${L411_ENV[@]}" "$F2_WAR" done "$L411_ID"
-L411_DONE=$F2_OUT; L411_DONE_RC=$F2_RC
+L411_DONE=$F2_HEAD; L411_DONE_RC=$F2_RC
 L411_N=$(cat "$CTL/calls" 2>/dev/null || echo 0)
 L411_PACKET="$CTL/packet.$L411_N"
 

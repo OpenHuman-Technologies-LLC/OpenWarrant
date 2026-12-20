@@ -5,7 +5,8 @@
 //! them, so both say the same thing.
 //!
 //! Output budget: one line on success, at most 200 bytes, except `take`,
-//! whose reply is the document's body (the start packet) and its `context`.
+//! whose reply is the document's body (the start packet) and its `context`,
+//! and a closing `done`, which ends with the state lines `ls` prints.
 //! A refusal is one line naming its rule (`new.owns-overlap: …`) and what
 //! would be accepted; a FAIL at `done` adds the failing command's last lines, capped.
 //!
@@ -764,7 +765,13 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             )?;
             let r = Reply::ok(Some(&id), format!("{id} done\n{meter}"));
             // The last open document closed: one blind review of the plan.
-            Ok(crate::plan::after_done(repo, &id, r, me, deadline))
+            let mut r = crate::plan::after_done(repo, &id, r, me, deadline);
+            // Then where things stand, as `war ls` says it (Argos 0.8 trial 4).
+            if !r.text.is_empty() && !r.text.ends_with('\n') {
+                r.text.push('\n');
+            }
+            r.text.push_str(&state(repo, me));
+            Ok(r)
         }
         State::Waiting => {
             let on: Vec<String> = failing
@@ -1043,6 +1050,31 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         Ok(Reply::ok(None, text))
     };
     run().unwrap_or_else(refused)
+}
+
+/// Rows of `war ls` a closing `war done` repeats before it says how many more.
+pub const STATE_ROWS: usize = 8;
+
+/// What `war ls` prints, for a closing `war done`: at most [`STATE_ROWS`]
+/// rows, then the `next:` line. Empty when `ls` is refused.
+fn state(repo: &Repo, me: &Session) -> String {
+    let r = ls(repo, false, me);
+    if r.code != 0 {
+        return String::new();
+    }
+    let lines: Vec<&str> = r.text.lines().collect();
+    let (rows, next) = lines.split_at(lines.len().saturating_sub(1));
+    let mut out = String::new();
+    for l in rows.iter().take(STATE_ROWS) {
+        let _ = writeln!(out, "{l}");
+    }
+    if rows.len() > STATE_ROWS {
+        let _ = writeln!(out, "  … {} more; war ls", rows.len() - STATE_ROWS);
+    }
+    for l in next {
+        let _ = writeln!(out, "{l}");
+    }
+    out
 }
 
 /// One `war ls` row: creation time, id, the document, its state.
