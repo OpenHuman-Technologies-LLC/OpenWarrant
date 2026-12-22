@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.19] — 2026-12-22
+
 The fixes for Argos 0.8 trial 5. The cheap war arm used 707M tokens against plain's 157M and failed 11 checks against
 5. The token audit (`keep/argos-pair/v0.8/audit/AUDIT.md`) traced the loss to loops war either drove or failed to bound.
 
