@@ -6,8 +6,8 @@ reads it and keeps its record in git. This repository runs on
 
 <!-- openwarrant:begin -->
 Work items are `work/*.md` (OpenWarrant 2.0), via `war`: `ls`, `take <id> [--worktree]`, `run <id>`,
-`new "<title>" --owns <glob> --done "<test>"`, `done`, `drop <id> "<why>"`.
-`war done` checks the change since the take; it refuses changes outside `owns`, and a worker's own verdict.
+`new "<title>" --owns <glob> --done "<cmd>"`, `done`, `drop <id> "<why>"`.
+`war done` checks the change since the take, records changes outside `owns`, refuses a worker's own verdict.
 `war run <id>`: one document, a fresh agent session, its own worktree.
 <!-- openwarrant:end -->
 

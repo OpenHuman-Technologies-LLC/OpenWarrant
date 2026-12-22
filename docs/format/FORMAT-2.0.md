@@ -386,9 +386,9 @@ Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, 
 
 A repository with only `[project]` is complete. Every other table is optional and has no effect until written.
 
-**The plan review** *(informative; tool behaviour, not a condition).* When `war done` closes the last open document, the reference tool runs the blind verifier (§4.4.1) once over the plan: the documents closed `done` since the last plan review, in the order they closed, with the diff from the `base` of the earliest `started` among them to the finished tree, and one claim: does the finished tree, as a running program, do what these documents together say, including the paths between them. Each document's `[done]` is still exactly its header's conditions; the last one has already closed when the review runs. A plan of one document whose own `[done]` the verifier judged is not reviewed again.
+**The plan review** *(informative; tool behaviour, not a condition).* When `war done` closes the last open document, or `war drop` drops it, the reference tool runs the blind verifier (§4.4.1) once over the plan: the documents closed since the last plan review, in the order they closed, a dropped one named with its reason (nothing checked it at a close), with the diff from the `base` of the earliest `started` among them to the finished tree, and one claim: does the finished tree, as a running program, do what these documents together say, including the paths between them, the dropped ones' included. Each document's `[done]` is still exactly its header's conditions; the last one has already closed when the review runs. A plan of one document whose own `[done]` the verifier judged is not reviewed again, nor is a plan with no document closed `done`.
 - PASS and FAIL are recorded as an empty-tree `ow-event: review` commit on the archive's first-parent line (`key: plan.review`, `review: plan | <verdict>`, `tree:`, `ext.plan.base:`, `ext.plan.docs:`, `ext.plan.followup:`). Readers of §8.3 walk the archive's merges and do not see it; the next plan starts after it.
-- FAIL opens and takes, through `war new`, a document "Plan review: …" whose body lists the findings, whose `[done] run` holds every command of the plan, and whose header has `[done.review] by = "agent"`; `war done` exits 1 (`plan.review-fail`).
+- FAIL opens and takes, through `war new`, a document "Plan review: …" whose body lists the findings, whose `[done] run` holds every command of the plan, and whose `[[done.prove]]` claims are the findings (at most six), so that its verifier judges those and nothing new; the call exits 1 (`plan.review-fail`).
 - UNKNOWN is one line: nothing is recorded or opened, and the next plan review covers these documents again.
 
 ### 11.1 Limits
@@ -397,8 +397,8 @@ A repository with only `[project]` is complete. Every other table is optional an
 [limits]
 deny = ["Cargo.lock", ".github/**", "net"]
 ```
-- `owns` and `limits.deny` are enforced while the work happens, by the tool's guard hook in each harness, and again at `done`.
-- A change outside `owns`, or to a denied path, is refused with the paths listed, grouped by directory and capped at 10, with the full list written to a local report.
+- `limits.deny` is enforced while the work happens, by the tool's guard hook in each harness, and again at `done`. A change to a denied path is refused with the paths listed, grouped by directory and capped at 10, with the full list written to a local report.
+- `owns` is what `war new` keeps exclusive between open documents (§6.2). A change outside it is not refused at `done`: the closing event records the paths (`ext.limits.outside: <count>: <paths>`), and the reply lists them the same way.
 - `net` and other non-path names are tool-defined and documented.
 
 ## 12. Modules

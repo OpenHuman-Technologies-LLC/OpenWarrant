@@ -25,6 +25,21 @@ pub struct Spent {
 /// `YYYY-MM-DDTHH:MM:SSZ`. None: no record can be read.
 pub type Reader = fn(&str, &str, &str) -> Option<Spent>;
 
+/// How many tokens a harness session's context holds now (harness, session
+/// id), from its last call; None when its record cannot say.
+pub type Context = fn(&str, &str) -> Option<u64>;
+
+/// The closing `war done`'s meter for the session (Argos 0.8 trial 5: one
+/// session carried 7h20m and 800k tokens of context, and `war run` was never
+/// used): a fact beside the lever, None when the context cannot be read.
+pub fn context_line(repo: &Repo, me: &Session, next: &str) -> Option<String> {
+    let n = (repo.context?)(me.harness, &me.id)?;
+    Some(format!(
+        "this session's context: {} tokens; `war run {next}` works it in a fresh session\n",
+        count(n as f64)
+    ))
+}
+
 /// A document's totals so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Totals {

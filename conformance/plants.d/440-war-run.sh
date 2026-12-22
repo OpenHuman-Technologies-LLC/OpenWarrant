@@ -14,6 +14,9 @@
 #   another session holds is not taken from it (`take.held`).
 # - A run that leaves its document open gives the claim back: the caller can
 #   take it afterwards.
+# - Outside any repository `war run --help` is the 2.0 verb, not 1.x's.
+# - `war take` names the verifier of a document with judged claims, what it
+#   is given and what it judges; a document with none gets no such line.
 
 echo "== war run: a document worked by a fresh session =="
 source "$REPO_ROOT/conformance/format-2/lib.sh"
@@ -110,4 +113,37 @@ if [[ $L440_BACK_RC == 0 && "$L440_BACK" == *"$L440_C taken"* ]]; then
     f2_ok "an open run gives the claim back" "the caller took $L440_C after its run ended"
 else
     f2_fail "an open run gives the claim back" "take $L440_BACK_RC '$L440_BACK'"
+fi
+
+# ── outside any repository, `war run --help` is the 2.0 verb ───────────────
+# Argos 0.8 trial 5: run in /var/tmp it printed 1.x's `run` ("The ops / runs
+# work kind"), and the agent never used `war run`. Refused: the 1.x help.
+mkdir -p "$L440/norepo"
+f2 "$L440/norepo" "" run --help
+L440_HELP=$F2_OUT
+if [[ "$L440_HELP" == *"Work a document in a fresh agent session"* && "$L440_HELP" != *"ops / runs"* ]]; then
+    f2_ok "war run --help outside a repository is 2.0's" "$(head -1 <<<"$L440_HELP" | cut -c1-70)"
+else
+    f2_fail "war run --help outside a repository is 2.0's" "'$(head -3 <<<"$L440_HELP")'"
+fi
+
+# ── `war take` names the verifier of a judged document, and only that ──────
+# Trial 5: the agent ran `strings` on the binary to find the verifier's prompt.
+R2="$L440/judged"
+mkdir -p "$R2"
+f2_repo "$R2"
+f2_verify "$R2" "$L440/ctl2"
+f2 "$R2" s1 new "Judged piece" --owns 'j/**' --done true --prove "the piece is judged" --open
+L440_J=$(f2_id "$F2_OUT")
+f2 "$R2" s1 take "$L440_J"
+L440_TJ=$F2_OUT
+f2 "$R2" s1 new "Unjudged piece" --owns 'p/**' --done true --open
+L440_P=$(f2_id "$F2_OUT")
+f2 "$R2" s2 take "$L440_P"
+L440_TP=$F2_OUT
+if [[ "$L440_TJ" == *"verifier: fake-verifier, blind; given this document, the diff since the take and a checkout of the tree to read and run, it judges only the claims in [done]"* \
+    && "$L440_TP" != *"verifier:"* ]]; then
+    f2_ok "take names the verifier of a judged document" "$L440_J names it; $L440_P (no claims) does not"
+else
+    f2_fail "take names the verifier of a judged document" "judged: '$L440_TJ'; unjudged: '$L440_TP'"
 fi

@@ -194,7 +194,7 @@ pub fn new(repo: &Repo, a: &NewArgs, me: &Session) -> Reply {
 }
 
 fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
-    if a.done.is_empty() {
+    if a.done.is_empty() && a.prove.is_empty() && !a.review {
         return Err(Refusal::new(
             "header.done-missing",
             "a document needs at least one [done] condition (§3.3)",
@@ -574,6 +574,7 @@ fn take_inner(
     for c in strings(&o.doc, "context") {
         let _ = writeln!(text, "context: {c}");
     }
+    text.push_str(&crate::plan::verifier_line(repo, &o.doc).unwrap_or_default());
     Ok(Reply::ok(Some(&id), text))
 }
 
@@ -668,9 +669,11 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     let tree = repo.git.work_tree()?;
     let head = last_field(&s.events, "started", TAKE_HEAD);
     let known = |x: &str| idx.chains.contains(x) || idx.archived.contains_key(x);
-    if let Some(r) = crate::limits::check(repo, &o.doc, &o.rel, (&base, head, &tree), &known)? {
-        return Ok(r);
-    }
+    let outside = match crate::limits::check(repo, &o.doc, &o.rel, (&base, head, &tree), &known)? {
+        crate::limits::Limits::Denied(r) => return Ok(r),
+        crate::limits::Limits::Outside { value, lines } => Some((value, lines)),
+        crate::limits::Limits::Clean => None,
+    };
     let cache = PassCache::open(&repo.git)?;
     // The blind verifier (§4.3, §4.4): spawned here, by the tool, never
     // answered by the caller. Its starter also detaches `run` commands.
@@ -756,6 +759,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if let Some(u) = spent.as_ref().and_then(usage::event_value) {
                 e = e.with("usage", &u);
             }
+            if let Some((value, _)) = &outside {
+                e = e.with("ext.limits.outside", value);
+            }
             close(
                 repo,
                 &id,
@@ -763,7 +769,8 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 &e,
                 &format!("{id}: done {title}"),
             )?;
-            let r = Reply::ok(Some(&id), format!("{id} done\n{meter}"));
+            let lines = outside.map_or_else(String::new, |(_, l)| l);
+            let r = Reply::ok(Some(&id), format!("{id} done\n{lines}{meter}"));
             // The last open document closed: one blind review of the plan.
             let mut r = crate::plan::after_done(repo, &id, r, me, deadline);
             // Then where things stand, as `war ls` says it (Argos 0.8 trial 4).
@@ -881,7 +888,11 @@ pub fn drop(repo: &Repo, target: &str, why: &str, me: &Session) -> Reply {
             ""
         };
         close(repo, &id, rel, &e, &format!("{id}: dropped {title}"))?;
-        Ok(Reply::ok(Some(&id), format!("{id} dropped")))
+        let r = Reply::ok(Some(&id), format!("{id} dropped"));
+        // The last open document dropped: the plan review reads the plan,
+        // this one named with its reason (Argos 0.8 trial 5).
+        let by = std::time::Instant::now() + repo.wait;
+        Ok(crate::plan::after_done(repo, &id, r, me, by))
     };
     run().unwrap_or_else(refused)
 }
@@ -1073,6 +1084,12 @@ fn state(repo: &Repo, me: &Session) -> String {
     }
     for l in next {
         let _ = writeln!(out, "{l}");
+        let take = l
+            .strip_prefix("next: war take ")
+            .and_then(|r| r.split(' ').next());
+        if let Some(line) = take.and_then(|id| usage::context_line(repo, me, id)) {
+            out.push_str(&line);
+        }
     }
     out
 }

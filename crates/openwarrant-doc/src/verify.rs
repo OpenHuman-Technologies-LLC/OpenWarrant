@@ -256,6 +256,11 @@ impl Claim {
     }
 }
 
+/// What a claim cannot require (Argos 0.8 trial 5: four gate documents
+/// FAILed for not naming the merge commit their own close would make).
+pub const AFTER: &str = "The tree is as the work closes: what only exists after the close (the \
+commit recording it, a merge of it, a tag) is not required.";
+
 /// The review focus when `[done.review]` gives none.
 pub const DEFAULT_FOCUS: &str =
     "Does the change do what the title and claims say? Look for untested paths.";
@@ -318,10 +323,12 @@ pub fn packet(
          packet. Your working directory is a throwaway checkout of the tree under\n\
          evaluation: read it and run commands there as each claim needs. Do not change the\n\
          work or its record (no `war new`, `take`, `done` or `drop`; no git commit, push or\n\
-         update-ref). Judge each claim below over the scope it states:\n\
-         - PASS: you observed it hold.\n\
-         - FAIL: you observed it not hold. Say what you saw.\n\
-         - UNKNOWN: you could not establish it either way. Say why.\n\n\
+         update-ref). Judge each claim below over the scope it states, and nothing else:\n\
+         - PASS: you observed it hold. A problem outside the claims is not a FAIL: add it\n\
+         to the reason as \"note: ...\".\n\
+         - FAIL: you observed it not hold. Say what you saw and where.\n\
+         - UNKNOWN: you could not establish it either way. Say why.\n\
+         {AFTER}\n\n\
          ## Claims to judge\n\n"
     );
     for (i, c) in claims.iter().enumerate() {

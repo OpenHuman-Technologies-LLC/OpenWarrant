@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The limits check at `war done` (§11.1): the change since the take,
-//! outside `owns` or under `limits.deny`, refused with its paths.
+//! The limits check at `war done` (§11.1): the change since the take under
+//! `limits.deny` is refused with its paths; outside `owns`, it is recorded
+//! on the close (Argos 0.8 trial 5: 14 refusals became 14 drops, and the
+//! dropped work went unreviewed).
 //!
 //! The change since the take is this document's, less what another document
 //! brought in: a path that, between the commit the work was taken at and
@@ -17,9 +19,23 @@ use crate::{Doc, Refusal, path_in, str_list, valid_id};
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-/// Changes since `base` outside `owns` or under `limits.deny`, refused with
-/// the paths grouped by directory, at most [`NAMES_SHOWN`] named, the full
-/// list in a local report. The document's own file is always its to change.
+/// What the limits check found.
+#[derive(Debug)]
+pub enum Limits {
+    Clean,
+    /// Paths outside `owns`: the close records them (`ext.limits.outside`)
+    /// and its reply names them.
+    Outside {
+        value: String,
+        lines: String,
+    },
+    /// A path under `limits.deny`: refused.
+    Denied(Reply),
+}
+
+/// Changes since `base` under `limits.deny`, refused, or outside `owns`, to
+/// record: the paths grouped by directory, at most [`NAMES_SHOWN`] named, the
+/// full list in a local report. The document's own file is always its to change.
 /// `head` is the commit the work was taken at, when the record has it;
 /// `known` says whether an id is a document of this repository. The live
 /// guard hook in each harness is a later stage; this is the check at `done`.
@@ -29,7 +45,7 @@ pub fn check(
     rel: &str,
     (base, head, tree): (&str, Option<&str>, &str),
     known: &dyn Fn(&str) -> bool,
-) -> Result<Option<Reply>, Refusal> {
+) -> Result<Limits, Refusal> {
     let diff = repo.git.run(
         &["diff", "--name-status", "-z", "--no-renames", base, tree],
         None,
@@ -71,13 +87,8 @@ pub fn check(
         .filter(|p| !denied.contains(p))
         .collect();
     if denied.is_empty() && outside.is_empty() {
-        return Ok(None);
+        return Ok(Limits::Clean);
     }
-    let (rule, what, paths) = if denied.is_empty() {
-        ("limits.outside-owns", "outside owns", &outside)
-    } else {
-        ("limits.denied", "under limits.deny", &denied)
-    };
     let mut report = String::new();
     for (label, list) in [("denied", &denied), ("outside owns", &outside)] {
         for p in list.iter() {
@@ -85,20 +96,30 @@ pub fn check(
         }
     }
     let shown = repo.report(&format!("{id}-paths.txt"), &report)?;
-    let total = denied.len() + outside.len();
-    let mut text = format!(
-        "{rule}: {id} changed {} path(s) {what}; full list: {shown}\n",
-        paths.len()
-    );
-    if total > paths.len() {
-        let _ = writeln!(
-            text,
-            "  ({} more under the other rule)",
-            total - paths.len()
-        );
+    if denied.is_empty() {
+        let n = outside.len();
+        return Ok(Limits::Outside {
+            value: format!("{n}: {}", crate::verbs::cap(&outside.join(" "), 300)),
+            lines: format!(
+                "recorded: {n} path(s) outside owns; full list: {shown}\n{}",
+                grouped(&outside, NAMES_SHOWN)
+            ),
+        });
     }
-    text.push_str(&grouped(paths, NAMES_SHOWN));
-    Ok(Some(Reply::not(1, rule, Some(id), text)))
+    let mut text = format!(
+        "limits.denied: {id} changed {} path(s) under limits.deny; full list: {shown}\n",
+        denied.len()
+    );
+    if !outside.is_empty() {
+        let _ = writeln!(text, "  ({} more outside owns)", outside.len());
+    }
+    text.push_str(&grouped(&denied, NAMES_SHOWN));
+    Ok(Limits::Denied(Reply::not(
+        1,
+        "limits.denied",
+        Some(id),
+        text,
+    )))
 }
 
 /// The paths only other documents changed between `head` and HEAD: every

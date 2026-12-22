@@ -8,9 +8,14 @@
 # - A close that leaves a document open runs no review; the last close runs
 #   exactly one, over every document of the plan, and a PASS is one line.
 # - A FAIL exits 1 (plan.review-fail), prints the findings, and leaves an
-#   open follow-up document holding them, taken, with `[done.review] by =
-#   "agent"`. Refused: the planted FAIL must not read as a clean close.
+#   open follow-up document holding them, taken, each finding one `--prove`
+#   claim and no open `[done.review]` (Argos 0.8 trial 5: such a follow-up
+#   FAILed 12 times, each on a new edge case). Refused: the planted FAIL must
+#   not read as a clean close.
 # - No verdict is UNKNOWN: one line, exit 0, nothing opened.
+# - The last open document dropped: the review still runs, and its packet
+#   names the dropped one with the drop's reason (trial 5: the CLI wiring
+#   was dropped as "implemented" and no review read it).
 # - `[plan] review = false` runs nothing.
 
 echo "== the plan review: one blind review when the last document closes =="
@@ -59,11 +64,12 @@ L429_LS=$F2_OUT
 l429_follow_up() {  # RC TEXT FILE: a FAIL that left work to do
     [[ $1 != 0 && "$2" == "plan.review-fail: "*"FAILED; "*" taken with the findings"* \
         && "$2" == *"  - new tabs skip the net policy"* && -f "$3" ]] \
-        && grep -q '^by = "agent"$' "$3" && grep -q '^- downloads never reach the repaint loop$' "$3"
+        && grep -q '^claim = "this no longer holds: new tabs skip the net policy"$' "$3" \
+        && ! grep -q '^\[done.review\]' "$3" && grep -q '^- downloads never reach the repaint loop$' "$3"
 }
 if l429_follow_up "$L429_FAIL_RC" "$L429_FAIL" "$L429_FF" && [[ $L429_FAIL_RC == 1 && "$L429_LS" == *"Plan review: downloads"* ]] \
     && ! l429_follow_up 0 "$L429_C done" "$L429_FF"; then
-    f2_ok "a FAIL leaves an open follow-up" "exit 1, findings listed, follow-up taken with [done.review]; a planted clean close refused"
+    f2_ok "a FAIL leaves an open follow-up" "exit 1, findings listed, follow-up taken, each finding a claim; a planted clean close refused"
 else
     f2_fail "a FAIL leaves an open follow-up" "exit $L429_FAIL_RC '$L429_FAIL'; file $( [[ -f $L429_FF ]] && echo present || echo missing ); ls '$L429_LS'"
 fi
@@ -83,6 +89,25 @@ if [[ $L429_UNK_RC == 0 && $(wc -l <<<"$L429_UNK") == 2 \
     f2_ok "no verdict is one UNKNOWN line" "exit 0, '$(tail -1 <<<"$L429_UNK" | cut -c1-80)…'; nothing opened"
 else
     f2_fail "no verdict is one UNKNOWN line" "exit $L429_UNK_RC '$L429_UNK'; ls '$F2_OUT'"
+fi
+
+# ── the last document dropped: reviewed, the dropped named ─────────────────
+f2 "$R" perf new "Wire downloads into the CLI" --owns 'cli/**' --done true --open
+L429_G=$(f2_id "$F2_OUT")
+f2 "$R" perf new "Save files from the picker" --owns 'save/**' --done true
+L429_H=$(f2_id "$F2_OUT")
+mkdir -p "$R/save" && echo s >"$R/save/s.txt"
+f2 "$R" perf done "$L429_H"
+L429_HC=$(l429_calls)
+f2 "$R" perf drop "$L429_G" "wired already, under the picker's work"
+L429_DROP=$F2_OUT; L429_DROP_RC=$F2_RC; L429_N=$(l429_calls)
+L429_DPKT=$(cat "$CTL/packet.$L429_N" 2>/dev/null)
+if [[ $L429_DROP_RC == 0 && "$L429_DROP" == "$L429_G dropped"$'\n'"plan review: PASS over "* \
+    && $L429_N == $((L429_HC + 1)) \
+    && "$L429_DPKT" == *"### $L429_G: Wire downloads into the CLI (dropped: wired already, under the picker's work)"* ]]; then
+    f2_ok "a drop that ends the plan is reviewed" "one run; its packet names $L429_G dropped, with the reason"
+else
+    f2_fail "a drop that ends the plan is reviewed" "calls $L429_HC -> $L429_N; exit $L429_DROP_RC '$L429_DROP'"
 fi
 
 # ── [plan] review = false ──────────────────────────────────────────────────

@@ -51,6 +51,8 @@ pub struct Repo {
     /// How a harness session's usage is read ([`crate::usage`]); None reads
     /// none.
     pub usage: Option<crate::usage::Reader>,
+    /// How big a harness session's context is now ([`crate::usage::Context`]).
+    pub context: Option<crate::usage::Context>,
     /// Documents read from another tool's files, kept where they are (#523):
     /// open beside `work/*.md`, never written. The reader of those files
     /// lives in the CLI; this is the seam it hands them through.
@@ -105,6 +107,7 @@ impl Repo {
             git: Git::new(root),
             config,
             usage: None,
+            context: None,
             imported: Vec::new(),
             on_worktree: None,
             verify_start: None,

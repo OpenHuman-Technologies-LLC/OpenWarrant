@@ -289,9 +289,9 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         Ok(docs) => repo.imported = docs,
         Err(faults) => return crate::interop::f2::refused(&faults),
     }
-    repo.usage = Utf8Path::from_path(root)
-        .is_some_and(crate::session_usage::enabled)
-        .then_some(crate::session_usage::spent_since);
+    let record = Utf8Path::from_path(root).is_some_and(crate::session_usage::enabled);
+    repo.usage = record.then_some(crate::session_usage::spent_since);
+    repo.context = record.then_some(crate::session_usage::context_now);
     repo.on_worktree = Some(crate::worktree_seed::after_take);
     repo.verify_start = Some(crate::verify_job::start);
     let me = lease::detect();
@@ -666,6 +666,16 @@ pub fn intercept() -> Option<ExitCode> {
     }
     if init2 {
         // A new 2.0 repository is where it is asked for, never an ancestor's.
+        return Some(main2(args, start));
+    }
+    // No repository at all: plain `war init` makes a 2.0 one, so a 2.0 verb,
+    // and help, are 2.0's (Argos 0.8 trial 5: `war run --help` in /var/tmp
+    // printed 1.x's `run`, and the agent never used `war run`).
+    let help = has("--help") || has("-h");
+    if root.is_none()
+        && (first.is_some_and(|v| v == "run" || ONLY_2.contains(&v))
+            || (help && matches!(first, None | Some("new" | "ls" | "done"))))
+    {
         return Some(main2(args, start));
     }
     let verb2 = match first {
