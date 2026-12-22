@@ -4,9 +4,11 @@
 # lane and merged in, and `war done` on the gate refused `limits.outside-owns`
 # on the fix's files; the agent dropped and recreated the gate twice). A path
 # that, since the take, only commits named for another document (`<ID>: …`)
-# changed is that document's, not this one's.
+# changed is that document's, not this one's. Since Argos 0.8 trial 5 a path
+# outside `owns` is recorded at the close, not refused, so what is A's is
+# what the close names.
 #
-# Each claim beside its refusal:
+# Each claim beside its counter-case:
 # - A and B own disjoint paths. A is taken; B is taken in its own worktree,
 #   changed in a commit named `B: …`, done there, and merged (--no-ff) into
 #   A's branch after A's take. `war done A` closes.
@@ -50,19 +52,19 @@ fi
 l434_setup outside
 mkdir -p "$R/c" && echo c >"$R/c/y.txt"
 f2_git "$R" add c/y.txt && f2_git "$R" commit -qm "$A: and c" >/dev/null
-f2 "$R" s1 done "$A"; L434_OUT=$F2_OUT; L434_OUT_RC=$F2_RC
-if [[ $L434_OUT_RC == 1 && "$L434_OUT" == "limits.outside-owns: $A changed 1 path(s) outside owns;"* \
+f2 "$R" s1 done "$A"; L434_OUT=$F2_HEAD; L434_OUT_RC=$F2_RC
+if [[ $L434_OUT_RC == 0 && "$L434_OUT" == "$A done"$'\n'"recorded: 1 path(s) outside owns;"* \
     && "$L434_OUT" == *"c/: y.txt"* && "$L434_OUT" != *"b/:"* ]]; then
-    f2_ok "A's own change outside owns is refused" "names c/y.txt only"
+    f2_ok "A's own change outside owns is recorded" "names c/y.txt only"
 else
-    f2_fail "A's own change outside owns is refused" "exit $L434_OUT_RC '$L434_OUT'"
+    f2_fail "A's own change outside owns is recorded" "exit $L434_OUT_RC '$L434_OUT'"
 fi
 
 l434_setup both
 echo also >>"$R/b/x.txt"
 f2_git "$R" commit -qam "$A: and the loader too" >/dev/null
-f2 "$R" s1 done "$A"; L434_BOTH=$F2_OUT; L434_BOTH_RC=$F2_RC
-if [[ $L434_BOTH_RC == 1 && "$L434_BOTH" == "limits.outside-owns: $A changed 1 path(s) outside owns;"* \
+f2 "$R" s1 done "$A"; L434_BOTH=$F2_HEAD; L434_BOTH_RC=$F2_RC
+if [[ $L434_BOTH_RC == 0 && "$L434_BOTH" == "$A done"$'\n'"recorded: 1 path(s) outside owns;"* \
     && "$L434_BOTH" == *"b/: x.txt"* ]]; then
     f2_ok "a path both changed is A's too" "names b/x.txt"
 else
@@ -72,8 +74,8 @@ fi
 l434_setup misnamed
 mkdir -p "$R/c" && echo c >"$R/c/z.txt"
 f2_git "$R" add c/z.txt && f2_git "$R" commit -qm "$B: not really B's" >/dev/null
-f2 "$R" s1 done "$A"; L434_MIS=$F2_OUT; L434_MIS_RC=$F2_RC
-if [[ $L434_MIS_RC == 1 && "$L434_MIS" == "limits.outside-owns: $A changed 1 path(s) outside owns;"* \
+f2 "$R" s1 done "$A"; L434_MIS=$F2_HEAD; L434_MIS_RC=$F2_RC
+if [[ $L434_MIS_RC == 0 && "$L434_MIS" == "$A done"$'\n'"recorded: 1 path(s) outside owns;"* \
     && "$L434_MIS" == *"c/: z.txt"* ]]; then
     f2_ok "a commit on A's line is A's" "named for B, still names c/z.txt"
 else

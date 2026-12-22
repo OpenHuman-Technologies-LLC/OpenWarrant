@@ -50,7 +50,9 @@ budget = 120
 ["crates/openwarrant-doc/src/limits.rs"]
 # new: the limits check at `war done`, moved out of verbs.rs, with the paths
 # another document's commits brought in left out (Argos 0.8 trial 4)
-budget = 160
+# why: 160 -> 170: outside `owns` is recorded, not refused, so the check
+# returns what to record beside the refusal it keeps (Argos 0.8 trial 5)
+budget = 170
 
 ["crates/openwarrant-doc/src/lib.rs"]
 budget = 350
@@ -84,7 +86,9 @@ target = 900
 ["crates/openwarrant-doc/src/verify.rs"]
 # why: 600 -> 620 for `removed`, the assertions a change deletes, read from the
 # whole diff for the verifier's packet (Argos 0.8 trial 3)
-budget = 620
+# why: 620 -> 630 for `AFTER`, what a claim cannot require, said in both packets
+# (Argos 0.8 trial 5: four gate documents FAILed on their own merge commit)
+budget = 630
 
 ["crates/openwarrant-doc/src/work.rs"]
 budget = 300
@@ -115,7 +119,10 @@ budget = 150
 # follow-up document through `war new`, and its record on the archive
 # why: raised from 400 (2026-12-18): a plan review that outlives its call
 # (Argos 0.8 trial 2) is collected by a bare `war done` (`collect`)
-budget = 440
+# why: raised from 440 (2026-12-22): dropped documents read into the plan with
+# their reason, findings as the follow-up's claims, and `verifier_line` for
+# `war take` (Argos 0.8 trial 5)
+budget = 480
 target = 300
 
 # new 2026-12-18: a blind verifier that outlives the call that started it

@@ -11,8 +11,10 @@
 #   a passing one closes. An UNKNOWN condition keeps the work open, exit 2.
 # - The performer cannot judge its own agent claim (prove.self-evaluation);
 #   another session gets a different UNKNOWN, so the rule is the performer's.
-# - A change outside owns is refused, grouped, capped at 10 names, with the
-#   full list in a report; inside owns it closes. A missing signature waits.
+# - A change outside owns is recorded, not refused (Argos 0.8 trial 5: 14
+#   refusals became 14 drops): the close names it grouped, capped at 10
+#   names, the full list in a report, and its event holds
+#   `ext.limits.outside`. A missing signature waits.
 # - Every successful reply is at most 200 bytes (take's body and a closing
 #   done's state lines aside, plant 435), the
 #   agent block at most 6 lines, help lists only the 2.0 verbs. The budget
@@ -56,7 +58,7 @@ fi
 
 # ── the loop: one call to start, one to finish ─────────────────────────────
 # A session's first take adds one line on what `war done` does.
-L4_NOTE="war done: runs [done] on the change since the take; refuses paths outside \`owns\` (formatting too); agent claims go to a blind verifier."
+L4_NOTE="war done: runs [done] on the change since the take; records paths outside \`owns\`; agent claims go to a blind verifier that judges only those claims."
 f2 "$R" perf new "Refresh expired tokens" --owns 'src/**' --done 'test -f src/a.txt'
 L4_NEW=$F2_OUT; L4_NEW_RC=$F2_RC; L4_OK+=("$F2_RAW")
 L4_ID=$(f2_id "$L4_NEW")
@@ -161,19 +163,19 @@ mkdir -p "$R/own" "$R/outside"
 echo x >"$R/own/x.txt"
 for i in $(seq -w 1 12); do echo y >"$R/outside/y$i.txt"; done
 f2 "$R" perf done "$L4_O"
-L4_OUT=$F2_OUT; L4_OUT_RC=$F2_RC
+L4_OUT=$F2_HEAD; L4_OUT_RC=$F2_RC
 L4_NAMED=$(grep -oE 'y[0-9]+\.txt' <<<"$L4_OUT" | wc -l)
 L4_REPORT="$R/.git/ow/reports/$L4_O-paths.txt"
 L4_REPORT_N=$(grep -c 'outside' "$L4_REPORT" 2>/dev/null || echo 0)
 /usr/bin/rm -rf "$R/outside"
-f2 "$R" perf done "$L4_O"
-L4_IN=$F2_HEAD; L4_IN_RC=$F2_RC; [[ $F2_RC == 0 ]] && L4_OK+=("$F2_HEAD_RAW")
-if [[ $L4_OUT_RC == 1 && "$L4_OUT" == "limits.outside-owns: $L4_O changed 12 path(s) outside owns;"* \
+f2 "$R" perf log "$L4_O" --full
+L4_LOG=$F2_OUT
+if [[ $L4_OUT_RC == 0 && "$L4_OUT" == "$L4_O done"$'\n'"recorded: 12 path(s) outside owns; full list: "* \
     && $L4_NAMED == 10 && "$L4_OUT" != *"x.txt"* && "$L4_OUT" == *"… 2 more"* && $L4_REPORT_N == 12 \
-    && $L4_IN_RC == 0 && "$L4_IN" == "$L4_O done" ]]; then
-    f2_ok "a change outside owns is refused" "12 outside: 10 named, report holds 12; inside owns: '$L4_IN'"
+    && "$L4_LOG" == *"ext.limits.outside: 12: outside/y01.txt outside/y02.txt"* ]]; then
+    f2_ok "a change outside owns is recorded" "closed; 12 outside: 10 named, report holds 12, event holds them"
 else
-    f2_fail "a change outside owns is refused" "exit $L4_OUT_RC named $L4_NAMED report $L4_REPORT_N: $L4_OUT; then exit $L4_IN_RC '$L4_IN'"
+    f2_fail "a change outside owns is recorded" "exit $L4_OUT_RC named $L4_NAMED report $L4_REPORT_N: $L4_OUT; log: $L4_LOG"
 fi
 
 # ── a missing signature waits; nothing else blocks (§4.6, G9) ──────────────

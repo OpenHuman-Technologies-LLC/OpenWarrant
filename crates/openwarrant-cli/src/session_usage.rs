@@ -879,6 +879,51 @@ pub fn spent_since(
     })
 }
 
+/// How many tokens the session's context holds now: its own last call's
+/// input, cache and output, not its subagents'. None when its record cannot
+/// say (Codex: its record keeps running totals only).
+#[must_use]
+pub fn context_now(harness: &str, session: &str) -> Option<u64> {
+    match harness {
+        "opencode" => {
+            let rows = opencode_rows("sqlite3", &opencode_db().ok()?, session).ok()?;
+            let r = rows
+                .iter()
+                .rev()
+                .find(|r| r.session_id == session && r.tok.is_some() && r.completed.is_some())?;
+            let n = [r.input, r.output, r.cache_read, r.cache_write];
+            Some(n.iter().map(|x| x.unwrap_or(0)).sum::<u64>()).filter(|n| *n > 0)
+        }
+        "claude" => {
+            let files = claude_files(session).ok()?;
+            let main = files.iter().find(|p| !p.as_str().contains("/subagents/"))?;
+            let mut last = None;
+            lines_from(main, 0, |line| {
+                if memchr::memmem::find(line, b"\"usage\"").is_none() {
+                    return;
+                }
+                let Ok(l) = serde_json::from_slice::<ClaudeLine>(line) else {
+                    return;
+                };
+                if l.kind.as_deref() != Some("assistant") {
+                    return;
+                }
+                if let Some(u) = l.message.and_then(|m| m.usage) {
+                    last = Some(
+                        u.input_tokens
+                            + u.output_tokens
+                            + u.cache_read_input_tokens
+                            + u.cache_creation_input_tokens,
+                    );
+                }
+            })
+            .ok()?;
+            last.filter(|n| *n > 0)
+        }
+        _ => None,
+    }
+}
+
 /// The end of each of the session's files now, for a window that opens here.
 fn mark_now(harness: &Harness) -> Option<Cursor> {
     let mut cursor = Cursor {

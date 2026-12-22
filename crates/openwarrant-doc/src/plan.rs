@@ -48,8 +48,8 @@ pub fn judged(done: &mut Table, prove: &[String], review: bool) {
 
 /// What `war done` does, said once per session and checkout, on its first
 /// take: an agent learns it from the tool instead of probing it.
-pub const DONE_NOTE: &str = "war done: runs [done] on the change since the take; refuses paths \
-outside `owns` (formatting too); agent claims go to a blind verifier.\n";
+pub const DONE_NOTE: &str = "war done: runs [done] on the change since the take; records paths \
+outside `owns`; agent claims go to a blind verifier that judges only those claims.\n";
 
 /// [`DONE_NOTE`] the first time `me` takes work in this checkout, else "".
 /// Added by the CLI after repeat suppression, so it never makes a repeat
@@ -68,9 +68,12 @@ pub fn done_note(repo: &Repo, me: &Session) -> &'static str {
 // ── the plan review ────────────────────────────────────────────────────────
 //
 // When `war done` closes the last open document, the tool runs one blind
-// review of everything the plan changed, on the finished tree. The plan is
-// the documents closed `done` since the last plan review (or since the
-// first document). It is tool behaviour, not a condition: each document's
+// review of everything the plan changed, on the finished tree; so does
+// `war drop` of the last one. The plan is the documents closed since the
+// last plan review (or since the first document), the dropped ones named
+// with their reason: nothing checked them at a close (Argos 0.8 trial 5: the
+// CLI wiring was dropped as "implemented" and never was). With no document
+// closed `done` there is no review. It is tool behaviour, not a condition: each document's
 // `[done]` is still exactly its header's conditions (§4), and the review
 // runs after the last one has closed.
 //
@@ -83,17 +86,21 @@ pub fn done_note(repo: &Repo, me: &Session) -> &'static str {
 //   an empty-tree `ow-event: review` commit (key `plan.review`, `ext.plan.*`
 //   lines). §8.3 readers walk the archive's merges only, so it changes no
 //   reading of the record; the next plan starts after it.
-// - FAIL opens "Plan review: …" through `war new`, its body the findings and
-//   its header `[done.review] by = "agent"`, and takes it for the session,
-//   so the agent keeps working. `war done` then exits 1.
+// - FAIL opens "Plan review: …" through `war new`, each finding (at most
+//   [`FINDINGS`]) one `--prove` claim, so its verifier judges those and
+//   nothing new (trial 5: an open `[done.review]` follow-up FAILed 12 times,
+//   each on a new edge case), and takes it for the session. Exit 1.
 // - UNKNOWN (an unusable `[verify]`, a verifier that errs or times out) is
 //   one line; nothing is recorded or opened, and the next plan review covers
 //   these documents again. It is never PASS and never FAIL (§4.1).
 
 /// What the plan review asks the blind verifier: one claim.
 pub const PLAN_FOCUS: &str = "Does the finished tree, as a running program, do what these \
-documents together say? Follow the paths between them: wiring into the program's entry point, \
-state they share, and every path each rule covers, not only the ones their tests reach.";
+documents together say, the dropped ones included? Follow the paths between them: wiring into \
+the program's entry point, state they share, and every path each rule covers, not only the ones \
+their tests reach.";
+/// The most findings a FAIL turns into claims of its follow-up.
+pub const FINDINGS: usize = 6;
 /// The most documents one plan review reads: the newest closed.
 pub const PLAN_CAP: usize = 50;
 /// The rule `war done` names when the plan review FAILs.
@@ -109,6 +116,8 @@ struct Member {
     doc: Option<Doc>,
     /// The first `started` event's `at:` and `base:`.
     started: Option<(String, String)>,
+    /// Dropped, not done: the drop's reason.
+    dropped: Option<String>,
 }
 
 /// `[verify]` when the plan review is on: None when `[plan] review = false`
@@ -150,7 +159,7 @@ fn since_review(git: &Git) -> Result<Vec<(String, String)>, Refusal> {
     Ok(ids)
 }
 
-/// A closed document, read from its chain head: None unless it closed `done`.
+/// A closed document, read from its chain head: None when it was superseded.
 fn member(git: &Git, work_dir: &str, id: &str, head: &str) -> Result<Option<Member>, Refusal> {
     let log = git.run(
         &[
@@ -173,10 +182,11 @@ fn member(git: &Git, work_dir: &str, id: &str, head: &str) -> Result<Option<Memb
         .iter()
         .rev()
         .find(closes)
-        .filter(|e| e.kind == "done")
+        .filter(|e| e.kind != "superseded")
     else {
         return Ok(None);
     };
+    let dropped = (done.kind == "dropped").then(|| done.field("why").unwrap_or("").to_owned());
     let field = |kind: &str, key: &str| {
         let e = events
             .iter()
@@ -202,6 +212,7 @@ fn member(git: &Git, work_dir: &str, id: &str, head: &str) -> Result<Option<Memb
         doc: Doc::parse(&text).ok(),
         text,
         started,
+        dropped,
     }))
 }
 
@@ -218,6 +229,34 @@ fn blind(doc: &Doc) -> bool {
     by == Some("agent") || prove.is_some_and(|a| a.iter().any(|c| c.get("agent").is_some()))
 }
 
+/// What `war take` says of a document the blind verifier judges: who it is,
+/// what it is given, what it judges (Argos 0.8 trial 5: the agent ran
+/// `strings` on the binary for the verifier's prompt). None when nothing is.
+pub fn verifier_line(repo: &Repo, doc: &Doc) -> Option<String> {
+    if !blind(doc) {
+        return None;
+    }
+    let who = match verify::config(&repo.config)? {
+        Ok(c) => {
+            let model = c
+                .argv
+                .iter()
+                .skip_while(|a| *a != "-m" && *a != "--model")
+                .nth(1);
+            let program = c
+                .argv
+                .first()
+                .map_or("", |p| p.rsplit('/').next().unwrap_or(p));
+            model.map_or_else(|| program.to_owned(), |m| format!("{program} {m}"))
+        }
+        Err(why) => return Some(format!("verifier: none usable ({why})\n")),
+    };
+    Some(format!(
+        "verifier: {who}, blind; given this document, the diff since the take and a checkout \
+         of the tree to read and run, it judges only the claims in [done]\n"
+    ))
+}
+
 /// Everything the verifier is given for the plan review.
 fn packet(members: &[Member], diff: &str) -> String {
     let mut p = format!(
@@ -230,16 +269,25 @@ fn packet(members: &[Member], diff: &str) -> String {
          commit, push or update-ref).\n\
          - PASS: you observed the whole hold.\n\
          - FAIL: you observed it not hold. Name every finding, most serious first, separated\n\
-         by \"; \", each saying what breaks and where.\n\
-         - UNKNOWN: you could not establish it either way. Say why.\n\n\
+         by \"; \", each saying what breaks and where, so that it can be checked once fixed.\n\
+         - UNKNOWN: you could not establish it either way. Say why.\n\
+         {}\n\n\
          ## Claims to judge\n\n[0] plan.review (review of the whole plan)\nfocus: {PLAN_FOCUS}\n\n\
          ## Results of the documents' conditions\n\n\
-         Each of the {} documents below closed with every [done] condition PASS.\n\n\
+         Each document below closed with every [done] condition PASS, except a dropped one:\n\
+         nothing checked it at a close, and the drop's reason says what became of its work.\n\n\
          ## The documents, in the order they closed\n\n",
-        members.len()
+        verify::AFTER
     );
     for m in members {
-        let _ = write!(p, "### {}: {}\n\n{}\n\n", m.id, m.title, m.text.trim_end());
+        match &m.dropped {
+            Some(why) => {
+                let _ = write!(p, "### {}: {} (dropped: {why})\n\n", m.id, m.title);
+            }
+            None => {
+                let _ = write!(p, "### {}: {}\n\n{}\n\n", m.id, m.title, m.text.trim_end());
+            }
+        }
     }
     let _ = write!(
         p,
@@ -276,20 +324,27 @@ impl Said {
     fn into_reply(self, reply: Reply) -> Reply {
         match self {
             // A success stays within the verbs' 200 bytes.
-            Said::Line(l) => Reply {
-                text: format!(
-                    "{}{}\n",
-                    reply.text,
-                    verbs::cap(&l, 199usize.saturating_sub(reply.text.len()).max(60))
-                ),
-                ..reply
-            },
+            Said::Line(l) => {
+                let sep = if reply.text.is_empty() || reply.text.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                };
+                let room = 199usize.saturating_sub(reply.text.len()).max(60);
+                Reply {
+                    text: format!("{}{sep}{}\n", reply.text, verbs::cap(&l, room)),
+                    ..reply
+                }
+            }
             Said::Fail(first, findings, next) => {
                 let mut text = format!("{first}\n");
                 for f in &findings {
                     let _ = writeln!(text, "  - {f}");
                 }
                 text.push_str(&reply.text);
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
                 let id = next.or(reply.id);
                 Reply::not(1, FAIL_RULE, id.as_deref(), text)
             }
@@ -334,7 +389,7 @@ fn review(
     for (mid, head) in since_review(&repo.git)? {
         members.extend(member(&repo.git, repo.work_dir(), &mid, &head)?);
     }
-    if members.is_empty() {
+    if members.iter().all(|m| m.dropped.is_some()) {
         return Ok(None);
     }
     if let [one] = members.as_slice()
@@ -417,7 +472,7 @@ fn review(
                 e = e.with("ext.plan.followup", next);
             }
             let first =
-                format!("{FAIL_RULE}: {id} done, but the plan review of {docs} FAILED; {then}");
+                format!("{FAIL_RULE}: {id} closed, but the plan review of {docs} FAILED; {then}");
             Said::Fail(first, findings, next)
         }
     };
@@ -425,8 +480,9 @@ fn review(
     Ok(Some(said))
 }
 
-/// "Plan review: …" through `war new`: every `run` command of the plan, a
-/// fresh blind review, the findings as its body; then taken for `me`.
+/// "Plan review: …" through `war new`: every `run` command of the plan, and
+/// each finding a claim the blind verifier judges, nothing more; the findings
+/// as its body; then taken for `me`.
 /// Its id, and whether the take held.
 fn follow_up(
     repo: &Repo,
@@ -438,6 +494,7 @@ fn follow_up(
     let mut done: Vec<String> = vec![];
     for d in members
         .iter()
+        .filter(|m| m.dropped.is_none())
         .filter_map(|m| m.doc.as_ref()?.phase(Phase::Done))
     {
         for c in str_list(d.get("run")) {
@@ -450,7 +507,11 @@ fn follow_up(
     let a = NewArgs {
         title: format!("Plan review: {}", short.trim_end_matches('…')),
         done,
-        review: true,
+        prove: findings
+            .iter()
+            .take(FINDINGS)
+            .map(|f| format!("this no longer holds: {f}"))
+            .collect(),
         open: true,
         distinct: Some(format!("the findings of the plan review of tree {tree}")),
         ..NewArgs::default()
@@ -470,8 +531,8 @@ fn follow_up(
         let _ = writeln!(body, "- {f}");
     }
     body.push_str(
-        "\nFix these on the finished tree. This closes only when its commands pass and a\n\
-         fresh blind review finds the whole holds.\n",
+        "\nFix these on the finished tree. This closes when its commands pass and the blind\n\
+         verifier finds each finding fixed; it judges those and nothing new.\n",
     );
     let idx = repo.index().map_err(|r| r.to_string())?;
     let (open, _) = repo.open_docs(&idx).map_err(|r| r.to_string())?;

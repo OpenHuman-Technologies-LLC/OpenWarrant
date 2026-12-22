@@ -64,11 +64,13 @@ L409_PASS=$F2_HEAD; L409_PASS_RC=$F2_RC; L409_OUTS+=("$F2_HEAD_RAW")
 f2 "$R" perf log "$L409_P"
 L409_PLOG=$F2_OUT
 L409_CALLS=$(cat "$CTL/calls" 2>/dev/null || echo 0)
-if [[ $L409_PASS_RC == 0 && "$L409_PASS" == "$L409_P done" && $L409_CALLS == 1 \
+# The two documents dropped above are part of the plan, so its review runs
+# too (Argos 0.8 trial 5: dropped work is reviewed): two verifier runs.
+if [[ $L409_PASS_RC == 0 && "$L409_PASS" == "$L409_P done"$'\n'"plan review: PASS over 3 documents"* && $L409_CALLS == 2 \
     && "$L409_PLOG" == *"result "*" verifier key: done.prove[0]; verifier: fake-verifier; prove: the error names the path | PASS; why: fake PASS for claim 0"* \
     && "$L409_PLOG" == *"verifier key: done.review; verifier: fake-verifier; review: agent | PASS"* \
     && ! -f "$L409_PF" ]]; then
-    f2_ok "PASS is recorded, then done" "'$L409_PASS'; one verifier run for claim and review; events by: verifier"
+    f2_ok "PASS is recorded, then done" "'$L409_PASS'; one verifier run for claim and review, one for the plan; events by: verifier"
 else
     f2_fail "PASS is recorded, then done" "exit $L409_PASS_RC '$L409_PASS'; calls $L409_CALLS; log: $L409_PLOG"
 fi

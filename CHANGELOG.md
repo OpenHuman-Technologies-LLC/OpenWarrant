@@ -6,6 +6,34 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+The fixes for Argos 0.8 trial 5. The cheap war arm used 707M tokens against plain's 157M and failed 11 checks against
+5. The token audit (`keep/argos-pair/v0.8/audit/AUDIT.md`) traced the loss to loops war either drove or failed to bound.
+
+### Changed
+
+- **Outside `owns` is recorded, not refused** (FORMAT-2.0 §11.1). `war done` closes, the reply lists the paths, and the
+  closing event holds them as `ext.limits.outside`. `limits.deny` is still refused (`limits.denied`). In trial 5, 14
+  `limits.outside-owns` refusals became 14 drops, and the dropped work went unreviewed. Plants 400, 434.
+- **The plan review reads dropped documents, and a drop can end the plan.** Dropping the last open document runs the
+  review, as closing it does. Each dropped document is named in the packet with the reason given for the drop. A
+  plan with no document closed `done` is not reviewed. In trial 5 the CLI wiring was dropped 4 minutes in as
+  "implemented", and the last review read 2 of 13 documents. Plant 429.
+- **A failed plan review becomes claims, not an open review.** Each finding (at most six) is a `--prove` claim of the
+  follow-up, so its verifier judges those findings and nothing new. In trial 5 the open `[done.review]` follow-up
+  FAILed 12 times over 3h24m, each time on a new edge case: 177M tokens, a quarter of the run. Plant 429.
+- **The verifier judges the claims and nothing else.** A problem outside them goes in its reason as a note, not a
+  FAIL. What only exists after the close (its commit, a merge, a tag) is not required: four gate documents had
+  FAILed for not naming their own merge commit.
+- `war take` names the verifier of a judged document, what it is given and what it judges. In trial 5 the agent ran
+  `strings` on the binary to find out.
+- The closing `war done` gives the session's context size beside `war run <id>`, read from the harness's own record
+  (opencode, Claude Code). Trial 5's one session reached 800K tokens of context, and `war run` went unused.
+- `war run`, `take`, `log` and `drop`, and help, outside any repository are 2.0's: `war init` makes a 2.0 repository.
+  In trial 5 `war run --help` in `/var/tmp` printed the 1.x `run`.
+- `war new` takes `--prove` or `--review` alone as the document's `[done]` (§3.3 asks for one condition of any kind).
+- The agent block and the once-per-session `war done` note say that changes outside `owns` are recorded, and that the
+  verifier judges only the claims.
+
 ## [1.0.0-alpha.18] — 2026-12-19
 
 ### Added

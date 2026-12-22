@@ -216,7 +216,7 @@ fn a_failing_run_prints_its_tail_and_the_performer_cannot_judge_its_claim() {
 }
 
 #[test]
-fn a_change_outside_owns_is_refused_and_what_was_there_before_is_not() {
+fn a_change_outside_owns_is_recorded_and_what_was_there_before_is_not() {
     let (_s, repo) = repo();
     let me = session("perf");
     std::fs::write(repo.root.join("before.txt"), "already here\n").unwrap();
@@ -230,16 +230,48 @@ fn a_change_outside_owns_is_refused_and_what_was_there_before_is_not() {
     std::fs::create_dir_all(repo.root.join("own")).unwrap();
     std::fs::write(repo.root.join("own/x.txt"), "x\n").unwrap();
     std::fs::write(repo.root.join("stray.txt"), "y\n").unwrap();
+    // Argos 0.8 trial 5: a refusal here became a drop, and the record went
+    // with it. The close records the path instead.
     let r = verbs::done(&repo, Some(&id), &me);
-    assert_eq!(r.rule.as_deref(), Some("limits.outside-owns"), "{}", r.text);
+    assert_eq!((r.code, r.rule.as_deref()), (0, None), "{}", r.text);
     assert!(
-        r.text.contains("stray.txt") && !r.text.contains("before.txt") && !r.text.contains("own/")
+        r.text.starts_with(&format!(
+            "{id} done\nrecorded: 1 path(s) outside owns; full list: "
+        )) && r.text.contains("  ./: stray.txt\n")
+            && !r.text.contains("before.txt")
+            && !r.text.contains("own/"),
+        "{}",
+        r.text
     );
-    std::fs::remove_file(repo.root.join("stray.txt")).unwrap();
+    let log = verbs::log(&repo, std::slice::from_ref(&id)).text;
+    assert!(log.contains("ext.limits.outside: 1: stray.txt"), "{log}");
+}
+
+#[test]
+fn a_change_under_limits_deny_is_still_refused() {
+    let (_s, repo) = repo();
+    let me = session("perf");
+    let id = id_of(&new(&repo, &me, "Denied path", &[], &["true"]));
+    let path = repo.root.join(repo.work_dir()).join("denied-path.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    // A table goes last in the header, before its closing `+++`.
+    let end = text.rfind("+++\n").unwrap();
+    let text = format!(
+        "{}[limits]\ndeny = [\"secret/**\"]\n{}",
+        &text[..end],
+        &text[end..]
+    );
+    std::fs::write(&path, text).unwrap();
+    std::fs::create_dir_all(repo.root.join("secret")).unwrap();
+    std::fs::write(repo.root.join("secret/k.txt"), "k\n").unwrap();
+    let r = verbs::done(&repo, Some(&id), &me);
     assert_eq!(
-        verbs::done(&repo, Some(&id), &me).text,
-        format!("{id} done\n{}", state(&repo, &me))
+        (r.code, r.rule.as_deref()),
+        (1, Some("limits.denied")),
+        "{}",
+        r.text
     );
+    assert!(r.text.contains("secret/: k.txt"), "{}", r.text);
 }
 
 #[test]
@@ -765,9 +797,9 @@ fn the_last_close_reviews_the_plan_once_and_the_next_plan_starts_after_it() {
     );
 }
 
-/// FAIL: recorded, the findings printed, a follow-up taken with
-/// `[done.review]`, and exit 1. The follow-up closes only on its own fresh
-/// blind review; a plan of that one document asks nothing more.
+/// FAIL: recorded, the findings printed, a follow-up taken whose claims are
+/// the findings, and exit 1. The follow-up's verifier judges those and
+/// nothing new; a plan of that one document asks nothing more.
 #[test]
 fn a_failing_plan_review_opens_a_follow_up_and_exits_1() {
     let (_s, _c, repo, ctl) = verified(20);
@@ -799,7 +831,7 @@ fn a_failing_plan_review_opens_a_follow_up_and_exits_1() {
     assert_eq!(
         lines[0],
         format!(
-            "plan.review-fail: {a} done, but the plan review of 1 document FAILED; {f} taken with the findings"
+            "plan.review-fail: {a} closed, but the plan review of 1 document FAILED; {f} taken with the findings"
         )
     );
     assert_eq!(
@@ -814,7 +846,13 @@ fn a_failing_plan_review_opens_a_follow_up_and_exits_1() {
     assert_eq!(lines[4..].join("\n") + "\n", state(&repo, &me));
     let rel = "work/plan-review-downloads-never-reach-the-repaint.md";
     let text = std::fs::read_to_string(repo.root.join(rel)).unwrap();
-    assert!(text.contains("[done.review]\nby = \"agent\""), "{text}");
+    // Each finding is a claim; nothing asks for a fresh open review (Argos
+    // 0.8 trial 5: such a follow-up FAILed 12 times on new edge cases).
+    assert!(!text.contains("[done.review]"), "{text}");
+    assert!(
+        text.contains("claim = \"this no longer holds: new tabs skip the net policy\""),
+        "{text}"
+    );
     assert!(
         text.contains("run = [\"test -d dl\"]"),
         "the plan's commands: {text}"
@@ -834,7 +872,62 @@ fn a_failing_plan_review_opens_a_follow_up_and_exits_1() {
         "the plan review, then the follow-up's own review only"
     );
     let own = std::fs::read_to_string(ctl.join("packet.2")).unwrap();
-    assert!(own.contains("[0] done.review (review"), "{own}");
+    assert!(
+        own.contains("[0] done.prove[0] (claim)") && own.contains("[1] done.prove[1] (claim)"),
+        "{own}"
+    );
+    assert!(!own.contains("done.review"), "{own}");
+}
+
+/// The last open document dropped: the plan review still runs, and names the
+/// dropped one with its reason (Argos 0.8 trial 5: the CLI wiring was
+/// dropped as "implemented", and no review ever read it). A plan of dropped
+/// documents only is not reviewed.
+#[test]
+fn a_drop_that_ends_the_plan_is_reviewed_with_the_dropped_named() {
+    let (_s, _c, repo, ctl) = verified(20);
+    let me = session("perf");
+    let open = |title: &str, owns: &str| {
+        let a = NewArgs {
+            title: title.into(),
+            owns: vec![owns.into()],
+            done: vec!["true".into()],
+            open: true,
+            ..NewArgs::default()
+        };
+        id_of(&verbs::new(&repo, &a, &me))
+    };
+    let a = open("Parse the page", "parse/**");
+    let b = open("Wire the parser into the CLI", "cli/**");
+    assert_eq!(verbs::take(&repo, &a, &me, None).code, 0);
+    assert_eq!(verbs::done(&repo, Some(&a), &me).code, 0);
+    assert_eq!(calls(&ctl), 0, "one document still open: no review yet");
+    let d = verbs::drop(&repo, &b, "wired already, under the parser's work", &me);
+    assert_eq!(d.code, 0, "{}", d.text);
+    assert!(
+        d.text
+            .starts_with(&format!("{b} dropped\nplan review: PASS over 2 documents")),
+        "{}",
+        d.text
+    );
+    let packet = std::fs::read_to_string(ctl.join("packet.1")).unwrap();
+    assert!(
+        packet.contains(&format!(
+            "### {b}: Wire the parser into the CLI (dropped: wired already, under the parser's work)"
+        )),
+        "{packet}"
+    );
+    let c = open("Only dropped", "x/**");
+    let d = verbs::drop(&repo, &c, "not needed", &me);
+    assert_eq!(
+        (d.code, d.text.as_str()),
+        (0, format!("{c} dropped\n").as_str())
+    );
+    assert_eq!(
+        calls(&ctl),
+        1,
+        "a plan of dropped documents only: no review"
+    );
 }
 
 /// UNKNOWN is one line, never PASS or FAIL: nothing is opened or recorded.
