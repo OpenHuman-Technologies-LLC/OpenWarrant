@@ -86,10 +86,12 @@ pub fn done_note(repo: &Repo, me: &Session) -> &'static str {
 //   an empty-tree `ow-event: review` commit (key `plan.review`, `ext.plan.*`
 //   lines). §8.3 readers walk the archive's merges only, so it changes no
 //   reading of the record; the next plan starts after it.
-// - FAIL opens "Plan review: …" through `war new`, each finding (at most
-//   [`FINDINGS`]) one `--prove` claim, so its verifier judges those and
-//   nothing new (trial 5: an open `[done.review]` follow-up FAILed 12 times,
-//   each on a new edge case), and takes it for the session. Exit 1.
+// - FAIL opens "Plan review: …" through `war new`, each finding one
+//   `--prove` claim, so its verifier judges those and nothing new (trial 5:
+//   an open `[done.review]` follow-up FAILed 12 times, each on a new edge
+//   case), and takes it for the session; under `[run] fresh` it is left for
+//   `war run`. The findings are the verifier's: the tool does not cut them to
+//   a number of its own. Exit 1.
 // - UNKNOWN (an unusable `[verify]`, a verifier that errs or times out) is
 //   one line; nothing is recorded or opened, and the next plan review covers
 //   these documents again. It is never PASS and never FAIL (§4.1).
@@ -99,8 +101,6 @@ pub const PLAN_FOCUS: &str = "Does the finished tree, as a running program, do w
 documents together say, the dropped ones included? Follow the paths between them: wiring into \
 the program's entry point, state they share, and every path each rule covers, not only the ones \
 their tests reach.";
-/// The most findings a FAIL turns into claims of its follow-up.
-pub const FINDINGS: usize = 6;
 /// The most documents one plan review reads: the newest closed.
 pub const PLAN_CAP: usize = 50;
 /// The rule `war done` names when the plan review FAILs.
@@ -464,6 +464,9 @@ fn review(
             let opened = follow_up(repo, &members, &findings, &tree, me);
             let then = match &opened {
                 Ok((next, true)) => format!("{next} taken with the findings"),
+                Ok((next, false)) if crate::run::fresh(repo, me) => {
+                    format!("{next} open with the findings; `war run {next}` works it")
+                }
                 Ok((next, false)) => format!("{next} open with the findings; war take {next}"),
                 Err(why) => format!("no follow-up opened: {why}"),
             };
@@ -509,7 +512,6 @@ fn follow_up(
         done,
         prove: findings
             .iter()
-            .take(FINDINGS)
             .map(|f| format!("this no longer holds: {f}"))
             .collect(),
         open: true,
@@ -550,7 +552,7 @@ fn follow_up(
             ));
         }
     }
-    let took = verbs::take(repo, &next, me, None).code == 0;
+    let took = !crate::run::fresh(repo, me) && verbs::take(repo, &next, me, None).code == 0;
     Ok((next, took))
 }
 

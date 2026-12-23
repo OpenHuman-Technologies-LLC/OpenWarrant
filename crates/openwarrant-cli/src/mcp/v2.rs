@@ -315,7 +315,13 @@ impl V2Server {
         description = "Run [done]; close the work, or say what fails or waits."
     )]
     fn war_done(&self, Parameters(p): Parameters<DoneP>) -> ToolResult {
-        self.answer(&Verb::Done(p.id), p.json)
+        self.answer(
+            &Verb::Done {
+                id: p.id,
+                wait: None,
+            },
+            p.json,
+        )
     }
 
     #[tool(

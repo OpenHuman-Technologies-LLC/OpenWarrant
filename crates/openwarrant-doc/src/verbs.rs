@@ -235,7 +235,8 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
         .with("slug", &candidate.slug);
     // In a new worktree the file is written there, after the take makes it;
     // otherwise here, before the take, so the take's base holds it.
-    let worktree = match (&a.worktree, a.open) {
+    let open = a.open || crate::run::fresh(repo, me);
+    let worktree = match (&a.worktree, open) {
         (Some(path), false) => Some(path.clone().unwrap_or_else(|| default_worktree(repo, &id))),
         _ => None,
     };
@@ -243,8 +244,15 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
         write(&repo.root)?;
     }
     record::append(&repo.git, &id, &created)?;
-    if a.open {
-        return Ok(Reply::ok(Some(&id), format!("{id} open")));
+    if open {
+        let mut text = format!("{id} open");
+        if crate::run::fresh(repo, me) {
+            let _ = write!(
+                text,
+                ": `war run {id}` works it in a fresh session given only this document"
+            );
+        }
+        return Ok(Reply::ok(Some(&id), text));
     }
     let (_, base) = take_into(repo, &id, me, worktree.as_deref())?;
     let mut text = format!("{id} taken");
@@ -518,6 +526,9 @@ fn take_inner(
     let idx = repo.index()?;
     let (open, _) = repo.open_docs(&idx)?;
     let o = find(repo, &idx, &open, &id, me)?;
+    if let Some(why) = crate::run::fresh_refusal(repo, me, &id) {
+        return Err(Refusal::new("take.fresh", why));
+    }
     let s = Subject::new(repo, &idx, o)?;
     let d = state_of(&open, &s, me)?;
     match d.state {
@@ -560,6 +571,7 @@ fn take_inner(
     if took != Took::Already {
         started(repo, &id, me, &base)?;
     }
+    crate::run::note_worked(repo, me, &id);
     let title = o.doc.title().unwrap_or("");
     let mut text = format!("{id} taken: {title} ({})", o.rel);
     if let Some(p) = &path {
@@ -726,6 +738,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if let Some(u) = &j.usage {
                 e = e.with("usage", u);
             }
+            if let Some(script) = &j.reproduce {
+                e = crate::repro::keep(e, script);
+            }
         } else if r.ran.is_some() || cached {
             let ran = r.ran.as_ref().map(|x| (x.took, x.output.as_slice()));
             e.lines
@@ -799,11 +814,13 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             let rule = r
                 .refusal
                 .unwrap_or(if fail { "done.fail" } else { "done.unknown" });
-            // A verifier's reason whole: it is what the fix needs.
-            let room = r
-                .judged
-                .as_ref()
-                .map_or(120, |_| crate::verify::REASON_CAP + 10);
+            // A verifier's reason whole, or a reproducer's: it is what the fix needs.
+            let judged = r.judged.is_some() || matches!(r.kind.as_str(), "prove" | "review");
+            let room = if judged {
+                crate::verify::REASON_CAP + 10
+            } else {
+                120
+            };
             let mut text = format!(
                 "{rule}: {id} {} {}: {}",
                 r.key,
@@ -814,6 +831,12 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 let _ = write!(text, " (+{} more)", failing.len() - 1);
             }
             text.push('\n');
+            if let Some(s) = r.judged.as_ref().and_then(|j| j.reproduce.as_deref())
+                && let Some(p) = crate::repro::path(&repo.git, &id, &r.key, s)
+            {
+                let run = crate::repro::shown(&repo.root, &p);
+                let _ = writeln!(text, "reproduce: {run} exits non-zero while it fails");
+            }
             if let Some(ran) = r.ran.as_ref().filter(|_| fail) {
                 let out = String::from_utf8_lossy(&ran.output);
                 let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();

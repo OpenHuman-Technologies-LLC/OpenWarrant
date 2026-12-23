@@ -639,6 +639,15 @@ pub fn extend(git: &Git, id: &str, me: &Session, until: u64) -> Result<(), Refus
 /// The ids whose live lease `me` holds, sorted: what `war done` with no id
 /// finishes.
 pub fn held_by(git: &Git, me: &Session) -> Result<Vec<String>, Refusal> {
+    live_where(git, |l| l.is(me))
+}
+
+/// The ids whose live lease places their work in `place`, sorted.
+pub fn held_in(git: &Git, place: &Path) -> Result<Vec<String>, Refusal> {
+    live_where(git, |l| l.worktree == place)
+}
+
+fn live_where(git: &Git, keep: impl Fn(&Lease) -> bool) -> Result<Vec<String>, Refusal> {
     let mut ids = Vec::new();
     for e in std::fs::read_dir(git.local_dir("leases")?)
         .into_iter()
@@ -650,7 +659,7 @@ pub fn held_by(git: &Git, me: &Session) -> Result<Vec<String>, Refusal> {
             continue;
         }
         if let Ok(Some((l, live))) = lease(git, &name)
-            && l.is(me)
+            && keep(&l)
             && live != Liveness::Dead
         {
             ids.push(name);

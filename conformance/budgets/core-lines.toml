@@ -32,7 +32,8 @@ budget = 450
 budget = 150
 
 ["crates/openwarrant-doc/src/eval.rs"]
-budget = 600
+# why: 600 -> 610: reproducers run before the verifier is asked again
+budget = 610
 
 ["crates/openwarrant-doc/src/git.rs"]
 budget = 250
@@ -62,7 +63,15 @@ budget = 300
 
 ["crates/openwarrant-doc/src/run.rs"]
 # new: `war run`, one document worked by a fresh agent session (Argos 0.8 trial 4)
-budget = 170
+# why: 170 -> 275: `war run` waits for its run and reports how it ended, runs in the
+# caller's checkout when nothing is taken there, and `[run] fresh` (Argos 0.8 trial 6:
+# `war run` never used; one 1,009-step session)
+budget = 275
+
+["crates/openwarrant-doc/src/repro.rs"]
+# new: a FAIL's reproducer, kept as ext. lines and run before the verifier is asked
+# again (Argos 0.8 trial 6: five FAILs of one claim, each a new verifier session)
+budget = 100
 
 ["crates/openwarrant-doc/src/refs.rs"]
 # raised from 350 (OW-878E): what is no reference (a MIME type, a filesystem
@@ -80,7 +89,8 @@ budget = 300
 budget = 250
 
 ["crates/openwarrant-doc/src/verbs.rs"]
-budget = 1250
+# why: 1250 -> 1260: take.fresh and the reproducer a FAIL leaves, shown to the worker
+budget = 1260
 target = 900
 
 ["crates/openwarrant-doc/src/verify.rs"]
@@ -88,7 +98,8 @@ target = 900
 # whole diff for the verifier's packet (Argos 0.8 trial 3)
 # why: 620 -> 630 for `AFTER`, what a claim cannot require, said in both packets
 # (Argos 0.8 trial 5: four gate documents FAILed on their own merge commit)
-budget = 630
+# why: 630 -> 650: the budget a timeout names, and the reproducer a FAIL may leave
+budget = 650
 
 ["crates/openwarrant-doc/src/work.rs"]
 budget = 300
@@ -132,4 +143,7 @@ target = 300
 # kinds they share with the verifier (Argos 0.8 trial 3: `war done` blocked 600 s)
 # why: 340 -> 370 for `war run`'s job kind and the start-without-waiting it needs
 # (a document worked by a fresh session; Argos 0.8 trial 4)
-budget = 370
+# why: 370 -> 490: a newer tree stops the job judging the old one (its process tree, read
+# from /proc, and its checkouts), the time left and the --wait lever in the
+# verifying reply, and joining a run (Argos 0.8 trial 6: 127 `war done` steps)
+budget = 490

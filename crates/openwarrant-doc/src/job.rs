@@ -12,6 +12,11 @@
 //! tree changed while they ran are UNKNOWN too: their exit says nothing about
 //! the tree now.
 //!
+//! A new job for a document stops the one still judging its previous tree
+//! (Argos 0.8 trial 6: a job kept running on a tree the worker had already
+//! changed, its verdict unable to close anything). Its process tree is
+//! killed and its directory removed; the reply says so.
+//!
 //! The CLI hands the starter in ([`Starter`], `Repo::verify_start`); with
 //! none the run happens inside the call, as before (library tests).
 
@@ -20,7 +25,11 @@ use crate::git::Git;
 use crate::verify::{self, Config, Run, Verdict};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The labels of running jobs this process stopped: a newer tree superseded them.
+static STOPPED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Starts `war hook verify <dir>` detached from the caller.
 pub type Starter = fn(&Path) -> std::io::Result<()>;
@@ -87,6 +96,7 @@ fn encode(run: &Run) -> String {
         "verdicts": run.verdicts.iter().map(|v| serde_json::json!({
             "outcome": v.outcome.to_string(), "reason": v.reason,
         })).collect::<Vec<_>>(),
+        "reproduce": run.reproduce,
     })
     .to_string()
 }
@@ -109,6 +119,9 @@ fn decode(text: &str, n: usize) -> Option<Run> {
         verdicts,
         program: v["program"].as_str().unwrap_or("verifier").to_owned(),
         usage: v["usage"].as_str().map(str::to_owned),
+        reproduce: v["reproduce"].as_array().map_or(vec![], |a| {
+            a.iter().map(|s| s.as_str().map(str::to_owned)).collect()
+        }),
     })
 }
 
@@ -125,6 +138,7 @@ fn unknown(cfg: &Config, n: usize, why: &str) -> Run {
             .file_name()
             .map_or_else(|| cfg.argv[0].clone(), |f| f.to_string_lossy().into_owned()),
         usage: None,
+        reproduce: vec![],
     }
 }
 
@@ -148,6 +162,7 @@ pub fn judge(
     };
     let job = serde_json::json!({
         "kind": "verify", "argv": cfg.argv, "timeout": cfg.timeout.as_secs(), "tree": tree, "n": n,
+        "budget": cfg.budget,
     });
     let files = [("packet", packet)];
     let got = attend(
@@ -251,12 +266,12 @@ fn attend(
         let _ = std::fs::remove_dir_all(&dir);
         return Some(Err(Some(DIED)));
     }
-    if !dir.join("result").exists()
-        && !running(&dir)
-        && make(&dir, label, job, files, start).is_err()
-    {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Some(Err(None));
+    if !dir.join("result").exists() && !running(&dir) {
+        stop_others(git, label, job, &dir);
+        if make(&dir, label, job, files, start).is_err() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Some(Err(None));
+        }
     }
     loop {
         if let Some(text) = read(&dir, "result") {
@@ -272,6 +287,92 @@ fn attend(
         }
         std::thread::sleep(POLL);
     }
+}
+
+fn job_of(dir: &Path) -> serde_json::Value {
+    let job = read(dir, "job.json").unwrap_or_default();
+    serde_json::from_str(&job).unwrap_or_default()
+}
+
+/// Stop what `job` supersedes for `label`: a job over another tree, or one of
+/// the same kind (its key differs, so its argv or timeout did). A `run` is
+/// never superseded. A running job's process tree is killed (the verifier
+/// runs in a process group of its own) and its throwaway checkouts removed;
+/// a finished one's unread result goes too, since no `war done` can record it.
+fn stop_others(git: &Git, label: &str, job: &serde_json::Value, keep: &Path) {
+    for d in jobs(git) {
+        let other = job_of(&d);
+        let superseded = other["kind"] != "run"
+            && (other["tree"] != job["tree"] || other["kind"] == job["kind"]);
+        if d == keep || read(&d, "label").as_deref() != Some(label) || !superseded {
+            continue;
+        }
+        let live = !d.join("result").exists() && running(&d);
+        if live && let Some(pid) = read(&d, "pid").and_then(|p| p.trim().parse::<u32>().ok()) {
+            let mut args = vec!["-KILL".to_owned(), "--".to_owned()];
+            args.extend(
+                family(pid)
+                    .iter()
+                    .flat_map(|p| [format!("-{p}"), p.to_string()]),
+            );
+            let _ = std::process::Command::new("kill")
+                .args(&args)
+                .stderr(std::process::Stdio::null())
+                .status();
+            if let Ok(v) = git.local_dir("verify")
+                && let Ok(dirs) = std::fs::read_dir(v)
+            {
+                let pre = format!("{pid}-");
+                for w in dirs.flatten().map(|w| w.path()) {
+                    if w.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with(&pre))
+                    {
+                        let _ = git.ok(&[
+                            "worktree",
+                            "remove",
+                            "--force",
+                            "--force",
+                            &w.to_string_lossy(),
+                        ]);
+                        let _ = std::fs::remove_dir_all(w);
+                    }
+                }
+                let _ = git.ok(&["worktree", "prune"]);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+        if live && let Ok(mut s) = STOPPED.lock() {
+            s.push(label.to_owned());
+        }
+    }
+}
+
+/// `pid` and every process descended from it, read from `/proc`.
+fn family(pid: u32) -> Vec<u32> {
+    let parent = |p: u32| {
+        let stat = std::fs::read_to_string(format!("/proc/{p}/stat")).ok()?;
+        let after = stat.get(stat.rfind(')')? + 1..)?;
+        after.split_whitespace().nth(1)?.parse::<u32>().ok()
+    };
+    let procs: Vec<(u32, u32)> = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter_map(|p| Some((p, parent(p)?)))
+        .collect();
+    let mut out = vec![pid];
+    let mut i = 0;
+    while let Some(&p) = out.get(i) {
+        out.extend(procs.iter().filter(|(_, pp)| *pp == p).map(|(c, _)| *c));
+        i += 1;
+    }
+    out
+}
+
+/// Whether this process stopped a running job for `label`.
+pub fn stopped(label: &str) -> bool {
+    STOPPED.lock().is_ok_and(|s| s.iter().any(|l| l == label))
 }
 
 /// A fresh job in `dir`, started: its files, label, `job.json` and start time.
@@ -308,6 +409,39 @@ pub fn detach(
     make(&dir, label, job, files, start).map_err(|e| e.to_string())
 }
 
+/// The detached job keyed by `parts`: how long it has run and the most it
+/// may, while it runs; None when it is not running.
+pub fn live(git: &Git, parts: &[&str]) -> Option<(u64, u64)> {
+    let dir = git.local_dir(DIR).ok()?.join(hash(parts));
+    let started = read(&dir, "started")?.trim().parse::<u64>().ok()?;
+    (!dir.join("result").exists() && running(&dir))
+        .then(|| (now().saturating_sub(started), limit_of(&dir)))
+}
+
+/// Wait until `deadline` for the detached job keyed by `parts`: its result,
+/// read once (its directory removed), or Err when it ended without one or
+/// there is none; None while it runs.
+pub fn join(git: &Git, parts: &[&str], deadline: Instant) -> Option<Result<String, String>> {
+    let Ok(root) = git.local_dir(DIR) else {
+        return Some(Err("no job directory".into()));
+    };
+    let dir = root.join(hash(parts));
+    loop {
+        if let Some(text) = read(&dir, "result") {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Some(Ok(text));
+        }
+        if !running(&dir) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Some(Err("it ended without a result".into()));
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 /// A job for `label` is running, or has a verdict nobody has read.
 pub fn exists(git: &Git, label: &str) -> bool {
     jobs(git).iter().any(|d| {
@@ -325,31 +459,47 @@ pub fn verifying(
     let running = |d: &str| results.iter().any(|r| r.detail == d);
     let what = if running(crate::eval::RUNNING_CMDS) {
         "its `run` commands have run"
+    } else if running(crate::repro::RUNNING) {
+        "the last FAIL's reproducer has run"
     } else if running(crate::eval::RUNNING) {
         "the blind verifier has run"
     } else {
         return None;
     };
-    let secs = running_for(git, id).unwrap_or(0);
-    Some(crate::verbs::Reply::not(
-        2,
-        "done.verifying",
-        Some(id),
-        format!(
-            "done.verifying: {id}: {what} {secs}s and carries on without you.\n\
-             `war done {id}` waits for its verdict; your next war command says when it is in.\n"
-        ),
-    ))
+    let (secs, limit) = running_for(git, id).unwrap_or_default();
+    let rest = limit.saturating_sub(secs).max(1);
+    // The caller sets how long it waits (freehand's model-set timeouts): the
+    // time left is the fact it sets it by (Argos 0.8 trial 6: `war done`
+    // asked 127 times, each step re-reading the whole session).
+    let mut text = format!(
+        "done.verifying: {id}: {what} {secs}s of at most {limit}s and carries on without you.\n\
+         `war done {id} --wait {rest}` waits for the rest; give that command {rest}s or more.\n"
+    );
+    if stopped(id) {
+        text.push_str("the job judging this document's previous tree was stopped\n");
+    }
+    let rule = "done.verifying";
+    Some(crate::verbs::Reply::not(2, rule, Some(id), text))
 }
 
-/// How long the job for `label` has run, in seconds, when one is running.
-pub fn running_for(git: &Git, label: &str) -> Option<u64> {
+/// How long the job for `label` has run, in seconds, and the most it may
+/// run, when one is running.
+pub fn running_for(git: &Git, label: &str) -> Option<(u64, u64)> {
     jobs(git)
         .into_iter()
         .filter(|d| read(d, "label").as_deref() == Some(label) && running(d))
-        .filter_map(|d| read(&d, "started")?.trim().parse::<u64>().ok())
-        .map(|s| now().saturating_sub(s))
-        .max()
+        .filter_map(|d| {
+            let s = read(&d, "started")?.trim().parse::<u64>().ok()?;
+            Some((now().saturating_sub(s), limit_of(&d)))
+        })
+        .max_by_key(|(s, _)| *s)
+}
+
+/// The most a job may run: its timeout, once per command for `commands`.
+fn limit_of(dir: &Path) -> u64 {
+    let v = job_of(dir);
+    let each = v["timeout"].as_u64().unwrap_or(0);
+    each * v["cmds"].as_array().map_or(1, |c| c.len().max(1) as u64)
 }
 
 fn jobs(git: &Git) -> Vec<PathBuf> {
@@ -411,6 +561,7 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
     let cfg = Config {
         argv,
         timeout: Duration::from_secs(job["timeout"].as_u64().unwrap_or(600)),
+        budget: job["budget"].as_str().unwrap_or(verify::BUDGET).to_owned(),
     };
     let n = job["n"].as_u64().unwrap_or(0) as usize;
     let tree = job["tree"].as_str().ok_or("no tree")?;
@@ -459,6 +610,7 @@ mod tests {
             ],
             program: "opencode".into(),
             usage: Some("tokens=10".into()),
+            reproduce: vec![Some("! grep -q back src/url.rs".into()), None],
         };
         assert_eq!(decode(&encode(&run), 2), Some(run.clone()));
         assert_eq!(
@@ -473,6 +625,7 @@ mod tests {
         let cfg = Config {
             argv: vec!["v".into()],
             timeout: Duration::from_secs(1),
+            budget: verify::BUDGET.into(),
         };
         assert_eq!(key(&cfg, "t", "p", 1), key(&cfg, "t", "p", 1));
         assert_ne!(key(&cfg, "t", "p", 1), key(&cfg, "t2", "p", 1));
