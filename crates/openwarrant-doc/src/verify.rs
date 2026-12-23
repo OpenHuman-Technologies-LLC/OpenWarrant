@@ -55,7 +55,13 @@ const STDOUT_CAP: usize = 1024 * 1024;
 pub struct Config {
     pub argv: Vec<String>,
     pub timeout: Duration,
+    /// The setting `timeout` comes from, named when it runs out: the user's
+    /// budget, which only the user raises.
+    pub budget: String,
 }
+
+/// `[verify] timeout`'s name in a reply.
+pub const BUDGET: &str = "[verify] timeout in openwarrant.toml";
 
 /// `[verify]` from `openwarrant.toml`: None when the table is absent, an
 /// error naming the fault when it is there but unusable.
@@ -79,7 +85,11 @@ pub fn config(table: &Table) -> Option<Result<Config, String>> {
         Some(Value::Integer(s)) if *s > 0 => Duration::from_secs(*s as u64),
         Some(_) => return bad("timeout must be a whole number of seconds"),
     };
-    Some(Ok(Config { argv, timeout }))
+    Some(Ok(Config {
+        argv,
+        timeout,
+        budget: BUDGET.into(),
+    }))
 }
 
 // ── defaults per harness ───────────────────────────────────────────────────
@@ -376,7 +386,10 @@ pub fn packet(
         "\n## Your reply\n\n\
          Reply with exactly one JSON object and nothing else, one entry per claim index:\n\
          {{\"claims\":[{{\"index\":0,\"verdict\":\"PASS\",\"reason\":\"one sentence\"}}]}}\n\
-         verdict is \"PASS\", \"FAIL\" or \"UNKNOWN\".\n"
+         verdict is \"PASS\", \"FAIL\" or \"UNKNOWN\". A FAIL may add \"reproduce\": a shell script,\n\
+         run from the repository root, that exits non-zero while the failure holds and 0 once\n\
+         it is fixed, writing only under $TMPDIR. The worker is given it, and it is run before\n\
+         a verifier is asked again.\n"
     );
     p
 }
@@ -456,6 +469,9 @@ pub struct Run {
     pub program: String,
     /// `tokens=… cost_usd=…` when the verifier's output says (§8.2 `usage:`).
     pub usage: Option<String>,
+    /// Per claim, the script a FAIL left that exits non-zero while it holds
+    /// ([`crate::repro`]); empty when there are none.
+    pub reproduce: Vec<Option<String>>,
 }
 
 fn unknown_all(n: usize, why: &str) -> Vec<Verdict> {
@@ -545,6 +561,22 @@ pub fn parse(stdout: &str, n: usize) -> Result<Vec<Verdict>, String> {
             },
         })
         .collect())
+}
+
+/// The `reproduce` script of each FAIL in `verdicts`, read from the same
+/// verdict object (one entry per claim index; the first one counts).
+fn reproducers(stdout: &str, verdicts: &[Verdict]) -> Vec<Option<String>> {
+    let claims = find_claims(stdout, 3).unwrap_or_default();
+    let of = |i: usize| {
+        let c = claims
+            .iter()
+            .find(|c| c["index"].as_u64() == Some(i as u64))?;
+        let s = c.get("reproduce")?.as_str()?.trim();
+        (!s.is_empty() && s.len() <= crate::repro::CAP).then(|| s.to_owned())
+    };
+    (0..verdicts.len())
+        .map(|i| of(i).filter(|_| verdicts[i].outcome == Outcome::Fail))
+        .collect()
 }
 
 /// The `claims` array of the verdict object in `text`, looking through a
@@ -645,6 +677,7 @@ pub fn judge(git: &Git, cfg: &Config, tree: &str, packet: &str, n: usize) -> Run
         verdicts,
         program: program.clone(),
         usage,
+        reproduce: vec![],
     };
     let wt = match Throwaway::new(git, tree) {
         Ok(w) => w,
@@ -671,7 +704,10 @@ pub fn judge(git: &Git, cfg: &Config, tree: &str, packet: &str, n: usize) -> Run
         Ok((true, _, out, _)) => {
             let usage = usage_of(&out);
             match parse(&out, n) {
-                Ok(v) => run(v, usage),
+                Ok(v) => Run {
+                    reproduce: reproducers(&out, &v),
+                    ..run(v, usage)
+                },
                 Err(why) => run(unknown_all(n, &why), usage),
             }
         }
@@ -739,8 +775,9 @@ pub(crate) fn spawn(
             let _ = child.kill();
             let _ = child.wait();
             return Err(format!(
-                "verifier gave no verdict within {}s",
-                cfg.timeout.as_secs()
+                "verifier gave no verdict within {}s: its budget, {}",
+                cfg.timeout.as_secs(),
+                cfg.budget
             ));
         }
         std::thread::sleep(nap);

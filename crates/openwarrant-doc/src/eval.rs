@@ -84,6 +84,8 @@ pub struct CondResult {
 pub struct Judged {
     pub program: String,
     pub usage: Option<String>,
+    /// A FAIL's script that exits non-zero while it holds ([`crate::repro`]).
+    pub reproduce: Option<String>,
 }
 
 /// A command's run: its duration and the last [`KEEP`] bytes of its output.
@@ -338,11 +340,16 @@ impl Evaluator<'_> {
             }
             return;
         }
+        let mut cfg = cfg.clone();
+        if let Some(t) = timeout {
+            (cfg.timeout, cfg.budget) = (t, "this document's timeout".into());
+        }
+        if crate::repro::first(g, self.root, pending, cfg.timeout, out) {
+            return;
+        }
         let results: Vec<CondResult> = out.iter().filter(|r| !is_pending(r)).cloned().collect();
         let diff = verify::diff(g.git, &v.base, tree) + &verify::removed(g.git, &v.base, tree);
         let packet = verify::packet(&v.id, &v.rel, &v.text, &diff, &results, pending);
-        let mut cfg = cfg.clone();
-        cfg.timeout = timeout.unwrap_or(cfg.timeout);
         let Some(run) = crate::job::judge(
             g.git,
             &cfg,
@@ -359,7 +366,7 @@ impl Evaluator<'_> {
             return;
         };
         let mut usage = run.usage.clone();
-        for (c, verdict) in pending.iter().zip(&run.verdicts) {
+        for (i, (c, verdict)) in pending.iter().zip(&run.verdicts).enumerate() {
             let Some(r) = out.iter_mut().find(|r| r.key == c.key) else {
                 continue;
             };
@@ -368,6 +375,7 @@ impl Evaluator<'_> {
             r.judged = Some(Judged {
                 program: run.program.clone(),
                 usage: usage.take(),
+                reproduce: run.reproduce.get(i).cloned().flatten(),
             });
             if verdict.outcome == Outcome::Pass
                 && let Some(cache) = g.cache

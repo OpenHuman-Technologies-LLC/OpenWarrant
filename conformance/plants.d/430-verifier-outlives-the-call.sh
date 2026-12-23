@@ -14,6 +14,12 @@
 # - `war done` again records the verdict without a second verifier run, and
 #   a FAIL prints the verifier's whole reason, not a cut of it.
 # - A verifier that died without a verdict is UNKNOWN, never FAIL.
+# - The verifying reply names the time left and the lever, `war done <id>
+#   --wait <secs>`; with it the call waits that long, past its limit
+#   (alpha.20; trial 6: 127 `war done` steps, each re-reading the session).
+# - A tree changed since the job started: the next `war done` stops the job
+#   judging the old tree, its verifier process with it, and says so. Refused:
+#   asking again over the same tree stops nothing.
 
 echo "== a verifier that outlives the call: verifying, then the verdict =="
 source "$REPO_ROOT/conformance/format-2/lib.sh"
@@ -101,4 +107,58 @@ if [[ $L430_KV_RC == 2 && -n $L430_PID && $L430_K_RC == 2 \
     f2_ok "a dead verifier is UNKNOWN" "exit 2, 'verifier job ended without a verdict'; never FAIL"
 else
     f2_fail "a dead verifier is UNKNOWN" "verifying $L430_KV_RC; pid '$L430_PID'; done: $L430_K_RC '$L430_K'"
+fi
+
+# ── the lever: the time left, and --wait ────────────────────────────────────
+f2 "$R" perf drop "$L430_C" "next case"
+f2 "$R" perf new "Search is incremental" --owns 'search/**' --done true
+L430_W=$(f2_id "$F2_OUT")
+f2_claim "$R/work/search-is-incremental.md" review "Incremental?"
+mkdir -p "$R/search" && echo s >"$R/search/x.txt"
+echo 3 >"$CTL/sleep"
+OPENWARRANT_CALL_LIMIT=1s f2 "$R" perf done "$L430_W"
+L430_WV=$F2_OUT; L430_WV_RC=$F2_RC
+OPENWARRANT_CALL_LIMIT=1s f2 "$R" perf done "$L430_W" --wait 20
+L430_WD=$F2_OUT; L430_WD_RC=$F2_RC
+/usr/bin/rm -f "$CTL/sleep"
+if [[ $L430_WV_RC == 2 && "$L430_WV" == "done.verifying: $L430_W: the blind verifier has run "*"s of at most 20s and carries on without you."$'\n'"\`war done $L430_W --wait "*"\` waits for the rest; give that command "*"s or more." \
+    && $L430_WD_RC == 0 && "$L430_WD" == "$L430_W done"* ]]; then
+    f2_ok "the reply names the lever; --wait waits" "time left and \`war done --wait\`; with it the 1s limit is passed and the verdict recorded"
+else
+    f2_fail "the reply names the lever; --wait waits" "verifying $L430_WV_RC '$L430_WV'; --wait $L430_WD_RC '$L430_WD'"
+fi
+
+# ── a changed tree stops the job judging the old one ───────────────────────
+f2 "$R" perf new "Tabs restore on start" --owns 'tabs/**' --done true
+L430_S=$(f2_id "$F2_OUT")
+f2_claim "$R/work/tabs-restore-on-start.md" review "Restored?"
+mkdir -p "$R/tabs" && echo one >"$R/tabs/x.txt"
+echo 30 >"$CTL/sleep"
+OPENWARRANT_CALL_LIMIT=1s f2 "$R" perf done "$L430_S"
+L430_JOB=$(grep -l "$L430_S" "$R"/.git/ow/verify-jobs/*/label 2>/dev/null | head -1)
+L430_P1=$(cat "${L430_JOB%/label}/pid" 2>/dev/null)
+OPENWARRANT_CALL_LIMIT=1s f2 "$R" perf done "$L430_S"
+L430_SAME=$F2_OUT
+L430_ALIVE=$( [[ -n $L430_P1 ]] && kill -0 "$L430_P1" 2>/dev/null && echo yes )
+# The verifier the job started: a child of the job, in a process group of its own.
+L430_KIDS=$( [[ -n $L430_P1 ]] && ps -o pid= --ppid "$L430_P1" | tr -d ' ' | tr '\n' ' ')
+echo two >"$R/tabs/x.txt"
+OPENWARRANT_CALL_LIMIT=1s f2 "$R" perf done "$L430_S"
+L430_NEW=$F2_OUT; L430_NEW_RC=$F2_RC
+sleep 0.3
+L430_GONE=$( [[ -n $L430_P1 ]] && ! kill -0 "$L430_P1" 2>/dev/null && echo yes )
+L430_JOBS=$(grep -l "$L430_S" "$R"/.git/ow/verify-jobs/*/label 2>/dev/null | wc -l)
+L430_KIDS_LEFT=""
+for k in $L430_KIDS; do kill -0 "$k" 2>/dev/null && L430_KIDS_LEFT+="$k "; done
+# Clean up the job still judging the new tree: it sleeps 30 s.
+for j in $(grep -l "$L430_S" "$R"/.git/ow/verify-jobs/*/label 2>/dev/null); do
+    p=$(cat "${j%/label}/pid" 2>/dev/null); [[ -n $p ]] && kill -KILL -- "-$p" 2>/dev/null
+done
+/usr/bin/rm -f "$CTL/sleep"
+if [[ $L430_ALIVE == yes && "$L430_SAME" != *"previous tree was stopped"* \
+    && $L430_NEW_RC == 2 && "$L430_NEW" == *"the job judging this document's previous tree was stopped"* \
+    && $L430_GONE == yes && -n $L430_KIDS && -z $L430_KIDS_LEFT && $L430_JOBS == 1 ]]; then
+    f2_ok "a changed tree stops the old job" "same tree: joined, still running; new tree: the old job and its verifier ($L430_KIDS) killed and said, one job left"
+else
+    f2_fail "a changed tree stops the old job" "pid '$L430_P1' alive-after-same '$L430_ALIVE' gone '$L430_GONE' verifier '$L430_KIDS' left '$L430_KIDS_LEFT' jobs $L430_JOBS; same '$L430_SAME'; new $L430_NEW_RC '$L430_NEW'"
 fi

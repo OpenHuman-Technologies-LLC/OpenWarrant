@@ -131,9 +131,10 @@ f2 "$R" perf done "$L420_C"; L420_V1=$F2_OUT; L420_V1_RC=$F2_RC
 sed -i 's/^timeout = .*/timeout = "20m"/' "$L420_CF"
 f2 "$R" perf done "$L420_C"; L420_V2=$F2_HEAD
 if [[ $L420_PROVE_RC == 2 && "$L420_PROVE" == "done.unknown: $L420_B done.prove[0] UNKNOWN: "*"within 1s" && "$L420_PROVE2" == "$L420_B done" \
-    && "$L420_V0" == *"no verdict within 2s" && $L420_V1_RC == 2 && "$L420_V1" == *"UNKNOWN: verifier: verifier gave no verdict within 1s" \
-    && "$L420_V2" == "$L420_C done"$'\n'"plan review: UNKNOWN over "*"within 2s" ]]; then
-    f2_ok "prove.cmd and the verifier too" "1s: UNKNOWN each; 20m: done, past [verify]'s own 2s"
+    && "$L420_V0" == *"no verdict within 2s: its budget, [verify] timeout in openwarrant.toml" \
+    && $L420_V1_RC == 2 && "$L420_V1" == *"UNKNOWN: verifier: verifier gave no verdict within 1s: its budget, this document's timeout" \
+    && "$L420_V2" == "$L420_C done"$'\n'"plan review: UNKNOWN over "*"within 2s: its budget, [verify] timeout in openwarrant.toml" ]]; then
+    f2_ok "prove.cmd and the verifier too" "1s: UNKNOWN each, naming the document's timeout; 20m: done, past [verify]'s own 2s, named"
 else
     f2_fail "prove.cmd and the verifier too" "prove $L420_PROVE_RC '$L420_PROVE' / '$L420_PROVE2'; verifier '$L420_V0' / $L420_V1_RC '$L420_V1' / '$L420_V2'"
 fi

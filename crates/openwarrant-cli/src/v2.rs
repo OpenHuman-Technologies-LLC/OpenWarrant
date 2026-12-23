@@ -81,7 +81,14 @@ enum Cmd {
         full: bool,
     },
     /// Evaluate [done]: close it, or say what fails or waits.
-    Done { id: Option<String> },
+    Done {
+        id: Option<String>,
+        /// How long to wait for a verifier or `run` commands still going
+        /// (90s, 20m; 0 does not wait); default: close to the harness's
+        /// limit on one command.
+        #[arg(long, value_name = "DURATION", value_parser = wait)]
+        wait: Option<u64>,
+    },
     /// Open work, its derived state, and the next ready item.
     Ls {
         /// Order by `after` and show each document's prerequisites.
@@ -102,8 +109,15 @@ enum Cmd {
     },
     /// Close work as dropped, with the reason.
     Drop { id: String, why: String },
-    /// Work a document in a fresh agent session, in its own worktree.
-    Run { id: String },
+    /// Work a document in a fresh agent session, and wait for it.
+    Run {
+        id: String,
+        /// How long to wait for the run (90s, 20m); default: close to the
+        /// harness's limit on one command. 0: start it in its own worktree
+        /// and return, for runs side by side.
+        #[arg(long, value_name = "DURATION", value_parser = wait)]
+        wait: Option<u64>,
+    },
     /// Ask the orchestrator a question and wait for its answer.
     Ask {
         #[arg(required_unless_present = "resume")]
@@ -238,7 +252,10 @@ pub enum Verb {
         worktree: Option<Option<PathBuf>>,
         full: bool,
     },
-    Done(Option<String>),
+    Done {
+        id: Option<String>,
+        wait: Option<u64>,
+    },
     Ls {
         graph: bool,
         usage: bool,
@@ -254,6 +271,7 @@ pub enum Verb {
     },
     Run {
         id: String,
+        wait: Option<u64>,
     },
 }
 
@@ -262,7 +280,7 @@ impl Verb {
         match self {
             Verb::New(_) => "new",
             Verb::Take { .. } => "take",
-            Verb::Done(_) => "done",
+            Verb::Done { .. } => "done",
             Verb::Ls { .. } => "ls",
             Verb::Log { .. } => "log",
             Verb::Drop { .. } => "drop",
@@ -295,14 +313,23 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
     repo.on_worktree = Some(crate::worktree_seed::after_take);
     repo.verify_start = Some(crate::verify_job::start);
     let me = lease::detect();
+    // The caller sets how long it waits (`--wait`); unset, its harness's limit.
+    let asked = match verb {
+        Verb::Done { wait, .. } | Verb::Run { wait, .. } => *wait,
+        _ => None,
+    };
     repo.wait =
-        std::time::Duration::from_secs(openwarrant_doc::ask::wait_secs(&repo, &me, None, via));
+        std::time::Duration::from_secs(openwarrant_doc::ask::wait_secs(&repo, &me, asked, via));
     // A blind verifier reads and judges; it never changes the work it judges
     // (FORMAT-2.0 §4.4). `war done` sets this in the verifier's environment.
     if std::env::var_os(openwarrant_doc::verify::MARK).is_some()
         && matches!(
             verb,
-            Verb::New(_) | Verb::Take { .. } | Verb::Done(_) | Verb::Drop { .. } | Verb::Run { .. }
+            Verb::New(_)
+                | Verb::Take { .. }
+                | Verb::Done { .. }
+                | Verb::Drop { .. }
+                | Verb::Run { .. }
         )
     {
         let line = format!(
@@ -318,7 +345,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
             Some(format!("take {}", repo.full_id(id))),
             *full,
         ),
-        Verb::Done(id) => (verbs::done(&repo, id.as_deref(), &me), None, false),
+        Verb::Done { id, .. } => (verbs::done(&repo, id.as_deref(), &me), None, false),
         Verb::Ls { graph, usage, full } => (
             verbs::ls_with(&repo, *graph, *usage, &me),
             Some(format!("ls {graph} {usage}")),
@@ -330,7 +357,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
             *full,
         ),
         Verb::Drop { id, why } => (verbs::drop(&repo, id, why, &me), None, false),
-        Verb::Run { id } => (openwarrant_doc::run::run(&repo, id), None, false),
+        Verb::Run { id, .. } => (openwarrant_doc::run::run(&repo, id), None, false),
     };
     let mut reply = match key {
         Some(key) if reply.code == 0 => Reply {
@@ -339,7 +366,9 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         },
         _ => reply,
     };
-    let took = matches!(verb, Verb::Take { .. }) || matches!(verb, Verb::New(a) if !a.open);
+    let fresh = openwarrant_doc::run::fresh(&repo, &me);
+    let took =
+        matches!(verb, Verb::Take { .. }) || matches!(verb, Verb::New(a) if !a.open && !fresh);
     if took && reply.code == 0 {
         let note = openwarrant_doc::plan::done_note(&repo, &me);
         if !note.is_empty() {
@@ -359,10 +388,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         } else if kind == "commands" {
             format!("{label}: its `run` commands have finished; `war done {label}` records them\n")
         } else if kind == "run" {
-            format!(
-                "{label}: its run ended; report: .git/ow/reports/{label}-run.txt; \
-                 its branch is work/{label}\n"
-            )
+            openwarrant_doc::run::ended(&repo, &label, None).text
         } else {
             format!("{label}: the verifier has answered; `war done {label}` records it\n")
         };
@@ -383,6 +409,14 @@ pub fn option(s: &str) -> openwarrant_doc::ask::Opt {
 /// `90s`, `20m`, `2h`, `1d` or bare seconds, as seconds.
 pub fn duration(s: &str) -> Result<u64, String> {
     openwarrant_doc::ask::parse_duration(s).ok_or_else(|| "want 90s, 20m or 2h".to_owned())
+}
+
+/// [`duration`], or `0`: do not wait.
+pub fn wait(s: &str) -> Result<u64, String> {
+    match s.trim() {
+        "0" | "0s" => Ok(0),
+        _ => duration(s).map_err(|_| "want 0, 90s, 20m or 2h".to_owned()),
+    }
 }
 
 /// `war ask` / `war_ask` (#515): ask and wait, or wait again for `resume`.
@@ -823,11 +857,11 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         Cmd::Take { id, worktree, full } => {
             ("take", exec(&root, &Verb::Take { id, worktree, full }))
         }
-        Cmd::Done { id } => ("done", exec(&root, &Verb::Done(id))),
+        Cmd::Done { id, wait } => ("done", exec(&root, &Verb::Done { id, wait })),
         Cmd::Ls { graph, usage, full } => ("ls", exec(&root, &Verb::Ls { graph, usage, full })),
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
-        Cmd::Run { id } => ("run", exec(&root, &Verb::Run { id })),
+        Cmd::Run { id, wait } => ("run", exec(&root, &Verb::Run { id, wait })),
         Cmd::Check { no_refs } => match Repo::open(&root) {
             Ok(mut repo) => match crate::interop::f2::load(&root, repo.ns(), &repo.config) {
                 Ok(docs) => {

@@ -30,6 +30,7 @@ pub mod limits;
 pub mod plan;
 pub mod record;
 pub mod refs;
+pub mod repro;
 pub mod run;
 pub mod sign;
 pub mod usage;
