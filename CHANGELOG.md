@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.20] — 2026-12-23
+
 The fixes for Argos 0.8 trial 6. The cheap war arm used 421M tokens against plain's 157M. One session took 1,009
 steps, and its context grew to 624K. That session asked `war done` 127 times and never used `war run`. Six of 15
 verifier jobs gave no verdict, and one claim FAILed five times in a row, each in a new verifier session. A fresh
