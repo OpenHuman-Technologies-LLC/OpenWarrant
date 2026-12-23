@@ -85,6 +85,6 @@ pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
 Work items are `work/*.md` (OpenWarrant 2.0), via `war`: `ls`, `take <id> [--worktree]`, `run <id>`,
 `new \"<title>\" --owns <glob> --done \"<cmd>\"`, `done`, `drop <id> \"<why>\"`.
 `war done` checks the change since the take, records changes outside `owns`, refuses a worker's own verdict.
-`war run <id>`: one document, a fresh agent session, its own worktree.
+`war run <id>`: one document, a fresh agent session; waits for it and reports (`--wait 0`: side by side).
 <!-- openwarrant:end -->
 ";

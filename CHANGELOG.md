@@ -6,6 +6,41 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+The fixes for Argos 0.8 trial 6. The cheap war arm used 421M tokens against plain's 157M. One session took 1,009
+steps, and its context grew to 624K. That session asked `war done` 127 times and never used `war run`. Six of 15
+verifier jobs gave no verdict, and one claim FAILed five times in a row, each in a new verifier session. A fresh
+session per document, measured on the same run, would have used about 69M tokens in the worker. No bound in this
+release is a number the tool picked. Each comes from the document, the evidence, or a budget the user set.
+
+### Added
+
+- **`[run] fresh = true`** (FORMAT-2.0 §11, informative): one document per agent session, never one it wrote. An
+  agent's `war new` leaves the document open and names `war run`. Its `war take` of a document it wrote, or of a
+  second one, is refused (`take.fresh`) with the same lever. A run takes only its own document. It binds only where a
+  run can start, and never a person's shell. Off by default. Plant 441.
+- **Reproducers.** A blind verifier's FAIL may carry `"reproduce"`, a shell script that exits non-zero while the
+  failure holds. The FAIL reply names it for the worker to run. The script is kept as `ext.reproduce` lines of the
+  verifier's `result` event; the Format is unchanged. Before asking a verifier again, `war done` runs the last FAILs'
+  scripts. If one still fails, that claim FAILs again and no verifier is called. A script never passes a claim, and a
+  FAIL without one goes to the verifier as before. Plant 442.
+
+### Changed
+
+- **`war done --wait <secs>`.** The verifying reply gives how long the job has run, the most it may run, and the
+  command that waits for the rest. The caller sets its own wait. Plant 430.
+- **A job over a tree the worker has since changed is stopped** when the next `war done` starts one. Its verifier's
+  process tree and throwaway checkouts go with it, and the reply says so. Asking again over the same tree joins the
+  same job. Plant 430.
+- **`war run` waits for its run** (`--wait`; the caller's limit by default). Asking again joins a run still going. A
+  caller that waits gets the run in its own checkout when no work is taken there, so there is nothing to merge;
+  `--wait 0` runs it side by side in its own worktree. The reply gives how the run ended, the document's state, and
+  the run's last paragraph. A run that leaves its document open exits 1 (`run.open`). Everything the run still holds
+  is released when it ends. Plant 440.
+- **Timeouts name their setting** as the user's budget: `[verify] timeout`, `[run] timeout`, or the document's own
+  `timeout`. Plants 420, 440.
+- **The plan review's findings are all claims.** The six-finding cap is gone: the findings are the verifier's, and
+  the tool does not cut them to a number of its own.
+
 ## [1.0.0-alpha.19] — 2026-12-22
 
 The fixes for Argos 0.8 trial 5. The cheap war arm used 707M tokens against plain's 157M and failed 11 checks against
