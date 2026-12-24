@@ -6,6 +6,8 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.21] — 2026-12-24
+
 alpha.21 strengthens what stays true of agentic work whatever the model, instead of steps a harness will automate.
 The owner's acceptance list becomes a ledger war observes on the integrated branch. Checks grow freely and weaken
 only past the verifier. No time limit is a number the tool picked (owner decisions, 2026-12-24). The only bounds are
