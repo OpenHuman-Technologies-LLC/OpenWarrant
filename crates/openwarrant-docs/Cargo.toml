@@ -19,5 +19,5 @@ serde_json = { workspace = true }
 toml = { workspace = true }
 # Reads Rust source without running anything. Both are already in Cargo.lock,
 # for the derive macros; `span-locations` gives byte ranges into the source.
-syn = { version = "=3.0.3", default-features = false, features = ["full", "parsing", "printing", "clone-impls"] }
+syn = { version = "=3.0.10", default-features = false, features = ["full", "parsing", "printing", "clone-impls"] }
 proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
