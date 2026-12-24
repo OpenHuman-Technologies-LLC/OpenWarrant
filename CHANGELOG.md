@@ -6,6 +6,20 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- **Several acceptance ledgers, one per spec area.** `openwarrant.toml` takes an array `[[accept]]` beside today's
+  `[accept]` table (unchanged): each entry is its own ledger, with its own `from`, `prefix` and `branch`, its own id
+  derived from its `from`, its own chain and its own requirements `<prefix>-<n>`. Two entries reading the same list,
+  or numbering with the same prefix (`AC` when none is named), are refused by name (`accept.from-twice`,
+  `accept.prefix-twice`). `war ls` gives one line per ledger, in the order configured. `war accept` lists every
+  ledger, and `war accept OB-2 …` acts on the ledger whose prefix the id carries; an unknown prefix is refused,
+  naming the known ones. One observation job covers every ledger, one after another in the one checkout, each result
+  recorded on its own ledger's chain, and a ledger already observed at its head is not run again. `[done.ext.accept]`
+  holds only when every requirement of every ledger is observed PASS on the release tree, and names the source of each
+  one that is not. A weakening's review is its own job, so another check's verdict, or another ledger's, is never
+  read as its own. FORMAT-2.0 §11's informative `[accept]` row says so.
+
 ## [1.0.0-alpha.21] — 2026-12-24
 
 alpha.21 strengthens what stays true of agentic work whatever the model, instead of steps a harness will automate.

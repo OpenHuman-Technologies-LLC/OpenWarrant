@@ -66,6 +66,17 @@ const SCOPE: &str = "# scope\n\n## 4. Acceptance checks\n\n\
 /// A 2.0 repository on `main` with the scope committed and `[accept]` set;
 /// `extra` is appended to `openwarrant.toml`.
 fn repo(extra: &str) -> (Scratch, Repo) {
+    repo_with(
+        &[],
+        "\n[accept]\nfrom = \"docs/scope.md#Acceptance checks\"\n",
+        extra,
+    )
+}
+
+/// The same repository with `files` committed beside the scope, and
+/// `accept` (the acceptance configuration) appended to `openwarrant.toml`
+/// before `extra`.
+fn repo_with(files: &[(&str, &str)], accept: &str, extra: &str) -> (Scratch, Repo) {
     static N: AtomicU32 = AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!(
         "ow-doc-accept-{}-{}",
@@ -75,13 +86,18 @@ fn repo(extra: &str) -> (Scratch, Repo) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("docs")).unwrap();
     std::fs::write(dir.join("docs/scope.md"), SCOPE).unwrap();
+    for (path, text) in files {
+        let p = dir.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
     git(&dir, &["init", "-q", "-b", "main"]);
     commit(&dir, "seed");
     let r = verbs::init(&dir, Some("OW"));
     assert_eq!(r.code, 0, "{}", r.text);
     let toml = dir.join("openwarrant.toml");
     let mut cfg = std::fs::read_to_string(&toml).unwrap();
-    cfg.push_str("\n[accept]\nfrom = \"docs/scope.md#Acceptance checks\"\n");
+    cfg.push_str(accept);
     cfg.push_str(extra);
     std::fs::write(&toml, cfg).unwrap();
     std::fs::write(dir.join(".gitignore"), "target/\n").unwrap();
@@ -418,6 +434,266 @@ fn a_release_closes_only_on_a_complete_ledger() {
     assert!(r.text.contains("0 of 2 PASS on this tree"), "{}", r.text);
     std::fs::write(repo.root.join("greet.txt"), "hello\n").unwrap();
     add(&repo, "AC-2", "true", &[]);
+    let r = verbs::done(&repo, Some(&id), &me);
+    assert_eq!(r.code, 0, "{}", r.text);
+    assert!(r.text.contains(&format!("{id} done")), "{}", r.text);
+}
+
+// ── several ledgers (alpha.22): one per spec area ──────────────────────────
+
+/// A second spec area: its own numbered list.
+const AREA: &str = "# observe\n\n## Required behaviour\n\n\
+1. **Logs.** `log.txt` exists.\n\n2. **Quiet.** Nothing else is printed.\n\n\
+## Out of scope\n\n3. not a requirement\n";
+
+/// Two ledgers: the scope's list (`AC`, the default) and the area's (`OB`).
+const TWO: &str = "\n[[accept]]\nfrom = \"docs/scope.md#Acceptance checks\"\n\n\
+[[accept]]\nfrom = \"spec/observe.md#Required behaviour\"\nprefix = \"OB\"\n";
+
+fn two(extra: &str) -> (Scratch, Repo) {
+    repo_with(&[("spec/observe.md", AREA)], TWO, extra)
+}
+
+fn one_req(repo: &Repo, id: &str) -> Reply {
+    accept(
+        repo,
+        Args {
+            id: Some(id.into()),
+            ..Args::default()
+        },
+    )
+}
+
+/// The messages of chain `id`'s events.
+fn chain(repo: &Repo, id: &str) -> String {
+    let out = Command::new("git")
+        .args(["log", "--format=%B", &format!("refs/ow/{id}")])
+        .current_dir(&repo.root)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap()
+}
+
+const AC: &str = "acceptance AC (docs/scope.md#Acceptance checks): ";
+const OB: &str = "acceptance OB (spec/observe.md#Required behaviour): ";
+
+#[test]
+fn two_ledgers_are_listed_and_observed_independently() {
+    let (_s, repo) = two("");
+    let l = ledger(&repo);
+    assert!(l.starts_with(AC), "in the order configured: {l}");
+    assert!(l.contains(OB), "{l}");
+    for want in [
+        "AC-1 no check",
+        "AC-2 no check",
+        "OB-1 no check",
+        "OB-2 no check",
+    ] {
+        assert!(l.contains(want), "{want}: {l}");
+    }
+    assert!(!l.contains("AC-3") && !l.contains("OB-3"), "{l}");
+    assert_eq!(l.matches("add a check:").count(), 1, "{l}");
+    // Each list is its own ledger: its own id and its own chain.
+    let ids: Vec<String> = accept::configs(&repo.config)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(add(&repo, "AC-1", "test -f greet.txt", &[]).code, 0);
+    let r = add(&repo, "ob-1", "test -f log.txt", &[]);
+    assert_eq!(r.code, 0, "{}", r.text);
+    assert!(r.text.contains("OB-1 check 1 added"), "{}", r.text);
+    let (ac, ob) = (chain(&repo, &ids[0]), chain(&repo, &ids[1]));
+    assert!(
+        ac.contains("test -f greet.txt") && !ac.contains("test -f log.txt"),
+        "{ac}"
+    );
+    assert!(
+        ob.contains("test -f log.txt") && !ob.contains("test -f greet.txt"),
+        "{ob}"
+    );
+    // The scope's work lands: a PASS there does not pass the area.
+    std::fs::write(repo.root.join("greet.txt"), "hello\n").unwrap();
+    commit(&repo.root, "greet");
+    let l = ledger(&repo);
+    assert!(l.contains("AC-1 PASS (1 check)"), "{l}");
+    assert!(l.contains("OB-1 FAIL (1 check)"), "{l}");
+    let ls = verbs::ls(&repo, false, &me()).text;
+    assert!(
+        ls.starts_with(&format!("{AC}1 of 2 PASS; 1 no check")),
+        "{ls}"
+    );
+    assert!(
+        ls.contains(&format!("{OB}0 of 2 PASS; 1 FAIL, 1 no check")),
+        "{ls}"
+    );
+    // A ledger already observed at its head is not observed again when
+    // another ledger's checks move; its own new check is.
+    let observed = |id: &str| {
+        chain(&repo, id)
+            .matches("ext.accept.event: observed")
+            .count()
+    };
+    let before = observed(&ids[0]);
+    assert_eq!(add(&repo, "OB-2", "true", &[]).code, 0);
+    assert_eq!(observed(&ids[0]), before, "{}", chain(&repo, &ids[0]));
+    assert_eq!(add(&repo, "AC-2", "true", &[]).code, 0);
+    assert_eq!(observed(&ids[0]), before + 1);
+    let l = ledger(&repo);
+    assert!(l.contains(&format!("{AC}2 of 2 PASS")), "{l}");
+    assert!(l.contains(&format!("{OB}1 of 2 PASS; 1 FAIL")), "{l}");
+    // One requirement: its own ledger's text and checks.
+    let one = one_req(&repo, "OB-1").text;
+    assert!(one.contains("**Logs.** `log.txt` exists."), "{one}");
+    assert!(one.contains("check 1 cmd: test -f log.txt"), "{one}");
+    assert!(!one.contains("greet"), "{one}");
+    let r = one_req(&repo, "OB-9");
+    assert!(
+        r.text
+            .contains("no requirement OB-9; the 2 in force: OB-1 OB-2"),
+        "only its own ledger's: {}",
+        r.text
+    );
+}
+
+#[test]
+fn an_id_with_no_ledgers_prefix_is_refused_naming_the_prefixes() {
+    let (_s, repo) = two("");
+    let r = one_req(&repo, "XY-1");
+    assert_eq!(r.code, 1, "{}", r.text);
+    assert!(r.text.contains("accept.unknown"), "{}", r.text);
+    assert!(
+        r.text.contains("AC-<n> (docs/scope.md#Acceptance checks)")
+            && r.text
+                .contains("OB-<n> (spec/observe.md#Required behaviour)"),
+        "{}",
+        r.text
+    );
+    // A change to it records nothing on either ledger.
+    let r = add(&repo, "XY-1", "true", &[]);
+    assert!(r.text.contains("accept.unknown"), "{}", r.text);
+    assert!(!ledger(&repo).contains("(1 check)"));
+    // The pair: an id of a known prefix reaches its ledger.
+    assert_eq!(add(&repo, "OB-2", "true", &[]).code, 0);
+    assert!(ledger(&repo).contains("OB-2 PASS (1 check)"));
+}
+
+#[test]
+fn a_prefix_or_a_list_named_twice_is_refused() {
+    let table = |s: &str| s.parse::<toml::Table>().unwrap();
+    let refused = |s: &str| accept::configs(&table(s)).unwrap().unwrap_err();
+    let r = refused("[[accept]]\nfrom = \"a.md#A\"\n[[accept]]\nfrom = \"b.md#B\"\n");
+    assert_eq!(r.code, "accept.prefix-twice", "{r}");
+    assert!(r.detail.contains("[[accept]] 1 and 2"), "{r}");
+    let r = refused(
+        "[[accept]]\nfrom = \"a.md#A\"\nprefix = \"OB\"\n[[accept]]\nfrom = \"b.md#B\"\nprefix = \"ob\"\n",
+    );
+    assert_eq!(
+        r.code, "accept.prefix-twice",
+        "case makes no other prefix: {r}"
+    );
+    let r = refused(
+        "[[accept]]\nfrom = \"a.md#Required\"\n[[accept]]\nfrom = \"a.md# required \"\nprefix = \"B\"\n",
+    );
+    assert_eq!(r.code, "accept.from-twice", "{r}");
+    let r = refused("[[accept]]\nfrom = \"a.md#A\"\n[[accept]]\nprefix = \"B\"\n");
+    assert_eq!(r.code, "accept.config", "{r}");
+    assert!(r.detail.contains("[[accept]] 2 needs from"), "{r}");
+    // The pair: distinct lists and prefixes are two ledgers, and the first
+    // keeps the id `[accept]` gives its list, so its chain carries over.
+    let ok = accept::configs(&table(
+        "[[accept]]\nfrom = \"a.md#A\"\n[[accept]]\nfrom = \"a.md#B\"\nprefix = \"B\"\n",
+    ))
+    .unwrap()
+    .unwrap();
+    assert_eq!(ok.len(), 2);
+    assert_ne!(ok[0].id, ok[1].id);
+    let single = accept::config(&table("[accept]\nfrom = \"a.md#A\"\n"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(ok[0].id, single.id);
+    // Through the verbs: named by `war accept` and by `war ls`.
+    let dup = "\n[[accept]]\nfrom = \"docs/scope.md#Acceptance checks\"\n\n\
+[[accept]]\nfrom = \"spec/observe.md#Required behaviour\"\n";
+    let (_s, repo) = repo_with(&[("spec/observe.md", AREA)], dup, "");
+    let r = accept(&repo, Args::default());
+    assert_eq!(r.code, 1, "{}", r.text);
+    assert!(r.text.starts_with("accept.prefix-twice: "), "{}", r.text);
+    let ls = verbs::ls(&repo, false, &me()).text;
+    assert!(
+        ls.starts_with("acceptance: [[accept]] 1 and 2 both number requirements AC-<n>"),
+        "{ls}"
+    );
+}
+
+#[test]
+fn one_accept_entry_is_the_table_it_replaces() {
+    let one = "\n[[accept]]\nfrom = \"docs/scope.md#Acceptance checks\"\n";
+    let (_s, repo) = repo_with(&[], one, "");
+    add(&repo, "AC-1", "test -f greet.txt", &[]);
+    let l = ledger(&repo);
+    assert!(
+        l.starts_with("acceptance: 0 of 2 PASS; 1 FAIL, 1 no check"),
+        "{l}"
+    );
+    // With one ledger every id is its own, as before.
+    let r = one_req(&repo, "OB-1");
+    assert!(
+        r.text
+            .contains("no requirement OB-1; the 2 in force: AC-1 AC-2"),
+        "{}",
+        r.text
+    );
+}
+
+#[test]
+fn a_release_closes_only_when_every_ledger_is_complete() {
+    let (_s, repo) = two("\n[verify]\nargv = [\"false\"]\nenabled = false\n");
+    let me = me();
+    let a = NewArgs {
+        title: "Release v1".into(),
+        release: true,
+        ..NewArgs::default()
+    };
+    let r = verbs::new(&repo, &a, &me);
+    assert_eq!(r.code, 0, "{}", r.text);
+    let id = r.id.clone().unwrap();
+    add(&repo, "AC-1", "test -f greet.txt", &[]);
+    add(&repo, "AC-2", "true", &[]);
+    add(&repo, "OB-1", "true", &[]);
+    std::fs::write(repo.root.join("greet.txt"), "hello\n").unwrap();
+    // The refusal: the scope's ledger is complete and the area's is not.
+    let r = verbs::done(&repo, Some(&id), &me);
+    assert_ne!(r.code, 0, "{}", r.text);
+    assert!(r.text.contains("UNKNOWN"), "{}", r.text);
+    assert!(
+        r.text.contains(
+            "spec/observe.md#Required behaviour: 1 of 2 PASS on this tree: OB-2 no check"
+        ),
+        "{}",
+        r.text
+    );
+    assert!(
+        r.text
+            .contains("docs/scope.md#Acceptance checks: 2 of 2 PASS on this tree"),
+        "{}",
+        r.text
+    );
+    // A failing requirement fails the release, named with its source.
+    add(&repo, "OB-2", "test -f log.txt", &[]);
+    let r = verbs::done(&repo, Some(&id), &me);
+    assert_ne!(r.code, 0, "{}", r.text);
+    assert!(r.text.contains("done.fail"), "{}", r.text);
+    assert!(
+        r.text
+            .contains("spec/observe.md#Required behaviour: 1 of 2 PASS on this tree: OB-2 FAIL"),
+        "{}",
+        r.text
+    );
+    std::fs::write(repo.root.join("log.txt"), "seen\n").unwrap();
     let r = verbs::done(&repo, Some(&id), &me);
     assert_eq!(r.code, 0, "{}", r.text);
     assert!(r.text.contains(&format!("{id} done")), "{}", r.text);

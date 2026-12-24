@@ -434,7 +434,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
             format!("{label}: its `run` commands have finished; `war done {label}` records them\n")
         } else if kind == "run" {
             openwarrant_doc::run::ended(&repo, &label, None).text
-        } else if label == openwarrant_doc::accept::REVIEW_LABEL {
+        } else if label.starts_with(openwarrant_doc::accept::REVIEW_LABEL) {
             "a check review has answered; the same `war accept` command reads it\n".to_owned()
         } else {
             format!("{label}: the verifier has answered; `war done {label}` records it\n")
