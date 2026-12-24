@@ -6,7 +6,12 @@
     {
       "name": "openwarrant",
       "source": "./",
-      "description": "OpenWarrant 2.0, all optional: the war MCP server, a session-start hook that loads the work a session holds, and the war and war-grill skills."
+      "description": "OpenWarrant 2.0, all optional: the war MCP server and a session-start hook that loads the work a session holds."
+    },
+    {
+      "name": "openwarrant-skills",
+      "source": "./plugins/openwarrant-skills",
+      "description": "Optional skills: Matt Pocock's grilling, grill-me and code-review unchanged, plus /war-grill and /war-review."
     }
   ]
 }

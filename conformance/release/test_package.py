@@ -139,7 +139,7 @@ class SourceCapsuleTests(unittest.TestCase):
             for path in [
                 'crates/openwarrant-core/Cargo.toml',
                 'conformance/sdk/document/minimal-rc3.md',
-                '.claude/skills/war-grill/LICENSE.mattpocock',
+                'plugins/openwarrant-skills/LICENSE.mattpocock',
                 'docs/sas/drafts/1.0.0-rc.3/format-contract.md',
                 'docs/sas/drafts/1.0.0-rc.3/source-set.json',
                 'docs/sas/drafts/1.0.0-rc.2/format-contract.md',
@@ -188,7 +188,7 @@ class SourceSelectionTests(unittest.TestCase):
                      'docs/warrants/OW-WAR-0001/verifications/v.json']:
             with self.subTest(path=path):self.assertFalse(in_source(path))
         for path in ['crates/openwarrant-core/Cargo.toml','conformance/sdk/cli/README.md',
-                     '.claude/skills/war-grill/LICENSE.mattpocock','docs/sas/drafts/1.0.0-rc.3/format-contract.md',
+                     'plugins/openwarrant-skills/LICENSE.mattpocock','docs/sas/drafts/1.0.0-rc.3/format-contract.md',
                      'docs/format/FORMAT-1.0.md','docs/warrants/OW-WAR-0001/manifest.toml',
                      'docs/warrants/OW-WAR-0001/atoms/10-intent.md','docs/evidence.md']:
             with self.subTest(path=path):self.assertTrue(in_source(path))

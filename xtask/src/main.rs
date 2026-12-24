@@ -323,7 +323,8 @@ fn pin_verdict(spec: &str) -> Result<(), &'static str> {
 /// The Claude Code skill is what an agent reads first; a reference file the
 /// SKILL.md never links is invisible, and a link to a missing file is a lie.
 /// writing-for-agents (mattpocock/skills, MIT), applied: no em-dash in any
-/// document an agent reads under `.claude/skills/`. The dash is where a
+/// document an agent reads under `plugins/openwarrant-skills/skills/`, except
+/// the vendored skills, whose bytes are pinned by VENDORED.md instead. The dash is where a
 /// sentence hides a second sentence; an agent reads it as noise. Reports the
 /// count of offending files and names each.
 fn check_agent_docs() -> Result<usize, std::io::Error> {
@@ -339,10 +340,12 @@ fn check_agent_docs() -> Result<usize, std::io::Error> {
         Ok(())
     }
     let mut files = Vec::new();
-    let root = Path::new(".claude/skills");
+    let root = Path::new(SKILLS_DIR);
     if root.is_dir() {
         walk(root, &mut files)?;
     }
+    let vendored = vendored_skill_dirs(Path::new("."))?;
+    files.retain(|f| !vendored.iter().any(|v| f.starts_with(root.join(v))));
     files.sort();
     let mut bad = 0;
     for f in files {
@@ -363,12 +366,116 @@ fn check_agent_docs() -> Result<usize, std::io::Error> {
 const SKILL_FRONTMATTER_BUDGET: usize = 256;
 const SKILLS_FRONTMATTER_BUDGET: usize = 512;
 
-/// Each shipped skill under `<root>/.claude/skills/`: its directory name,
+/// Where the optional skills plugin keeps its skills. The core plugin ships none.
+const SKILLS_DIR: &str = "plugins/openwarrant-skills/skills";
+const VENDORED_MD: &str = "plugins/openwarrant-skills/VENDORED.md";
+
+/// The rows of VENDORED.md: (path under the plugin, sha256).
+fn vendored_rows(root: &Path) -> Result<Vec<(String, String)>, std::io::Error> {
+    let text = std::fs::read_to_string(root.join(VENDORED_MD))?;
+    let mut out = Vec::new();
+    for line in text.lines().filter(|l| l.starts_with("| `")) {
+        let cells: Vec<&str> = line
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(|c| c.trim().trim_matches('`'))
+            .collect();
+        if let [path, _upstream, sha] = cells.as_slice() {
+            out.push(((*path).to_owned(), (*sha).to_owned()));
+        }
+    }
+    Ok(out)
+}
+
+/// The skill directories whose files VENDORED.md pins (`skills/<name>/...`).
+fn vendored_skill_dirs(root: &Path) -> Result<Vec<String>, std::io::Error> {
+    let mut dirs: Vec<String> = vendored_rows(root)?
+        .iter()
+        .filter_map(|(p, _)| {
+            p.strip_prefix("skills/")?
+                .split('/')
+                .next()
+                .map(str::to_owned)
+        })
+        .collect();
+    dirs.sort();
+    dirs.dedup();
+    Ok(dirs)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
+/// What is wrong with the vendored files: each must match its sha256 in
+/// VENDORED.md, and a vendored skill directory holds nothing VENDORED.md
+/// does not list. A hand edit shows up here, not as a style finding.
+fn vendored_problems(root: &Path) -> Result<Vec<String>, std::io::Error> {
+    fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), std::io::Error> {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                walk(&path, out)?;
+            } else {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+    let plugin = root.join("plugins/openwarrant-skills");
+    let rows = vendored_rows(root)?;
+    let mut out = Vec::new();
+    if rows.is_empty() {
+        out.push(format!("{VENDORED_MD}: no vendored file is listed"));
+    }
+    for (rel, want) in &rows {
+        match std::fs::read(plugin.join(rel)) {
+            Ok(bytes) if sha256_hex(&bytes) == *want => {}
+            Ok(_) => out.push(format!(
+                "vendored file differs from {VENDORED_MD}: {rel} (update by re-fetching, never by editing)"
+            )),
+            Err(e) => out.push(format!("vendored file {rel} cannot be read: {e}")),
+        }
+    }
+    for dir in vendored_skill_dirs(root)? {
+        let mut files = Vec::new();
+        walk(&plugin.join("skills").join(&dir), &mut files)?;
+        for f in files {
+            let rel = f
+                .strip_prefix(&plugin)
+                .map_or_else(|_| f.display().to_string(), |r| r.display().to_string());
+            if !rows.iter().any(|(p, _)| *p == rel) {
+                out.push(format!(
+                    "{rel} is in a vendored skill but not in {VENDORED_MD}"
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Each wrapper skill under `<root>/plugins/openwarrant-skills/skills/`
+/// (vendored ones are checked by [`vendored_problems`]): its directory name,
 /// its SKILL.md and the names of its `references/*.md`, sorted by name.
 fn shipped_skills(root: &Path) -> Result<Vec<(String, String, Vec<String>)>, std::io::Error> {
+    let vendored = vendored_skill_dirs(root)?;
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(root.join(".claude/skills"))? {
+    for entry in std::fs::read_dir(root.join(SKILLS_DIR))? {
         let dir = entry?.path();
+        let name = dir
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        if vendored.contains(&name) {
+            continue;
+        }
         let Ok(skill) = std::fs::read_to_string(dir.join("SKILL.md")) else {
             continue;
         };
@@ -381,9 +488,6 @@ fn shipped_skills(root: &Path) -> Result<Vec<(String, String, Vec<String>)>, std
             Err(_) => Vec::new(),
         };
         refs.sort();
-        let name = dir
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         out.push((name, skill, refs));
     }
     out.sort();
@@ -391,16 +495,28 @@ fn shipped_skills(root: &Path) -> Result<Vec<(String, String, Vec<String>)>, std
 }
 
 /// Text rules, no YAML parse (OW-ADR-0002), so they are testable on strings.
+/// The core ships no skill; the optional plugin's vendored files match
+/// VENDORED.md; its wrappers keep the house rules and are user-only.
 fn check_skill() -> Result<usize, std::io::Error> {
-    let skills = shipped_skills(Path::new("."))?;
     let mut problems = 0usize;
+    for dir in [".claude/skills", ".agents/skills"] {
+        if Path::new(dir).exists() {
+            println!("   the core ships no skill, but {dir} exists");
+            problems += 1;
+        }
+    }
+    for why in vendored_problems(Path::new("."))? {
+        println!("   {why}");
+        problems += 1;
+    }
+    let skills = shipped_skills(Path::new("."))?;
     for why in skills_problems(&skills) {
         println!("   {why}");
         problems += 1;
     }
     if problems == 0 {
         println!(
-            "   {} skill(s): frontmatter within budget, every reference linked and present",
+            "   vendored files match VENDORED.md; {} wrapper skill(s): frontmatter within budget, user-only, every reference linked and present",
             skills.len()
         );
     }
@@ -408,19 +524,28 @@ fn check_skill() -> Result<usize, std::io::Error> {
 }
 
 /// [`skill_problems`] for each skill, named by its directory, plus the
-/// frontmatter budgets; no skill at all is a problem too.
+/// frontmatter budgets and the user-only flag; no skill at all is a problem too.
 fn skills_problems(skills: &[(String, String, Vec<String>)]) -> Vec<String> {
     let mut out = Vec::new();
     if skills.is_empty() {
-        out.push("no SKILL.md under .claude/skills/".to_owned());
+        out.push(format!("no wrapper SKILL.md under {SKILLS_DIR}/"));
     }
     let mut total = 0;
     for (name, skill, refs) in skills {
-        let front = skill.split("---\n").nth(1).unwrap_or("").len();
-        total += front;
-        if front > SKILL_FRONTMATTER_BUDGET {
+        let front = skill.split("---\n").nth(1).unwrap_or("");
+        total += front.len();
+        if front.len() > SKILL_FRONTMATTER_BUDGET {
             out.push(format!(
-                "{name}/SKILL.md: frontmatter is {front} bytes; keep it within {SKILL_FRONTMATTER_BUDGET}"
+                "{name}/SKILL.md: frontmatter is {} bytes; keep it within {SKILL_FRONTMATTER_BUDGET}",
+                front.len()
+            ));
+        }
+        if !front
+            .lines()
+            .any(|l| l.trim() == "disable-model-invocation: true")
+        {
+            out.push(format!(
+                "{name}/SKILL.md: frontmatter lacks `disable-model-invocation: true`; a wrapper runs only when the user asks"
             ));
         }
         out.extend(
@@ -676,7 +801,9 @@ fn gate(only: Option<Vec<String>>) -> ExitCode {
     }
 
     if wanted("skill") {
-        println!("== agent-facing documents (no em-dash under .claude/skills/) ==");
+        println!(
+            "== agent-facing documents (no em-dash under plugins/openwarrant-skills/skills/) =="
+        );
         match check_agent_docs() {
             Ok(0) => println!("   ok"),
             Ok(n) => {
@@ -732,7 +859,9 @@ fn gate(only: Option<Vec<String>>) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{shipped_skills, skill_problems, skills_problems, workflow_problems};
+    use super::{
+        shipped_skills, skill_problems, skills_problems, vendored_problems, workflow_problems,
+    };
 
     #[test]
     fn skill_rules_catch_each_defect_and_pass_the_shipped_file() {
@@ -750,7 +879,15 @@ mod tests {
         // The shipped skills pass, each against its own references.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let shipped = shipped_skills(&root).unwrap();
-        assert!(shipped.iter().any(|(n, _, _)| n == "war"), "{shipped:?}");
+        assert!(
+            shipped.iter().any(|(n, _, _)| n == "war-grill"),
+            "{shipped:?}"
+        );
+        assert!(
+            shipped.iter().all(|(n, _, _)| n.starts_with("war-")),
+            "vendored skills are not wrappers: {shipped:?}"
+        );
+        assert!(vendored_problems(&root).unwrap().is_empty());
         assert!(
             skills_problems(&shipped).is_empty(),
             "{:?}",
@@ -760,7 +897,11 @@ mod tests {
 
     #[test]
     fn skill_frontmatter_over_budget_or_no_skill_is_refused() {
-        let skill = |desc: &str| format!("---\nname: x\ndescription: {desc}\n---\nbody\n");
+        let skill = |desc: &str| {
+            format!(
+                "---\nname: x\ndescription: {desc}\ndisable-model-invocation: true\n---\nbody\n"
+            )
+        };
         let one = |s: String| vec![("x".to_owned(), s, Vec::new())];
         assert!(skills_problems(&one(skill("short"))).is_empty());
         let long = skills_problems(&one(skill(&"d".repeat(300))));
@@ -773,7 +914,47 @@ mod tests {
             .collect();
         let total = skills_problems(&many);
         assert!(total.iter().any(|p| p.contains("together")), "{total:?}");
-        assert_eq!(skills_problems(&[]), ["no SKILL.md under .claude/skills/"]);
+        assert_eq!(
+            skills_problems(&[]),
+            ["no wrapper SKILL.md under plugins/openwarrant-skills/skills/"]
+        );
+        // A wrapper the model could start on its own is refused.
+        let open = vec![(
+            "x".to_owned(),
+            "---\nname: x\ndescription: y\n---\nbody\n".to_owned(),
+            Vec::new(),
+        )];
+        assert!(
+            skills_problems(&open)[0].contains("disable-model-invocation"),
+            "{:?}",
+            skills_problems(&open)
+        );
+    }
+
+    #[test]
+    fn a_hand_edited_or_unlisted_vendored_file_is_refused() {
+        let dir = std::env::temp_dir().join(format!("xtask-vendored-{}", std::process::id()));
+        let plugin = dir.join("plugins/openwarrant-skills");
+        let skill = plugin.join("skills/up");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "upstream\n").unwrap();
+        let sha = super::sha256_hex(b"upstream\n");
+        std::fs::write(
+            plugin.join("VENDORED.md"),
+            format!(
+                "| file | up | sha |\n|---|---|---|\n| `skills/up/SKILL.md` | `x` | `{sha}` |\n"
+            ),
+        )
+        .unwrap();
+        assert!(vendored_problems(&dir).unwrap().is_empty());
+        std::fs::write(skill.join("SKILL.md"), "upstream, edited\n").unwrap();
+        let edited = vendored_problems(&dir).unwrap();
+        assert!(edited[0].contains("differs from"), "{edited:?}");
+        std::fs::write(skill.join("SKILL.md"), "upstream\n").unwrap();
+        std::fs::write(skill.join("extra.md"), "added\n").unwrap();
+        let extra = vendored_problems(&dir).unwrap();
+        assert!(extra[0].contains("not in"), "{extra:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

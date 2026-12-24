@@ -1,0 +1,12 @@
+{
+  "name": "openwarrant-skills",
+  "displayName": "OpenWarrant skills",
+  "version": "1.0.0-alpha.22",
+  "description": "Optional: Matt Pocock's grilling, grill-me and code-review unchanged, plus /war-grill and /war-review.",
+  "author": {
+    "name": "OpenWarrant"
+  },
+  "repository": "https://github.com/OpenHuman-Technologies-LLC/OpenWarrant",
+  "license": "Apache-2.0 for the war-grill and war-review wrappers; MIT for the vendored skills (see LICENSE.mattpocock)",
+  "keywords": ["openwarrant", "skills", "grilling", "code-review"]
+}

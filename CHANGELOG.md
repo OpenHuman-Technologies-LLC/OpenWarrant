@@ -6,6 +6,13 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The skills moved to the optional `openwarrant-skills` plugin.** The core plugin ships none. Matt Pocock's
+  grilling, grill-me and code-review are vendored unchanged at `688f28b` (`VENDORED.md` pins each file's sha256;
+  `cargo xtask skills` refuses an edit). `/war-grill` and `/war-review` are user-only wrappers over them. The `war`
+  skill is gone: the document onboards itself, and `war --help` covers the CLI. The old `war-grill` fork is removed.
+
 ## [1.0.0-alpha.21] — 2026-12-24
 
 alpha.21 strengthens what stays true of agentic work whatever the model, instead of steps a harness will automate.
