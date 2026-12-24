@@ -175,7 +175,7 @@ run = ["cargo test --workspace"]
 - `timeout` in `[start]` or `[done]` is how long each `run`, `bench` and `prove.cmd` command of that phase, and the blind verifier's run (§4.4.1), may take. It is a duration (`"90s"`, `"20m"`, `"2h"`) or whole seconds, at most 7 days; anything else is refused when the header is read.
 - Past it, the command or verifier is stopped, and its conditions are UNKNOWN (§4.1).
 - It is not a condition: a `[done]` holding only `timeout` has none (§3.3).
-- Absent, there is no limit: the reference tool picks none, so a command or the verifier runs until it ends, unless `[verify] timeout` (§11) stops the verifier.
+- Absent, the tool's defaults hold: the reference tool has none, so a command runs until it ends, and the verifier until `[verify] timeout` (§11), if set, stops it.
 
 ## 5. Identity
 

@@ -17,8 +17,9 @@ when the user writes them, and a document's `budget` (§12.4).
 - **The tool's own time limits are gone.** The `[run]` 3600 s, `[verify]` 600 s and 30-minute command defaults, and the
   fallbacks behind them, are removed; so is the 60 s limit on `war docs`'s Python helper. Unset, a command, a verifier
   or a run is never stopped. A limit the user set stops it as before: UNKNOWN, with a reply naming the setting that
-  set it (`[done] timeout` in the document, `[verify] timeout in openwarrant.toml`, ...). FORMAT-2.0 §4.8 and §11
-  (informative rows for `[verify]` and `[run]`) now say there is no default. `war init` and `war upgrade` never
+  set it (`[done] timeout` in the document, `[verify] timeout in openwarrant.toml`, ...). FORMAT-2.0 §4.8's example
+  and §11's informative rows for `[verify]` and `[run]` now say there is no default; §4.8's rule ("Absent, the
+  tool's defaults hold") is unchanged. `war init` and `war upgrade` never
   wrote a timeout; they still write none, and a value the user wrote is left alone.
 - **A run's lease lasts as long as its job is alive** (it was its timeout plus 600 s). A run whose job is gone ends
   with the shell lease's own expiry, as before. Replies about a running job with no limit say so instead of "at most".
