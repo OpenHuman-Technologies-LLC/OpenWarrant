@@ -55,6 +55,21 @@ fn main() {
         build_identity::RELEASE_TAG_ENV
     );
     println!("cargo:rerun-if-changed=build.rs");
+    // `work/next` pins the release's install.sh by this checksum. A build
+    // outside the repository (crates.io) has none, and the script then
+    // refuses to install rather than run an unpinned script.
+    let install = dir.join("../../install.sh");
+    watch(&install);
+    let sha = std::fs::read(&install)
+        .map(|b| {
+            use sha2::Digest as _;
+            sha2::Sha256::digest(&b)
+                .iter()
+                .map(|x| format!("{x:02x}"))
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    println!("cargo:rustc-env=OW_INSTALL_SHA256={sha}");
     println!("cargo:rerun-if-changed=src/build_identity.rs");
 
     let facts = build_identity::gather(&dir, &version);

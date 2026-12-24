@@ -294,6 +294,7 @@ impl V2Server {
             distinct: p.distinct,
             worktree: None,
             release: false,
+            objective: false,
         };
         self.answer(&Verb::New(a), p.json)
     }

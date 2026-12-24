@@ -545,7 +545,14 @@ fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
         brief,
         format!(
             "OpenWarrant: this session holds {id}: Refresh expired tokens ({rel})\n\
-             context: src/a.txt\nMARKER-BODY why it matters.\n"
+             context: src/a.txt\n{}## Progress\nMARKER-BODY why it matters.\n",
+            // The skeleton `war new` writes, its empty sections left out.
+            openwarrant_doc::next::SKELETON
+                .split("\n\n## ")
+                .next()
+                .unwrap()
+                .to_owned()
+                + "\n\n"
         )
     );
     // Refusals: another session, open work nobody took, and closed work
@@ -575,7 +582,9 @@ fn a_long_brief_is_cut_at_a_line_and_says_where_the_rest_is() {
     let text = std::fs::read_to_string(&path).unwrap();
     let line = "A line of a long plan, which no session start needs whole.\n";
     std::fs::write(&path, format!("{text}{}", line.repeat(200))).unwrap();
-    for budget in [brief::BUDGET, 300] {
+    // 400: past the header line and the skeleton's two lines, so the cut
+    // falls inside the plan.
+    for budget in [brief::BUDGET, 400] {
         let brief = brief::held(&repo, &me, budget);
         assert!(brief.len() <= budget, "{} > {budget}", brief.len());
         assert!(

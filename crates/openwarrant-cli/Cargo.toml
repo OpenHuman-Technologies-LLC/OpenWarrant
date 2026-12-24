@@ -96,6 +96,10 @@ ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
 # Nayuki's reference encoder: MIT, no dependencies.
 qrcodegen = "=1.8.0"
 
+[build-dependencies]
+# build.rs: the checksum `work/next` pins install.sh by.
+sha2 = { workspace = true }
+
 [features]
 # `war schemas`: the JSON Schema pack, generated from the record types.
 # Off in the shipped binary; `cargo xtask gate` builds it on.

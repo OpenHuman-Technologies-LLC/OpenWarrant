@@ -64,6 +64,13 @@ budget = 550
 # new (OW-878E): which files `war check` leaves out of stale references
 budget = 120
 
+["crates/openwarrant-doc/src/next.rs"]
+# new 2026-12-24: the arrival read (alpha.22): `war next` and `war take` over
+# the committed `work/next` script, the skeleton `war new` writes, finishing
+# by a claim of done under `## Progress`, and `war ls`'s marks; its own module
+# so verbs.rs keeps its budget
+budget = 330
+
 ["crates/openwarrant-doc/src/limits.rs"]
 # new: the limits check at `war done`, moved out of verbs.rs, with the paths
 # another document's commits brought in left out (Argos 0.8 trial 4)
