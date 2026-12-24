@@ -394,6 +394,8 @@ pub fn packet(
             one_line(&r.detail, 160)
         );
     }
+    // As every view shows it: the skeleton's empty sections left out.
+    let doc = crate::next::shown(doc);
     let _ = write!(p, "\n## The document ({rel})\n\n{doc}");
     if !doc.ends_with('\n') {
         p.push('\n');

@@ -14,9 +14,10 @@
 
 use crate::lease::{self, Session};
 use crate::record::{Event, Recorded};
-use crate::verbs::{Reply, TAKE_HEAD, refused, repeat, who};
+use crate::verbs::{Reply, TAKE_HEAD, refused, who};
 use crate::work::{Open, Repo};
 use crate::{Doc, Refusal};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -84,9 +85,37 @@ pub fn run(repo: &Repo, args: &[&str], env: &[(&str, String)]) -> Result<String,
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The key under which [`repeat`] remembers a work file a session was shown.
+/// The key under which [`crate::verbs::repeat`] remembers a work file a session was shown.
 fn key(rel: &str) -> String {
     format!("doc {rel}")
+}
+
+/// Whether `war next` showed `me` the work file `rel` as it now reads,
+/// kept in [`crate::verbs::repeat`]'s file. `record` notes it; otherwise the note is
+/// consumed, so only the first `war take` after `war next` is shortened and
+/// a later one reprints. `repeat` itself still governs a repeated take.
+fn noted(repo: &Repo, me: &Session, rel: &str, text: &str, record: bool) -> bool {
+    let Some(path) = crate::verbs::seen_path(repo, me) else {
+        return false;
+    };
+    let digest = crate::record::hex(&Sha256::digest(text.as_bytes()));
+    let (prefix, old) = (
+        format!("{}\t", key(rel)),
+        std::fs::read_to_string(&path).unwrap_or_default(),
+    );
+    let line = format!("{prefix}{}", &digest[..8]);
+    let hit = old.lines().any(|l| l == line);
+    let mut kept: Vec<&str> = old.lines().filter(|l| !l.starts_with(&prefix)).collect();
+    if record {
+        kept.push(&line);
+    }
+    if record || hit {
+        let _ = std::fs::write(
+            &path,
+            kept.iter().map(|l| format!("{l}\n")).collect::<String>(),
+        );
+    }
+    hit
 }
 
 /// `war next`: the arrival read, with who has taken what, the work this
@@ -120,7 +149,7 @@ pub fn next(repo: &Repo, me: &Session, full: bool) -> Reply {
             .find_map(|l| l.strip_prefix("== ").filter(|_| l.starts_with(&prefix)))
             && let Ok(t) = std::fs::read_to_string(repo.root.join(rel))
         {
-            let _ = repeat(repo, me, &key(rel), &t, false);
+            noted(repo, me, rel, &t, true);
         }
         Ok(Reply::ok(None, text))
     };
@@ -134,8 +163,7 @@ pub fn next(repo: &Repo, me: &Session, full: bool) -> Reply {
 pub fn task(repo: &Repo, me: &Session, rel: &str) -> Option<String> {
     let file = std::fs::read_to_string(repo.root.join(rel)).ok()?;
     let text = run(repo, &["--doc", rel], &[]).ok()?;
-    let seen = repeat(repo, me, &key(rel), &file, false);
-    if seen.starts_with("unchanged") {
+    if noted(repo, me, rel, &file, false) {
         return Some(format!(
             "(its spec sections and {rel} are as `war next` printed them; `war take` again reprints)\n"
         ));

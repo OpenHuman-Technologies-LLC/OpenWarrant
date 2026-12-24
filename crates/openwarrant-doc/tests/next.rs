@@ -234,6 +234,9 @@ fn take_right_after_next_says_so_in_one_line_and_again_reprints() {
         !t.contains("This file is the whole handoff"),
         "printed again:\n{t}"
     );
+    // Once: the next take prints the document, as the line says.
+    let t = verbs::take(&repo, &a, &me, None).text;
+    assert!(t.contains("This file is the whole handoff"), "{t}");
     // Refused: a session that was shown nothing gets the document whole.
     let b = id(&new(&repo, &me, "Write the user guide", "true", false));
     let t = verbs::take(&repo, &b, &session("c"), None).text;

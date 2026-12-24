@@ -43,11 +43,17 @@ restore
 printf '\nA planted sentence — with an em-dash.\n' >> plugins/openwarrant-skills/skills/war-grill/SKILL.md
 # xtask is built apart from ./target/debug and run as a copy (battery_tool,
 # lib.sh; t-d052); it reads plugins/openwarrant-skills/skills/ from this tree.
+# The 1.x view puts xtask/src/main.rs back at the bytes OW-WAR-0060 pins
+# (as-1x.py view --pins), which predate the skills plugin, so the check is
+# built from the newest commit the view did not make, then the pin restored.
+SKILLS_SRC=$(git log --format='%H %an' | awk '$2 != "as-1x" && $2 != "views-local" { print $1; exit }')
+git show "$SKILLS_SRC:xtask/src/main.rs" >xtask/src/main.rs
 if battery_tool "$SKILLS_TMP" xtask -p xtask; then
     SKILLS_OUT=$("$SKILLS_TMP/xtask" skills 2>&1); SKILLS_STATUS=$?
 else
     SKILLS_OUT="xtask did not build (battery_tool)"; SKILLS_STATUS=125
 fi
+git checkout -- xtask/src/main.rs
 git checkout -- plugins/openwarrant-skills/skills/war-grill/SKILL.md
 if [[ $SKILLS_STATUS -ne 0 ]] && grep -q 'em-dash: plugins/openwarrant-skills/skills/war-grill/SKILL.md' <<< "$SKILLS_OUT"; then
     printf 'ok    %-34s rejected by cargo xtask skills (file and line)\n' "an em-dash in a skill"

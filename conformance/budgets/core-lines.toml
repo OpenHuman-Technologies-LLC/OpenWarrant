@@ -77,8 +77,9 @@ budget = 120
 # new 2026-12-24: the arrival read (alpha.22): `war next` and `war take` over
 # the committed `work/next` script, the skeleton `war new` writes, finishing
 # by a claim of done under `## Progress`, `war ls`'s marks, and the one order
-# every view lists work in; its own module so verbs.rs keeps its budget
-budget = 360
+# every view lists work in, and the note that spares one `war take` after
+# `war next`; its own module so verbs.rs keeps its budget
+budget = 380
 
 ["crates/openwarrant-doc/src/limits.rs"]
 # new: the limits check at `war done`, moved out of verbs.rs, with the paths
