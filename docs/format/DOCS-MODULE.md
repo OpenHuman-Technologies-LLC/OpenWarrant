@@ -33,7 +33,7 @@ A marker is a line of its own, outside code fences. Everything between it and `<
 <!-- /ow:gen -->
 ```
 
-- **`run`**: a command's stdout, as markdown. A nonzero exit fails. Past the timeout it is UNKNOWN: 30 minutes, or `[docs] timeout` in `openwarrant.toml` (FORMAT-2.0 §4.8).
+- **`run`**: a command's stdout, as markdown. A nonzero exit fails. Past the timeout it is UNKNOWN: `[docs] timeout` in `openwarrant.toml` (FORMAT-2.0 §4.8), when the user sets one; absent, there is no limit.
 - **`include`**: the text under one heading of a tracked file, without the heading. An include of an include is refused.
 - **`extract`**: a declaration and its doc comment, or a file's public items as a list. A target that is gone fails. A missing toolchain is UNKNOWN.
 

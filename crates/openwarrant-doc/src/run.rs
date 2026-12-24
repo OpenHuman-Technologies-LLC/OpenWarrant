@@ -22,8 +22,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use toml::Table;
 
-/// How long a run may work before its process group is killed.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3600);
 /// What `war run` says when no harness can be named.
 pub const NONE: &str = "no runner: set [run] argv in openwarrant.toml";
 /// The run's own last words kept in its report.
@@ -48,14 +46,10 @@ pub fn config(table: &Table) -> Result<Config, String> {
         }
         t.insert("argv".into(), argv.into());
     }
-    let timed = run.get("timeout").is_some();
     let wrapped: Table = [("verify".to_owned(), run)].into_iter().collect();
     let mut c = verify::config(&wrapped)
         .ok_or(NONE)?
         .map_err(|e| e.replacen("[verify]", "[run]", 1))?;
-    if !timed {
-        c.timeout = DEFAULT_TIMEOUT;
-    }
     c.budget = BUDGET.into();
     Ok(c)
 }
@@ -202,16 +196,24 @@ pub fn run(repo: &Repo, target: &str) -> Reply {
                 Err(_) => place.display().to_string(),
             };
             let (secs, limit) = crate::job::live(&repo.git, &parts).unwrap_or_default();
-            let rest = limit.saturating_sub(secs).max(1);
-            Reply::ok(
-                Some(&id),
-                format!(
-                    "{id} running in {shown} as {}, {secs}s of at most {limit}s ({})\n\
-                     `war run {id} --wait {rest}` waits for the rest; give that command {rest}s or \
-                     more. Your next war command says when it ends.\n",
-                    me.id, cfg.budget
+            let text = match limit {
+                Some(limit) => {
+                    let rest = limit.saturating_sub(secs).max(1);
+                    format!(
+                        "{id} running in {shown} as {}, {secs}s of at most {limit}s ({})\n\
+                         `war run {id} --wait {rest}` waits for the rest; give that command {rest}s or \
+                         more. Your next war command says when it ends.\n",
+                        me.id, cfg.budget
+                    )
+                }
+                None => format!(
+                    "{id} running in {shown} as {}, {secs}s, with no time limit set\n\
+                     `war run {id} --wait <seconds>` waits that long; give that command as many \
+                     seconds or more. Your next war command says when it ends.\n",
+                    me.id
                 ),
-            )
+            };
+            Reply::ok(Some(&id), text)
         }
     }
 }
@@ -230,10 +232,9 @@ fn begin(repo: &Repo, id: &str, cfg: &Config, start: crate::job::Starter) -> Res
     if taken.code != 0 {
         return Err(taken);
     }
-    let until = lease::now() + cfg.timeout.as_secs() + 600;
-    let held = lease::extend(&repo.git, id, &me, until)
-        .and_then(|()| lease::lease(&repo.git, id))
-        .map(|l| l.map(|(l, _)| l.worktree));
+    // The lease outlasts the shell's half hour exactly as long as the run's
+    // job is alive ([`lease::lease`]): no time is picked for it here.
+    let held = lease::lease(&repo.git, id).map(|l| l.map(|(l, _)| l.worktree));
     let lost = || Reply::not(1, "run.lost", Some(id), format!("run.lost: {id}"));
     let wt = match held {
         Ok(Some(wt)) => wt,
@@ -242,7 +243,7 @@ fn begin(repo: &Repo, id: &str, cfg: &Config, start: crate::job::Starter) -> Res
     };
     let text = prompt(id, &taken.text);
     let job = serde_json::json!({
-        "kind": "run", "argv": cfg.argv, "timeout": cfg.timeout.as_secs(), "id": id,
+        "kind": "run", "argv": cfg.argv, "timeout": cfg.timeout.map(|t| t.as_secs()), "id": id,
         "sid": me.id, "root": wt.to_string_lossy(), "budget": cfg.budget,
     });
     let files = [("packet", text.as_str())];
@@ -303,7 +304,7 @@ pub fn work(git: &Git, job: &serde_json::Value, prompt: &str) -> Result<String, 
         .iter()
         .filter_map(|a| a.as_str().map(str::to_owned))
         .collect();
-    let timeout = Duration::from_secs(job["timeout"].as_u64().unwrap_or(3600));
+    let timeout = job["timeout"].as_u64().map(Duration::from_secs);
     let budget = job["budget"].as_str().unwrap_or(BUDGET).to_owned();
     let cfg = Config {
         argv,
@@ -315,7 +316,7 @@ pub fn work(git: &Git, job: &serde_json::Value, prompt: &str) -> Result<String, 
         Ok((_, code, out, err)) if out.trim().is_empty() => (format!("exit {code}"), err),
         Ok((_, code, out, _)) => (format!("exit {code}"), out),
         Err(why) if why.ends_with(&cfg.budget) => {
-            let secs = timeout.as_secs();
+            let secs = timeout.map_or(0, |t| t.as_secs());
             let stopped = format!("stopped at {secs}s: its budget, {}", cfg.budget);
             (stopped, String::new())
         }
@@ -363,7 +364,10 @@ mod tests {
                 "x/y#high"
             ]
         );
-        assert_eq!(c.timeout, DEFAULT_TIMEOUT);
+        assert_eq!(
+            c.timeout, None,
+            "[verify] timeout = 50 bounds the verifier, not a run, and no default stands in"
+        );
         let c = config(&table("[verify]\nargv = [\"claude\", \"-p\"]\n")).unwrap();
         assert_eq!(c.argv[..3], ["claude", "-p", "--permission-mode"]);
         assert!(!c.argv.iter().any(|a| a == "--model"));
@@ -376,10 +380,12 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(c.argv, ["./go.sh"]);
-        assert_eq!(c.timeout, Duration::from_secs(9));
+        assert_eq!(c.timeout, Some(Duration::from_secs(9)));
+        assert_eq!(c.budget, BUDGET, "a set timeout names its setting");
         assert_eq!(
             config(&table("[run]\nargv = [\"x\"]\n")).unwrap().timeout,
-            DEFAULT_TIMEOUT
+            None,
+            "an unset [run] timeout is no limit"
         );
         assert_eq!(config(&table("")).unwrap_err(), NONE);
         assert_eq!(

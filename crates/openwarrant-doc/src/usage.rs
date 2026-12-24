@@ -49,6 +49,9 @@ pub struct Totals {
     pub minutes: u64,
     /// What `spent` leaves out, as the line says it; empty when nothing.
     pub missing: &'static str,
+    /// The blind verifier's part of `spent`, apart (alpha.21: the verifier
+    /// is a setting, and what it costs is counted, not assumed).
+    pub verifier: Option<Spent>,
 }
 
 fn add(a: Option<Spent>, b: Spent) -> Option<Spent> {
@@ -129,6 +132,7 @@ pub fn totals(repo: &Repo, id: &str, events: &[Recorded]) -> Option<Totals> {
         spent,
         minutes: lease::now().saturating_sub(since) / 60,
         missing,
+        verifier,
     })
 }
 
@@ -268,6 +272,9 @@ impl Budget {
 pub fn line(t: &Totals, budget: Option<&Budget>) -> Option<String> {
     let s = t.spent?;
     let mut l = format!("usage{}: {} tokens", t.missing, count(s.tokens as f64));
+    if let Some(v) = t.verifier.filter(|v| v.tokens > 0 && t.missing.is_empty()) {
+        let _ = write!(l, " (verifier {})", count(v.tokens as f64));
+    }
     if let Some(c) = s.cost_usd {
         let _ = write!(l, ", ${c:.2}");
     }
@@ -276,6 +283,17 @@ pub fn line(t: &Totals, budget: Option<&Budget>) -> Option<String> {
         let _ = write!(l, " (budget {b})");
     }
     Some(l)
+}
+
+/// The verifier's part, for the closing event's `ext.usage.verifier:` line
+/// (§13): `tokens=N`, and `cost_usd=X` where it said.
+pub fn verifier_value(t: &Totals) -> Option<String> {
+    let v = t.verifier?;
+    let mut s = format!("tokens={}", v.tokens);
+    if let Some(c) = v.cost_usd {
+        let _ = write!(s, " cost_usd={c:.4}");
+    }
+    Some(s)
 }
 
 /// The closing event's `usage:` value (§8.2).
@@ -301,7 +319,30 @@ mod tests {
             }),
             minutes: 14,
             missing,
+            verifier: None,
         }
+    }
+
+    #[test]
+    fn the_verifier_is_counted_apart_and_only_when_the_whole_is_known() {
+        let mut whole = t(Some(182_000), None, "");
+        whole.verifier = Some(Spent {
+            tokens: 40_000,
+            cost_usd: None,
+        });
+        assert_eq!(
+            line(&whole, None).unwrap(),
+            "usage: 182k tokens (verifier 40k), 14m"
+        );
+        assert_eq!(verifier_value(&whole).unwrap(), "tokens=40000");
+        // The refusal: a part of an unknown whole is not shown as a part.
+        let mut part = t(Some(40_000), None, " (verifier only)");
+        part.verifier = whole.verifier;
+        assert_eq!(
+            line(&part, None).unwrap(),
+            "usage (verifier only): 40k tokens, 14m"
+        );
+        assert_eq!(verifier_value(&t(Some(5), None, "")), None);
     }
     fn budget(h: &str) -> Budget {
         let d = Doc::parse(&format!("+++\nbudget = {h}\n+++\n")).unwrap();

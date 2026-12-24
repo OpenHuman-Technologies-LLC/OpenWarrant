@@ -4,7 +4,9 @@
 //! says. The worker never supplies the verdict.
 //!
 //! - **Configuration** is `openwarrant.toml [verify] argv = [...]`, with an
-//!   optional `timeout` in seconds ([`DEFAULT_TIMEOUT`]). Unset, every such
+//!   optional `timeout` in seconds, which only the user sets: this tool picks
+//!   none, and without one the verifier runs as long as it runs. Unset
+//!   `argv`, every such
 //!   condition is UNKNOWN with [`NONE`]. `war init --format 2` and
 //!   `war upgrade` write [`detect`]'s default when a harness CLI is on PATH.
 //! - **Isolation**: the verifier runs in a throwaway detached worktree of the
@@ -34,10 +36,30 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use toml::{Table, Value};
 
-/// How long the verifier may run when `[verify] timeout` is unset.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 /// The one line an `agent` claim or review gets when nothing is configured.
 pub const NONE: &str = "no verifier: set [verify] argv in openwarrant.toml";
+/// The one line an `agent` claim or review gets when the owner turned the
+/// verifier off (alpha.21: the verifier is a setting whose cost is counted).
+pub const OFF: &str = "verifier off ([verify] enabled = false in openwarrant.toml): no agent claim is judged; a cmd claim or a run command still decides";
+
+/// `[verify] enabled = false`: the owner runs without the blind verifier.
+/// `agent` claims and reviews are UNKNOWN, the plan review does not run, and
+/// a weakened acceptance check is recorded and named instead of reviewed.
+pub fn off(table: &Table) -> bool {
+    table
+        .get("verify")
+        .and_then(|v| v.get("enabled"))
+        .and_then(Value::as_bool)
+        == Some(false)
+}
+
+/// [`config`], unless the verifier is [`off`]: then the reason.
+pub fn active(table: &Table) -> Option<Result<Config, String>> {
+    if off(table) {
+        return Some(Err(OFF.into()));
+    }
+    config(table)
+}
 /// Bytes of diff the packet carries before it says it was capped.
 pub const DIFF_CAP: usize = 48 * 1024;
 /// Characters of a verdict's reason kept in the record and the reply.
@@ -54,7 +76,9 @@ const STDOUT_CAP: usize = 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub argv: Vec<String>,
-    pub timeout: Duration,
+    /// How long the verifier may run; None is no limit. This tool picks none:
+    /// only a user's `[verify] timeout` (or a document's `timeout`) bounds it.
+    pub timeout: Option<Duration>,
     /// The setting `timeout` comes from, named when it runs out: the user's
     /// budget, which only the user raises.
     pub budget: String,
@@ -81,8 +105,8 @@ pub fn config(table: &Table) -> Option<Result<Config, String>> {
         _ => return bad("argv must be a non-empty list of strings"),
     };
     let timeout = match t.get("timeout") {
-        None => DEFAULT_TIMEOUT,
-        Some(Value::Integer(s)) if *s > 0 => Duration::from_secs(*s as u64),
+        None => None,
+        Some(Value::Integer(s)) if *s > 0 => Some(Duration::from_secs(*s as u64)),
         Some(_) => return bad("timeout must be a whole number of seconds"),
     };
     Some(Ok(Config {
@@ -760,7 +784,7 @@ pub(crate) fn spawn(
     };
     let out = collect(Box::new(child.stdout.take().expect("piped")), STDOUT_CAP);
     let err = collect(Box::new(child.stderr.take().expect("piped")), 8192);
-    let deadline = Instant::now() + cfg.timeout;
+    let deadline = cfg.timeout.map(|t| Instant::now() + t);
     let mut nap = Duration::from_millis(5);
     let status = loop {
         match child.try_wait() {
@@ -768,7 +792,9 @@ pub(crate) fn spawn(
             Ok(None) => {}
             Err(e) => return Err(format!("verifier: could not wait: {e}")),
         }
-        if Instant::now() >= deadline {
+        if let (Some(at), Some(t)) = (deadline, cfg.timeout)
+            && Instant::now() >= at
+        {
             let _ = Command::new("kill")
                 .args(["-KILL", "--", &format!("-{}", child.id())])
                 .status();
@@ -776,7 +802,7 @@ pub(crate) fn spawn(
             let _ = child.wait();
             return Err(format!(
                 "verifier gave no verdict within {}s: its budget, {}",
-                cfg.timeout.as_secs(),
+                t.as_secs(),
                 cfg.budget
             ));
         }
@@ -851,9 +877,9 @@ mod tests {
         let c = config(&t("[verify]\nargv = [\"v\", \"-x\"]\ntimeout = 7\n"))
             .unwrap()
             .unwrap();
-        assert_eq!((c.argv.len(), c.timeout), (2, Duration::from_secs(7)));
+        assert_eq!((c.argv.len(), c.timeout), (2, Some(Duration::from_secs(7))));
         let d = config(&t("[verify]\nargv = [\"v\"]\n")).unwrap().unwrap();
-        assert_eq!(d.timeout, DEFAULT_TIMEOUT);
+        assert_eq!(d.timeout, None, "no timeout is picked for the user");
         assert!(config(&t("[verify]\nargv = []\n")).unwrap().is_err());
         assert!(
             config(&t("[verify]\nargv = [\"v\", 3]\n"))

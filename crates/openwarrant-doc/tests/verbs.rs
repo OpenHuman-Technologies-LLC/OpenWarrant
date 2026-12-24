@@ -990,3 +990,116 @@ fn an_unknown_plan_review_opens_nothing_and_it_can_be_turned_off() {
     assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
     assert_eq!(calls(&ctl), 0, "[plan] review = false: no verifier run");
 }
+
+// ── bounds are the user's (owner decision, 2026-12-24) ─────────────────────
+
+/// `openwarrant.toml` with `extra` appended.
+fn append_config(repo: &Repo, extra: &str) {
+    let path = repo.root.join("openwarrant.toml");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(extra);
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn a_bound_moved_while_the_work_ran_is_recorded_and_named() {
+    let (_s, repo) = repo();
+    let me = session("perf");
+    let id = id_of(&new(
+        &repo,
+        &me,
+        "Moves a bound",
+        &["src/**", "openwarrant.toml"],
+        &["true"],
+    ));
+    append_config(
+        &repo,
+        "\n[run]\ntimeout = 7200\n\n[limits]\ndeny = [\"Cargo.lock\"]\n",
+    );
+    let r = verbs::done(&repo, Some(&id), &me);
+    assert_eq!((r.code, r.rule.as_deref()), (0, None), "{}", r.text);
+    let want = "config changed: [run] timeout unset → 7200; [limits] deny +\"Cargo.lock\"\n";
+    assert!(r.text.contains(want), "{}", r.text);
+    let log = verbs::log(&repo, std::slice::from_ref(&id)).text;
+    assert!(
+        log.contains(
+            "ext.config.changed: [run] timeout unset → 7200; [limits] deny +\"Cargo.lock\""
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_bound_left_alone_says_nothing() {
+    let (_s, repo) = repo();
+    let me = session("perf");
+    let id = id_of(&new(&repo, &me, "Leaves bounds", &["src/**"], &["true"]));
+    std::fs::write(repo.root.join("src/b.txt"), "b\n").unwrap();
+    // A key that is not a bound changes: still no line.
+    append_config(&repo, "\n[notes]\nx = 1\n");
+    let r = verbs::done(&repo, Some(&id), &me);
+    assert_eq!((r.code, r.rule.as_deref()), (0, None), "{}", r.text);
+    assert!(!r.text.contains("config changed"), "{}", r.text);
+    let log = verbs::log(&repo, std::slice::from_ref(&id)).text;
+    assert!(!log.contains("ext.config.changed"), "{log}");
+}
+
+fn alive(dir: &Path) -> std::io::Result<()> {
+    std::fs::write(dir.join("pid"), std::process::id().to_string())
+}
+
+#[test]
+fn a_runs_lease_lasts_while_its_job_does_and_no_longer() {
+    use openwarrant_doc::{job, lease};
+    let (_s, repo) = repo();
+    let id = "OW-AAAA";
+    let base = repo.git.resolve("HEAD").unwrap().unwrap();
+    let me = session(&format!("run-{id}"));
+    lease::take(&repo.git, id, &base, &me, &repo.root).unwrap();
+    assert!(lease::held(&repo.git, id).unwrap(), "taken now");
+    // The shell lease's own expiry has long passed.
+    let path = repo.git.local_dir("leases").unwrap().join(id);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let old: String = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("expires=") {
+                "expires=1"
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&path, old + "\n").unwrap();
+    assert!(
+        !lease::held(&repo.git, id).unwrap(),
+        "no job: the shell lease's expiry ends it"
+    );
+    // Its job is alive: held, however long it has run.
+    let job_json = serde_json::json!({"kind": "run", "timeout": null});
+    job::detach(&repo.git, &[id, "run"], id, &job_json, &[], alive).unwrap();
+    assert!(lease::held(&repo.git, id).unwrap(), "its job is running");
+    // Not every expired shell lease: another session's stays ended.
+    let other = "OW-BBBB";
+    lease::take(&repo.git, other, &base, &session("someone"), &repo.root).unwrap();
+    let p2 = repo.git.local_dir("leases").unwrap().join(other);
+    let t2 = std::fs::read_to_string(&p2).unwrap();
+    let t2 = t2
+        .lines()
+        .map(|l| {
+            if l.starts_with("expires=") {
+                "expires=1"
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&p2, t2 + "\n").unwrap();
+    job::detach(&repo.git, &[other, "run"], other, &job_json, &[], alive).unwrap();
+    assert!(
+        !lease::held(&repo.git, other).unwrap(),
+        "a job alone holds only a run's own lease"
+    );
+}

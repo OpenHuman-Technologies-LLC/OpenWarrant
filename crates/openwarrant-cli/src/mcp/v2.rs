@@ -293,6 +293,7 @@ impl V2Server {
             open: p.open,
             distinct: p.distinct,
             worktree: None,
+            release: false,
         };
         self.answer(&Verb::New(a), p.json)
     }

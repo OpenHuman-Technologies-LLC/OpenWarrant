@@ -52,8 +52,13 @@ fn now() -> u64 {
 /// it), whose claims, how many. Not the packet: its command results carry
 /// timings that differ from one call to the next.
 fn key(cfg: &Config, tree: &str, label: &str, n: usize) -> String {
-    let (argv, secs) = (cfg.argv.join("\0"), cfg.timeout.as_secs().to_string());
+    let (argv, secs) = (cfg.argv.join("\0"), secs_key(cfg.timeout));
     hash(&[&argv, tree, label, &n.to_string(), &secs])
+}
+
+/// A timeout as it keys a job: its seconds, or `none` for no limit.
+fn secs_key(limit: Option<Duration>) -> String {
+    limit.map_or_else(|| "none".to_owned(), |t| t.as_secs().to_string())
 }
 
 fn hash(parts: &[&str]) -> String {
@@ -161,7 +166,7 @@ pub fn judge(
         return inline();
     };
     let job = serde_json::json!({
-        "kind": "verify", "argv": cfg.argv, "timeout": cfg.timeout.as_secs(), "tree": tree, "n": n,
+        "kind": "verify", "argv": cfg.argv, "timeout": cfg.timeout.map(|t| t.as_secs()), "tree": tree, "n": n,
         "budget": cfg.budget,
     });
     let files = [("packet", packet)];
@@ -195,7 +200,7 @@ pub fn commands(
     ground: Option<&crate::eval::Ground>,
     root: &Path,
     cmds: &[&str],
-    limit: Duration,
+    limit: Option<Duration>,
 ) -> Option<Vec<Exit>> {
     let at = ground.and_then(|g| Some((g.git, g.tree?, g.verify?)));
     let Some((git, tree, v, start)) = at.and_then(|(g, t, v)| Some((g, t, v, v.start?))) else {
@@ -206,12 +211,12 @@ pub fn commands(
         return Some(cmds.iter().map(timed).collect());
     };
     let (label, deadline) = (v.id.as_str(), v.deadline);
-    let secs = limit.as_secs();
+    let secs = secs_key(limit);
     let job = serde_json::json!({
-        "kind": "commands", "cmds": cmds, "timeout": secs, "tree": tree,
+        "kind": "commands", "cmds": cmds, "timeout": limit.map(|t| t.as_secs()), "tree": tree,
         "root": root.to_string_lossy(),
     });
-    let k = hash(&[&cmds.join("\0"), tree, label, &secs.to_string(), "commands"]);
+    let k = hash(&[&cmds.join("\0"), tree, label, &secs, "commands"]);
     let all = |why: String| Some(cmds.iter().map(|_| Err(why.clone())).collect());
     match attend(git, &k, label, &job, &[], start, deadline)? {
         Err(why) => all(why.map_or_else(
@@ -392,6 +397,40 @@ fn make(
     start(dir)
 }
 
+/// Start the detached job keyed by `parts` unless it is running, stopping
+/// what it supersedes for `label` (an acceptance observation of an older
+/// head); not waited on.
+pub fn supersede(
+    git: &Git,
+    parts: &[&str],
+    label: &str,
+    job: &serde_json::Value,
+    start: Starter,
+) -> Result<(), String> {
+    let dir = git.local_dir(DIR).map_err(|r| r.detail)?.join(hash(parts));
+    if dir.join("result").exists() || running(&dir) {
+        return Ok(());
+    }
+    stop_others(git, label, job, &dir);
+    make(&dir, label, job, &[], start).map_err(|e| e.to_string())
+}
+
+/// Start or join the job keyed by `parts` and wait for its result until
+/// `deadline`; None while it runs.
+pub fn observe(
+    git: &Git,
+    parts: &[&str],
+    label: &str,
+    job: &serde_json::Value,
+    start: Starter,
+    deadline: Instant,
+) -> Option<Result<String, String>> {
+    Some(
+        attend(git, &hash(parts), label, job, &[], start, deadline)?
+            .map_err(|e| e.unwrap_or("could not start its job").to_owned()),
+    )
+}
+
 /// Starts the detached job keyed by `parts` (`war run`'s), unless one is still
 /// running; it is not waited on.
 pub fn detach(
@@ -410,8 +449,8 @@ pub fn detach(
 }
 
 /// The detached job keyed by `parts`: how long it has run and the most it
-/// may, while it runs; None when it is not running.
-pub fn live(git: &Git, parts: &[&str]) -> Option<(u64, u64)> {
+/// may (None: no limit is set), while it runs; None when it is not running.
+pub fn live(git: &Git, parts: &[&str]) -> Option<(u64, Option<u64>)> {
     let dir = git.local_dir(DIR).ok()?.join(hash(parts));
     let started = read(&dir, "started")?.trim().parse::<u64>().ok()?;
     (!dir.join("result").exists() && running(&dir))
@@ -463,18 +502,34 @@ pub fn verifying(
         "the last FAIL's reproducer has run"
     } else if running(crate::eval::RUNNING) {
         "the blind verifier has run"
+    } else if running(crate::accept::RUNNING) {
+        "the acceptance checks have run"
     } else {
         return None;
     };
-    let (secs, limit) = running_for(git, id).unwrap_or_default();
-    let rest = limit.saturating_sub(secs).max(1);
+    let label = if running(crate::accept::RUNNING) {
+        crate::accept::LABEL
+    } else {
+        id
+    };
+    let (secs, limit) = running_for(git, label).unwrap_or_default();
     // The caller sets how long it waits (freehand's model-set timeouts): the
     // time left is the fact it sets it by (Argos 0.8 trial 6: `war done`
-    // asked 127 times, each step re-reading the whole session).
-    let mut text = format!(
-        "done.verifying: {id}: {what} {secs}s of at most {limit}s and carries on without you.\n\
-         `war done {id} --wait {rest}` waits for the rest; give that command {rest}s or more.\n"
-    );
+    // asked 127 times, each step re-reading the whole session). With no
+    // limit set there is none to say.
+    let mut text = match limit {
+        Some(limit) => {
+            let rest = limit.saturating_sub(secs).max(1);
+            format!(
+                "done.verifying: {id}: {what} {secs}s of at most {limit}s and carries on without you.\n\
+                 `war done {id} --wait {rest}` waits for the rest; give that command {rest}s or more.\n"
+            )
+        }
+        None => format!(
+            "done.verifying: {id}: {what} {secs}s, with no time limit set, and carries on without you.\n\
+             `war done {id} --wait <seconds>` waits that long; give that command as many seconds or more.\n"
+        ),
+    };
     if stopped(id) {
         text.push_str("the job judging this document's previous tree was stopped\n");
     }
@@ -483,8 +538,8 @@ pub fn verifying(
 }
 
 /// How long the job for `label` has run, in seconds, and the most it may
-/// run, when one is running.
-pub fn running_for(git: &Git, label: &str) -> Option<(u64, u64)> {
+/// run (None: no limit is set), when one is running.
+pub fn running_for(git: &Git, label: &str) -> Option<(u64, Option<u64>)> {
     jobs(git)
         .into_iter()
         .filter(|d| read(d, "label").as_deref() == Some(label) && running(d))
@@ -495,11 +550,12 @@ pub fn running_for(git: &Git, label: &str) -> Option<(u64, u64)> {
         .max_by_key(|(s, _)| *s)
 }
 
-/// The most a job may run: its timeout, once per command for `commands`.
-fn limit_of(dir: &Path) -> u64 {
+/// The most a job may run: its timeout, once per command for `commands`;
+/// None when the user set none.
+fn limit_of(dir: &Path) -> Option<u64> {
     let v = job_of(dir);
-    let each = v["timeout"].as_u64().unwrap_or(0);
-    each * v["cmds"].as_array().map_or(1, |c| c.len().max(1) as u64)
+    let each = v["timeout"].as_u64()?;
+    Some(each * v["cmds"].as_array().map_or(1, |c| c.len().max(1) as u64))
 }
 
 fn jobs(git: &Git) -> Vec<PathBuf> {
@@ -552,6 +608,10 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
         let ended = crate::run::work(git, &job, &read(dir, "packet").unwrap_or_default())?;
         return write(dir, "result", &ended).map_err(|e| e.to_string());
     }
+    if job["kind"] == "accept" {
+        let oid = crate::accept::run_job(git, &job)?;
+        return write(dir, "result", &oid).map_err(|e| e.to_string());
+    }
     let argv: Vec<String> = job["argv"]
         .as_array()
         .ok_or("no argv")?
@@ -560,7 +620,7 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
         .collect();
     let cfg = Config {
         argv,
-        timeout: Duration::from_secs(job["timeout"].as_u64().unwrap_or(600)),
+        timeout: job["timeout"].as_u64().map(Duration::from_secs),
         budget: job["budget"].as_str().unwrap_or(verify::BUDGET).to_owned(),
     };
     let n = job["n"].as_u64().unwrap_or(0) as usize;
@@ -574,7 +634,7 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
 /// timeout; then whether the tree is still the one they ran over.
 fn run_commands(dir: &Path, job: &serde_json::Value) -> Result<(), String> {
     let root = Path::new(job["root"].as_str().ok_or("no root")?);
-    let limit = Duration::from_secs(job["timeout"].as_u64().unwrap_or(600));
+    let limit = job["timeout"].as_u64().map(Duration::from_secs);
     let mut ran = vec![];
     for cmd in job["cmds"].as_array().ok_or("no cmds")? {
         let started = Instant::now();
@@ -624,10 +684,19 @@ mod tests {
     fn the_key_follows_what_is_judged() {
         let cfg = Config {
             argv: vec!["v".into()],
-            timeout: Duration::from_secs(1),
+            timeout: Some(Duration::from_secs(1)),
             budget: verify::BUDGET.into(),
         };
         assert_eq!(key(&cfg, "t", "p", 1), key(&cfg, "t", "p", 1));
+        let open = Config {
+            timeout: None,
+            ..cfg.clone()
+        };
+        assert_ne!(
+            key(&cfg, "t", "p", 1),
+            key(&open, "t", "p", 1),
+            "a job under a limit is not the one with none"
+        );
         assert_ne!(key(&cfg, "t", "p", 1), key(&cfg, "t2", "p", 1));
         assert_ne!(key(&cfg, "t", "p", 1), key(&cfg, "t", "p2", 1));
         assert_ne!(key(&cfg, "t", "p", 1), key(&cfg, "t", "p", 2));

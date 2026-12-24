@@ -540,11 +540,32 @@ pub fn lease(git: &Git, id: &str) -> Result<Option<(Lease, Liveness)>, Refusal> 
         return Ok(None);
     };
     match Lease::parse(&text) {
-        Some(l) => Ok(Some((l.clone(), liveness(&l, now())))),
+        Some(l) => {
+            let live = liveness(&l, now());
+            Ok(Some((l.clone(), run_lives(git, id, &l, live))))
+        }
         None => refuse(
             "lease.unreadable",
             format!("the lease on {id} does not parse"),
         ),
+    }
+}
+
+/// A run's lease ([`crate::run`]) lasts as long as the run's job is alive,
+/// whatever time has passed since the shell lease last renewed: the run has
+/// no time limit this tool picked, so none may end its hold. A job that is
+/// gone leaves the shell's own expiry to end it. `live` otherwise.
+fn run_lives(git: &Git, id: &str, lease: &Lease, live: Liveness) -> Liveness {
+    let is_run =
+        lease.session.harness == "shell" && lease.session.id.strip_prefix("run-") == Some(id);
+    if live == Liveness::Dead
+        && is_run
+        && lease.worktree.exists()
+        && crate::job::live(git, &[id, "run"]).is_some()
+    {
+        Liveness::Live
+    } else {
+        live
     }
 }
 
@@ -621,19 +642,6 @@ pub fn take(
     };
     write_lease(git, id, &Lease::of(me, worktree, now()))?;
     Ok(took)
-}
-
-/// Hold `me`'s lease on `id` until `until` (Unix seconds): a run outlasts a
-/// shell lease's half hour.
-pub fn extend(git: &Git, id: &str, me: &Session, until: u64) -> Result<(), Refusal> {
-    let _lock = locked(git, id)?;
-    match lease(git, id)? {
-        Some((mut l, _)) if l.is(me) => {
-            l.expires = until;
-            write_lease(git, id, &l)
-        }
-        _ => refuse("lease.lost", format!("{id} is no longer held by {}", me.id)),
-    }
 }
 
 /// The ids whose live lease `me` holds, sorted: what `war done` with no id

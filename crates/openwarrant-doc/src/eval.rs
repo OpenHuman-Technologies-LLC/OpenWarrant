@@ -24,7 +24,7 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use toml::Value;
 
@@ -102,10 +102,11 @@ type Eval = (Outcome, String, Option<Ran>);
 pub struct Evaluator<'a> {
     /// The work tree's root: commands run here.
     pub root: &'a Path,
-    /// A command still running after this, or after its document's own
-    /// `timeout` (§4.8), is stopped and is UNKNOWN: it gave
-    /// no exit status, so it could not be evaluated (§4.1).
-    pub timeout: Duration,
+    /// A command still running after its document's own `timeout` (§4.8), or
+    /// after this when the caller sets one, is stopped and is UNKNOWN: it gave
+    /// no exit status, so it could not be evaluated (§4.1). None is no limit:
+    /// this tool picks none.
+    pub timeout: Option<Duration>,
     /// The evaluating session.
     pub session: &'a str,
     /// The session that holds the work.
@@ -163,9 +164,16 @@ impl Evaluator<'_> {
         let Some(table) = doc.phase(phase) else {
             return out;
         };
-        // The document's own `timeout` stands in for this tool's.
+        // The document's own `timeout` stands in for the caller's, and names
+        // itself when it stops a command.
         let own = phase_timeout(table);
-        let limit = own.unwrap_or(self.timeout);
+        let limit = own.or(self.timeout);
+        let by = if own.is_some() {
+            format!("this document's [{}] timeout", phase.key())
+        } else {
+            "the caller's timeout".to_owned()
+        };
+        let by = by.as_str();
         for (kind, value) in table {
             let at = |i: Option<usize>| match i {
                 Some(i) => format!("{}.{kind}[{i}]", phase.key()),
@@ -196,12 +204,17 @@ impl Evaluator<'_> {
                 "pin" | "timeout" => {}
                 "run" => {
                     let cmds: Vec<Option<&str>> = items.iter().map(|v| v.as_str()).collect();
-                    for (i, (v, e)) in items.iter().zip(self.runs(&cmds, limit)).enumerate() {
+                    for (i, (v, e)) in items.iter().zip(self.runs(&cmds, limit, by)).enumerate() {
                         push(at(Some(i)), text(v), e, None);
                     }
                 }
                 "bench" => items.iter().enumerate().for_each(|(i, v)| {
-                    push(at(Some(i)), field(v, "metric"), self.bench(v, limit), None)
+                    push(
+                        at(Some(i)),
+                        field(v, "metric"),
+                        self.bench(v, limit, by),
+                        None,
+                    )
                 }),
                 "prove" => {
                     for (i, v) in items.iter().enumerate() {
@@ -211,7 +224,7 @@ impl Evaluator<'_> {
                             text: field(v, "claim"),
                             instruction: field(v, "agent"),
                         };
-                        let (result, refusal) = self.prove(v, &claim, limit);
+                        let (result, refusal) = self.prove(v, &claim, limit, by);
                         if result.1 == PENDING {
                             pending.push(claim);
                         }
@@ -268,6 +281,18 @@ impl Evaluator<'_> {
                 ),
                 "ext" => {
                     for name in value.as_table().into_iter().flat_map(|t| t.keys()) {
+                        if name == "accept"
+                            && let Some(g) = &self.ground
+                        {
+                            let (o, detail) = crate::accept::condition(g);
+                            let e = if o == Outcome::Unknown {
+                                unknown(&detail)
+                            } else {
+                                (o, detail, None)
+                            };
+                            push(format!("{}.accept", at(None)), "accept".into(), e, None);
+                            continue;
+                        }
                         push(
                             format!("{}.{name}", at(None)),
                             name.clone(),
@@ -342,7 +367,7 @@ impl Evaluator<'_> {
         }
         let mut cfg = cfg.clone();
         if let Some(t) = timeout {
-            (cfg.timeout, cfg.budget) = (t, "this document's timeout".into());
+            (cfg.timeout, cfg.budget) = (Some(t), "this document's timeout".into());
         }
         if crate::repro::first(g, self.root, pending, cfg.timeout, out) {
             return;
@@ -387,7 +412,7 @@ impl Evaluator<'_> {
 
     /// Every `run` command, each not already PASS for this tree: detached
     /// when `war done` can wait no longer than its caller, else in the call.
-    fn runs(&self, cmds: &[Option<&str>], limit: Duration) -> Vec<Eval> {
+    fn runs(&self, cmds: &[Option<&str>], limit: Option<Duration>, by: &str) -> Vec<Eval> {
         let g = self.ground.as_ref();
         let reuse = g.and_then(|g| Some((g.cache?, g.tree?, g.rerun)));
         let hit = |c: &str| reuse.is_some_and(|(cache, tree, _)| cache.hit(c, tree));
@@ -425,17 +450,23 @@ impl Evaluator<'_> {
                         }
                         (Outcome::Pass, format!("{c}: exit 0"), ran)
                     }
-                    Err(e) => unknown(&format!("{c}: {e}")),
+                    Err(e) => unknown(&format!("{c}: {}", named(&e, by))),
                 }
             })
             .collect()
     }
 
-    fn prove(&self, v: &Value, claim: &Claim, limit: Duration) -> (Eval, Option<&'static str>) {
+    fn prove(
+        &self,
+        v: &Value,
+        claim: &Claim,
+        limit: Option<Duration>,
+        by: &str,
+    ) -> (Eval, Option<&'static str>) {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k)).and_then(Value::as_str);
         match (field("cmd"), field("agent")) {
-            (Some(cmd), None) => (self.runs(&[Some(cmd)], limit).remove(0), None),
+            (Some(cmd), None) => (self.runs(&[Some(cmd)], limit, by).remove(0), None),
             (None, Some(_)) => match self.agent(claim) {
                 None => (unknown(PENDING), None),
                 // No verifier: the session at hand is all there is, and the
@@ -454,7 +485,7 @@ impl Evaluator<'_> {
         }
     }
 
-    fn bench(&self, v: &Value, limit: Duration) -> Eval {
+    fn bench(&self, v: &Value, limit: Option<Duration>, by: &str) -> Eval {
         let t = v.as_table();
         let field = |k| t.and_then(|t| t.get(k));
         let (Some(cmd), Some(metric), Some(target), Some(dir)) = (
@@ -468,7 +499,7 @@ impl Evaluator<'_> {
         let stdout = match sh(cmd, self.root, limit, Some(Stdio::null())) {
             Ok((true, out)) => out,
             Ok((false, _)) => return (Outcome::Fail, format!("{cmd}: nonzero exit"), None),
-            Err(e) => return unknown(&format!("{cmd}: {e}")),
+            Err(e) => return unknown(&format!("{cmd}: {}", named(&e, by))),
         };
         let Some(value) = metric_value(&stdout, metric) else {
             return unknown(&format!("{cmd}: no {metric} on the last line"));
@@ -486,6 +517,19 @@ impl Evaluator<'_> {
             ),
             None => unknown(&format!("direction {dir:?} unknown")),
         }
+    }
+}
+
+/// What [`sh`] says when a command outlived its limit.
+pub const NO_EXIT: &str = "no exit status within";
+
+/// `e`, when it is a command stopped at its limit, with the setting that set
+/// the limit named: a limit is always somebody's, and only a user's.
+fn named(e: &str, by: &str) -> String {
+    if e.starts_with(NO_EXIT) {
+        format!("{e}: its budget, {by}")
+    } else {
+        e.to_owned()
     }
 }
 
@@ -544,15 +588,19 @@ fn metric_value(stdout: &str, metric: &str) -> Option<f64> {
 /// Keep at most this much of a command's stdout: enough for a metric line.
 pub const KEEP: usize = 64 * 1024;
 
+/// How long [`sh`] reads output after the command has exited, when a
+/// process that left its group still holds the pipe.
+const DRAIN: Duration = Duration::from_secs(2);
+
 /// Run `sh -c cmd` in `root`. Ok((success, output tail)), or Err when it could
-/// not start or did not finish in time. With no `err` the tail is stdout and
+/// not start or did not finish in `timeout`; None is no limit. With no `err` the tail is stdout and
 /// stderr interleaved, as a terminal shows them (what `war done` prints on a
 /// FAIL); with one, stdout alone (a bench's metric line), and stderr goes there. On timeout its
 /// process group is killed, so a command's own children do not outlive it.
 pub fn sh(
     cmd: &str,
     root: &Path,
-    timeout: Duration,
+    timeout: Option<Duration>,
     err: Option<Stdio>,
 ) -> Result<(bool, String), String> {
     let (reader, writer) = std::io::pipe().map_err(|e| format!("could not start: {e}"))?;
@@ -579,17 +627,24 @@ pub fn sh(
     let mut child = spawned.map_err(|e| format!("could not start: {e}"))?;
     let mut stdout = reader;
     let (tx, rx) = mpsc::channel();
+    // Shared, so what was read is kept even when something the command left
+    // behind holds the pipe open past the end.
+    let read = Arc::new(Mutex::new(Vec::new()));
+    let tail = Arc::clone(&read);
     std::thread::spawn(move || {
-        let (mut tail, mut buf) = (Vec::new(), [0u8; 8192]);
+        let mut buf = [0u8; 8192];
         while let Ok(n @ 1..) = stdout.read(&mut buf) {
+            let Ok(mut tail) = tail.lock() else { break };
             tail.extend_from_slice(&buf[..n]);
             if tail.len() > 2 * KEEP {
-                tail.drain(..tail.len() - KEEP);
+                let cut = tail.len() - KEEP;
+                tail.drain(..cut);
             }
         }
-        let _ = tx.send(String::from_utf8_lossy(&tail).into_owned());
+        let _ = tx.send(());
     });
-    let deadline = Instant::now() + timeout;
+    let group = format!("-{}", child.id());
+    let deadline = timeout.map(|t| Instant::now() + t);
     let mut nap = Duration::from_millis(1);
     let status = loop {
         if let Some(status) = child
@@ -598,22 +653,35 @@ pub fn sh(
         {
             break status;
         }
-        if Instant::now() >= deadline {
+        if let (Some(at), Some(t)) = (deadline, timeout)
+            && Instant::now() >= at
+        {
             let _ = Command::new("kill")
-                .args(["-KILL", "--", &format!("-{}", child.id())])
+                .args(["-KILL", "--", &group])
+                .stderr(Stdio::null())
                 .status();
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("no exit status within {timeout:?}"));
+            return Err(format!("{NO_EXIT} {t:?}"));
         }
         std::thread::sleep(nap);
         nap = (nap * 2).min(Duration::from_millis(20));
     };
-    // A background child may hold stdout open; wait for it no longer than the deadline.
-    let wait = deadline
-        .saturating_duration_since(Instant::now())
-        .max(Duration::from_millis(50));
-    Ok((status.success(), rx.recv_timeout(wait).unwrap_or_default()))
+    // The command has ended, and so does what it left running in its group:
+    // its exit status is the result, and a child it backgrounded neither
+    // outlives it nor holds `war done` open on its pipe (alpha.21, I6).
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &group])
+        .stderr(Stdio::null())
+        .status();
+    // Output still in flight is read until the pipe closes, or for DRAIN when
+    // a process that left the group holds it: not a bound on the work, which
+    // is over, only on collecting what it already wrote.
+    let _ = rx.recv_timeout(DRAIN);
+    let tail = read
+        .lock()
+        .map(|t| String::from_utf8_lossy(&t).into_owned());
+    Ok((status.success(), tail.unwrap_or_default()))
 }
 
 /// A derived state (§7.1). [`derive`] computes it; nothing stores it.
@@ -752,7 +820,7 @@ mod tests {
         let doc = Doc::parse(text).unwrap();
         let ev = Evaluator {
             root: Path::new("."),
-            timeout: Duration::from_secs(5),
+            timeout: None,
             session,
             performer: "p",
             ground: None,
@@ -773,7 +841,7 @@ mod tests {
         let doc = Doc::parse("+++\n[done]\nrun = [\"true\"]\n+++\n").unwrap();
         let ev = Evaluator {
             root: Path::new("/no/such/dir"),
-            timeout: Duration::from_secs(5),
+            timeout: None,
             session: "v",
             performer: "p",
             ground: None,
@@ -790,7 +858,7 @@ mod tests {
         let doc = Doc::parse("+++\n[done]\nrun = [\"sleep 30 & sleep 30\"]\n+++\n").unwrap();
         let ev = Evaluator {
             root: Path::new("."),
-            timeout: Duration::from_millis(200),
+            timeout: Some(Duration::from_millis(200)),
             session: "v",
             performer: "p",
             ground: None,
@@ -798,6 +866,78 @@ mod tests {
         let t = Instant::now();
         assert_eq!(ev.evaluate(&doc, Phase::Done)[0].outcome, Outcome::Unknown);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    /// With no limit set there is none: a command runs as long as it runs.
+    /// A limit somebody set stops it, UNKNOWN, naming the setting.
+    #[test]
+    fn a_finished_command_takes_what_it_backgrounded_with_it() {
+        let dir = std::env::temp_dir().join(format!("ow-sh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pid = dir.join("pid");
+        // A child that would hold the pipe for a minute, and say so if it ran on.
+        let cmd = format!(
+            "(sleep 60; echo outlived) & echo $! > {}; echo said",
+            pid.display()
+        );
+        let t = Instant::now();
+        let (ok, out) = sh(&cmd, &dir, None, None).unwrap();
+        assert!(ok);
+        assert!(out.contains("said"), "{out}");
+        assert!(t.elapsed() < Duration::from_secs(30), "{:?}", t.elapsed());
+        let pid = std::fs::read_to_string(&pid).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        // The refusal: the backgrounded child is gone, not left running.
+        let alive = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(!alive.success(), "pid {} still runs", pid.trim());
+        // What an escaped process holds open does not cost the output read so far.
+        let (ok, out) = sh("echo kept; setsid sleep 3 &", &dir, None, None).unwrap();
+        assert!(ok);
+        assert!(out.contains("kept"), "{out}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_timeout_is_no_limit_and_a_set_one_names_itself() {
+        let ev = |timeout| Evaluator {
+            root: Path::new("."),
+            timeout,
+            session: "v",
+            performer: "p",
+            ground: None,
+        };
+        let detail = |ev: &Evaluator, text: &str| {
+            let doc = Doc::parse(text).unwrap();
+            let r = ev.evaluate(&doc, Phase::Done).remove(0);
+            (r.outcome, r.detail)
+        };
+        // Longer than every tiny test timeout above, and over in a second.
+        let t = Instant::now();
+        let (o, d) = detail(&ev(None), "+++\n[done]\nrun = [\"sleep 1\"]\n+++\n");
+        assert_eq!((o, d.as_str()), (Outcome::Pass, "sleep 1: exit 0"));
+        assert!(t.elapsed() >= Duration::from_secs(1));
+        assert!(sh("true", Path::new("."), None, Some(Stdio::null())).is_ok());
+        // The refusal: the document's own timeout stops it and is named.
+        let (o, d) = detail(
+            &ev(None),
+            "+++\n[done]\ntimeout = \"1s\"\nrun = [\"sleep 30\"]\n+++\n",
+        );
+        assert_eq!(o, Outcome::Unknown);
+        assert!(
+            d.contains("no exit status within 1s: its budget, this document's [done] timeout"),
+            "{d}"
+        );
+        // The caller's, when it sets one and the document does not.
+        let (o, d) = detail(
+            &ev(Some(Duration::from_millis(200))),
+            "+++\n[done]\nrun = [\"sleep 30\"]\n+++\n",
+        );
+        assert_eq!(o, Outcome::Unknown);
+        assert!(d.contains("its budget, the caller's timeout"), "{d}");
     }
 
     #[test]
@@ -876,7 +1016,7 @@ mod tests {
         let doc = Doc::parse(text).unwrap();
         let ev = |session| Evaluator {
             root: Path::new("."),
-            timeout: Duration::from_secs(5),
+            timeout: None,
             session,
             performer: "p",
             ground: None,

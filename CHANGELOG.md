@@ -6,6 +6,56 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+alpha.21 strengthens what stays true of agentic work whatever the model, instead of steps a harness will automate.
+The owner's acceptance list becomes a ledger war observes on the integrated branch. Checks grow freely and weaken
+only past the verifier. No time limit is a number the tool picked (owner decisions, 2026-12-24). The only bounds are
+the user's: a document's own `timeout` (FORMAT-2.0 §4.8), `[verify] timeout`, `[run] timeout` and `[docs] timeout`
+when the user writes them, and a document's `budget` (§12.4).
+
+### Changed
+
+- **The tool's own time limits are gone.** The `[run]` 3600 s, `[verify]` 600 s and 30-minute command defaults, and the
+  fallbacks behind them, are removed; so is the 60 s limit on `war docs`'s Python helper. Unset, a command, a verifier
+  or a run is never stopped. A limit the user set stops it as before: UNKNOWN, with a reply naming the setting that
+  set it (`[done] timeout` in the document, `[verify] timeout in openwarrant.toml`, ...). FORMAT-2.0 §4.8's example
+  and §11's informative rows for `[verify]` and `[run]` now say there is no default; §4.8's rule ("Absent, the
+  tool's defaults hold") is unchanged. `war init` and `war upgrade` never
+  wrote a timeout; they still write none, and a value the user wrote is left alone.
+- **A run's lease lasts as long as its job is alive** (it was its timeout plus 600 s). A run whose job is gone ends
+  with the shell lease's own expiry, as before. Replies about a running job with no limit say so instead of "at most".
+
+### Added
+
+- **The acceptance ledger.** `[accept] from = "docs/scope.md#Acceptance checks"` names the owner's numbered list.
+  War reads it in place as one requirement document (FORMAT-2.0 §12.1), with an id derived from its source as an
+  import's is (§13.1). Each item is a requirement (`AC-1`…). Its record is that id's ordinary chain, of the format's
+  own event types, with the ledger's lines as `ext.accept.*`. The first reading's text stays in force; a later edit of
+  the source is named, not applied. `war accept` lists them, and `war ls` leads with one line:
+  `acceptance: 12 of 18 PASS; 2 FAIL, 4 no check on main@1a2b3c4`.
+  - **Checks are living.** `war accept AC-3 --cmd "<command>" [--file <path>]` or `--agent "<instruction>"` adds one,
+    free: a requirement passes only when all its checks do, so adding can only make it stricter. `--drop N` removes
+    one, and `--confirm N` keeps one whose `--file` changed. Both are weakenings: they take effect on the blind
+    verifier's PASS, and wait or refuse otherwise.
+  - **Observed on the integrated branch, by war.** Every live command check runs on the integrated branch's head in
+    war's own checkout, detached, when `war ls`, `war done` or `war accept` sees the head or the checks move. A work
+    branch never moves the ledger. Output is kept by digest as evidence. A check that reports zero tests run is
+    UNKNOWN, never PASS.
+- **`war new --release`** writes `kind = "release"` and `[done.ext.accept]`. The document closes only when every
+  requirement is observed PASS on the tree being closed. With the verifier on, the blind verifier also judges each
+  requirement's text and agent checks against that tree.
+- **`[verify] enabled = false`** turns the blind verifier off (FORMAT-2.0 §11, informative). Agent claims are
+  UNKNOWN, no plan review runs, and a weakening is recorded and named "without review" instead of judged. On
+  by default.
+- **The verifier's tokens are counted apart.** The meter says `usage: 182k tokens (verifier 40k)`, and the closing
+  event carries `ext.usage.verifier:`, so its cost is measured, not assumed.
+- **A finished command takes its leftovers with it.** When a `[done]` or ledger command exits, war ends what it left
+  running in its process group. A backgrounded child no longer holds `war done` open on its pipe. Output a process
+  outside the group still holds is read for 2 s after the exit; the result is the exit status.
+- **A moved bound is recorded and named.** If `[run]`, `[verify]` or `[limits]` of `openwarrant.toml` differs
+  between a take's base and the tree `war done` closes, the closing event carries `ext.config.changed` and the reply
+  has one line, `config changed: [run] timeout unset → 7200; [limits] deny −"Cargo.lock"`, capped at 200 characters.
+  It needs no signature and changes no result.
+
 ## [1.0.0-alpha.20] — 2026-12-23
 
 The fixes for Argos 0.8 trial 6. The cheap war arm used 421M tokens against plain's 157M. One session took 1,009

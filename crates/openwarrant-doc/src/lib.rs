@@ -16,7 +16,9 @@
 //! Every refusal carries a stable code (`header.done-missing`, …): the
 //! conformance cases in `conformance/format-2/` name them.
 
+pub mod accept;
 pub mod ask;
+pub mod bounds;
 pub mod brief;
 pub mod capture;
 mod dup;
@@ -40,8 +42,8 @@ pub mod work;
 
 pub use dup::{SIMILAR_ABOVE, check_new, globs_overlap, path_in, similarity};
 pub use eval::{
-    CondResult, Derived, Evaluator, Facts, Ground, Judged, KEEP, Outcome, Phase, Ran, State,
-    Verify, derive, phase_timeout, sh, state_after_done, state_to_take,
+    CondResult, Derived, Evaluator, Facts, Ground, Judged, KEEP, NO_EXIT, Outcome, Phase, Ran,
+    State, Verify, derive, phase_timeout, sh, state_after_done, state_to_take,
 };
 pub use git::Git;
 pub use id::{CROCKFORD, mint_id, valid_id};

@@ -124,7 +124,7 @@ struct Member {
 /// or nothing is configured.
 fn enabled(repo: &Repo) -> Option<Result<verify::Config, String>> {
     let review = repo.config.get("plan").and_then(|p| p.get("review"));
-    if review.and_then(Value::as_bool) == Some(false) {
+    if review.and_then(Value::as_bool) == Some(false) || verify::off(&repo.config) {
         return None;
     }
     verify::config(&repo.config)
@@ -236,7 +236,7 @@ pub fn verifier_line(repo: &Repo, doc: &Doc) -> Option<String> {
     if !blind(doc) {
         return None;
     }
-    let who = match verify::config(&repo.config)? {
+    let who = match verify::active(&repo.config)? {
         Ok(c) => {
             let model = c
                 .argv

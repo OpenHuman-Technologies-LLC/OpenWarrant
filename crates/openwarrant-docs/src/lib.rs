@@ -17,10 +17,10 @@ pub use symbols::stale;
 pub use views::views;
 
 use openwarrant_doc::refs::SHOWN;
-use openwarrant_doc::verbs::{RUN_TIMEOUT, Reply, refused};
+use openwarrant_doc::verbs::{Reply, refused};
 use openwarrant_doc::verify::one_line;
 use openwarrant_doc::work::Repo;
-use openwarrant_doc::{Refusal, phase_timeout, sh};
+use openwarrant_doc::{NO_EXIT, Refusal, phase_timeout, sh};
 use page::{Page, Source};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -84,7 +84,8 @@ pub(crate) struct Session<'a> {
     repo: &'a Repo,
     /// Every tracked path.
     files: Vec<String>,
-    timeout: Duration,
+    /// `[docs] timeout`, when the user wrote one; None is no limit.
+    timeout: Option<Duration>,
     rust: Option<rust::Rust>,
     /// Rustdoc JSON by package; None when there is no nightly to make it.
     docs: HashMap<String, Option<Rc<serde_json::Value>>>,
@@ -119,7 +120,14 @@ impl Session<'_> {
                 let err = rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
                 Err(Problem::fail("nonzero exit").tail(&format!("{out}\n{err}")))
             }
-            Err(e) => Err(Problem::unknown(e)),
+            Err(e) => {
+                let named = format!("{e}: its budget, [docs] timeout in openwarrant.toml");
+                Err(Problem::unknown(if e.starts_with(NO_EXIT) {
+                    named
+                } else {
+                    e
+                }))
+            }
         }
     }
 
@@ -178,11 +186,9 @@ fn run(repo: &Repo, check: bool) -> Result<Reply, Refusal> {
         return Ok(Reply::not(1, "docs.nested", None, line));
     }
     let table = repo.config.get("docs").and_then(|d| d.as_table());
-    let timeout = match table.filter(|t| t.contains_key("timeout")) {
-        None => Some(RUN_TIMEOUT),
-        Some(t) => phase_timeout(t),
-    };
-    let Some(timeout) = timeout else {
+    // Absent: no limit (Some(None)). Written but not a duration: refused (None).
+    let written = table.filter(|t| t.contains_key("timeout"));
+    let Some(timeout) = written.map_or(Some(None), |t| phase_timeout(t).map(Some)) else {
         let line = "docs.timeout: [docs] timeout: want 90s, 20m or 2h, at most 7d";
         return Ok(Reply::not(1, "docs.timeout", None, line));
     };
