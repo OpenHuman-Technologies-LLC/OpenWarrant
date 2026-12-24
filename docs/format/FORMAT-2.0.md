@@ -494,12 +494,13 @@ These are the reference tool's verbs. Other tools may name them differently; the
 
 | verb | effect |
 |---|---|
-| `war new "<title>" [--owns] [--done <cmd>] [--after <id>] [--open]` | write a document (§6); take it unless `--open` |
+| `war new "<title>" [--owns] [--done <cmd>] [--after <id>] [--open] [--release]` | write a document (§6); take it unless `--open`; `--release` adds `[done.ext.accept]` |
 | `war take <id>` | take open work; prints the document and its `context` |
 | `war done [<id>]` | evaluate `[done]`; record; close or report `waiting` |
 | `war ls [--graph] [--usage] [--requirements]` | derived states (§7) |
 | `war log [words \| <id>] [--usage]` | the record (§8) |
 | `war drop <id> "<why>"` | close as dropped |
+| `war accept [<id>] [--cmd <cmd> [--file <path>] \| --agent <text>] [--drop <n> \| --confirm <n> --why <why>]` | the acceptance ledger (§11 `[accept]`): what was observed on the integrated branch; add, drop or keep a check |
 | `war sign` | one batch per signer (§9.2); human only |
 | `war questions`, `war answer` | the orchestrator's queue (§10.2) |
 | `war check [--ci]` | validate documents; stale references; CI re-evaluation |

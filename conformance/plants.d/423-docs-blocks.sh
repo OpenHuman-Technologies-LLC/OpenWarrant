@@ -105,7 +105,7 @@ printf '<!-- ow:gen run="sleep 5" -->\nkeep\n<!-- /ow:gen -->\n' >"$R/docs/bad.m
 printf '\n[docs]\ntimeout = "1s"\n' >>"$R/openwarrant.toml"
 f2 "$R" "" docs; L423_H=$F2_OUT; L423_H_RC=$F2_RC
 if [[ $L423_F_RC == 1 && "$L423_F" == *$'nonzero exit\n    partial\n    boom' && $L423_H_RC == 2 \
-    && "$L423_H" == *'docs/bad.md:1 UNKNOWN: run="sleep 5": no exit status within 1s' && $(grep -cx keep "$R/docs/bad.md") == 1 ]]; then
+    && "$L423_H" == *'docs/bad.md:1 UNKNOWN: run="sleep 5": no exit status within 1s: its budget, [docs] timeout in openwarrant.toml' && $(grep -cx keep "$R/docs/bad.md") == 1 ]]; then
     f2_ok "a failed command fails, a hung one UNKNOWN" "exit 1 with its last lines; exit 2 after [docs] timeout; the block kept"
 else
     f2_fail "a failed command fails, a hung one UNKNOWN" "$L423_F_RC '$L423_F'; $L423_H_RC '$L423_H'"

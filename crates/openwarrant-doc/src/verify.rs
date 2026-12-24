@@ -40,7 +40,7 @@ use toml::{Table, Value};
 pub const NONE: &str = "no verifier: set [verify] argv in openwarrant.toml";
 /// The one line an `agent` claim or review gets when the owner turned the
 /// verifier off (alpha.21: the verifier is a setting whose cost is counted).
-pub const OFF: &str = "verifier off: [verify] enabled = false in openwarrant.toml";
+pub const OFF: &str = "verifier off ([verify] enabled = false in openwarrant.toml): no agent claim is judged; a cmd claim or a run command still decides";
 
 /// `[verify] enabled = false`: the owner runs without the blind verifier.
 /// `agent` claims and reviews are UNKNOWN, the plan review does not run, and

@@ -390,6 +390,9 @@ fn every_suggested_command_in_the_source_parses_as_printed() {
             .filter(|(_, span, _)| {
                 span != "war init --format 2" && span != "war upgrade" && span != "war hook seed"
             })
+            // `war accept` is a 2.0-only verb (`v2::ONLY_2`): the 2.0 front end
+            // answers it, in a 1.x repository with `format.v1`.
+            .filter(|(_, span, _)| span != "war accept" && !span.starts_with("war accept "))
             // `war schemas` exists only in a build with the `schema` feature.
             .filter(|(_, span, _)| {
                 cfg!(feature = "schema")

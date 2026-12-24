@@ -75,36 +75,6 @@ enum Cmd {
         #[arg(long)]
         release: bool,
     },
-    /// The owner's acceptance list: what war observed on the integrated
-    /// branch, and each requirement's checks. Adding a check is free;
-    /// dropping one, or accepting one whose files changed, needs the blind
-    /// verifier.
-    Accept {
-        /// A requirement (AC-3); none: every requirement.
-        id: Option<String>,
-        /// Add a command check: it must exit 0 on the integrated branch.
-        #[arg(long, value_name = "CMD", conflicts_with = "agent")]
-        cmd: Option<String>,
-        /// Add an instruction a blind verifier carries out at release.
-        #[arg(long, value_name = "TEXT")]
-        agent: Option<String>,
-        /// A file the check depends on (repeat): a later change to it is a
-        /// change to the check.
-        #[arg(long, value_name = "PATH", requires = "cmd")]
-        file: Vec<String>,
-        /// Drop check N (needs the blind verifier's PASS).
-        #[arg(long, value_name = "N", conflicts_with_all = ["cmd", "agent", "confirm"])]
-        drop: Option<usize>,
-        /// Keep check N with its changed files (needs the blind verifier's PASS).
-        #[arg(long, value_name = "N", conflicts_with_all = ["cmd", "agent"])]
-        confirm: Option<usize>,
-        /// Why, for --drop and --confirm.
-        #[arg(long, value_name = "WHY")]
-        why: Option<String>,
-        /// How long to wait for a review (90s, 20m; 0 does not wait).
-        #[arg(long, value_name = "DURATION", value_parser = wait)]
-        wait: Option<u64>,
-    },
     /// Take open work; prints the document and its context.
     Take {
         id: String,
@@ -149,6 +119,36 @@ enum Cmd {
         /// How long to wait for the run (90s, 20m); default: close to the
         /// harness's limit on one command. 0: start it in its own worktree
         /// and return, for runs side by side.
+        #[arg(long, value_name = "DURATION", value_parser = wait)]
+        wait: Option<u64>,
+    },
+    /// The owner's acceptance list: what war observed on the integrated
+    /// branch, and each requirement's checks. Adding a check is free;
+    /// dropping one, or accepting one whose files changed, needs the blind
+    /// verifier, or with it off is recorded and named.
+    Accept {
+        /// A requirement (AC-3); none: every requirement.
+        id: Option<String>,
+        /// Add a command check: it must exit 0 on the integrated branch.
+        #[arg(long, value_name = "CMD", conflicts_with = "agent")]
+        cmd: Option<String>,
+        /// Add an instruction a blind verifier carries out at release.
+        #[arg(long, value_name = "TEXT")]
+        agent: Option<String>,
+        /// A file the check depends on (repeat): a later change to it is a
+        /// change to the check.
+        #[arg(long, value_name = "PATH", requires = "cmd")]
+        file: Vec<String>,
+        /// Drop check N (the verifier's PASS; off, recorded and named).
+        #[arg(long, value_name = "N", conflicts_with_all = ["cmd", "agent", "confirm"])]
+        drop: Option<usize>,
+        /// Keep check N with its changed files (as --drop).
+        #[arg(long, value_name = "N", conflicts_with_all = ["cmd", "agent"])]
+        confirm: Option<usize>,
+        /// Why, for --drop and --confirm.
+        #[arg(long, value_name = "WHY")]
+        why: Option<String>,
+        /// How long to wait for a review (90s, 20m; 0 does not wait).
         #[arg(long, value_name = "DURATION", value_parser = wait)]
         wait: Option<u64>,
     },
@@ -653,7 +653,7 @@ fn scan(args: &[OsString]) -> (Option<PathBuf>, Vec<String>) {
     (root, words)
 }
 
-const ONLY_2: &[&str] = &["take", "log", "drop"];
+const ONLY_2: &[&str] = &["take", "log", "drop", "accept"];
 /// The options of `war init` on 2.0; any other means 1.x.
 const INIT_2_OPTIONS: &[&str] = &["--format", "--namespace", "--json", "--help", "-h"];
 const NEW_FLAGS_2: &[&str] = &[
