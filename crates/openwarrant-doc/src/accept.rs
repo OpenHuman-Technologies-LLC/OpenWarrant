@@ -46,8 +46,9 @@ const LIST_CAP: usize = 40;
 
 // ── configuration ──────────────────────────────────────────────────────────
 
-/// The ledger's chain: `refs/ow/accept`. Not a document.
-pub const CHAIN: &str = "accept";
+/// The ledger's own event lines are `ext.accept.<field>:` (FORMAT-2.0 §8.2,
+/// §13); its events are of the format's own types (Appendix A).
+const EXT: &str = "ext.accept.";
 /// The label of its observation jobs.
 pub const LABEL: &str = "accept";
 /// The label of a weakening's review.
@@ -64,6 +65,10 @@ pub struct Config {
     pub heading: Option<String>,
     /// Requirement ids are `<prefix>-<n>`.
     pub prefix: String,
+    /// The ledger's id: one requirement document (§12.1) read in place, its
+    /// id derived from its source as an import's is (§13.1), its record the
+    /// ordinary chain `refs/ow/<id>` (§8.1).
+    pub id: String,
     /// The integrated branch; None: the one the main checkout has out.
     pub branch: Option<String>,
 }
@@ -97,11 +102,28 @@ pub fn config(t: &Table) -> Option<Result<Config, String>> {
         Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
         Some(_) => return bad("branch must be a branch name"),
     };
+    let ns = t
+        .get("project")
+        .and_then(|p| p.get("namespace"))
+        .and_then(Value::as_str)
+        .unwrap_or("WK");
+    let from = match heading {
+        Some(h) => format!("{path}#{h}"),
+        None => path.to_owned(),
+    };
+    let id = crate::id::mint_id(
+        ns,
+        &format!("accept:{from}"),
+        "accept",
+        "accept",
+        &std::collections::HashSet::new(),
+    );
     Some(Ok(Config {
         path: path.to_owned(),
         heading: heading.map(str::to_owned),
         prefix,
         branch,
+        id,
     }))
 }
 
@@ -287,6 +309,8 @@ pub struct Observation {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Ledger {
+    /// Its id: [`Config::id`].
+    pub id: String,
     pub reqs: Vec<Req>,
     pub checks: Vec<Check>,
     /// The `check` and `weaken` events so far.
@@ -303,6 +327,31 @@ fn values<'a>(e: &'a Event, key: &str) -> impl Iterator<Item = &'a str> {
         .filter_map(move |l| l.strip_prefix(pre.as_str()))
 }
 
+/// `ext.accept.<field>`.
+fn x(field: &str) -> String {
+    format!("{EXT}{field}")
+}
+
+/// A ledger event: `what` (listed, check, weaken, observed) as the
+/// format's type for it, named in `ext.accept.event:`. A listing or a check
+/// changes the ledger document (`edited`, its first listing `created`); a
+/// weakening is judged (`review`); an observation is a condition's result
+/// (`result`).
+fn event(id: &str, what: &str, first: bool) -> Event {
+    let kind = match what {
+        "listed" if first => "created",
+        "listed" | "check" => "edited",
+        "weaken" => "review",
+        _ => "result",
+    };
+    let e = Event::new(kind, id).with(&x("event"), what);
+    match what {
+        "weaken" => e.with("key", "accept.weaken"),
+        "observed" => e.with("key", "ext.accept"),
+        _ => e,
+    }
+}
+
 fn split3(v: &str) -> Option<(&str, &str, &str)> {
     let mut it = v.splitn(3, " | ");
     Some((it.next()?, it.next()?, it.next()?))
@@ -317,22 +366,39 @@ fn outcome(s: &str) -> Outcome {
 }
 
 impl Ledger {
-    /// The ledger the record holds.
-    pub fn read(git: &Git) -> Result<Ledger, Refusal> {
-        let mut l = Ledger::default();
-        if git.resolve(&format!("refs/ow/{CHAIN}"))?.is_none() {
+    /// The ledger the record holds under `id`.
+    pub fn read(git: &Git, id: &str) -> Result<Ledger, Refusal> {
+        let mut l = Ledger {
+            id: id.to_owned(),
+            ..Ledger::default()
+        };
+        if git.resolve(&format!("refs/ow/{id}"))?.is_none() {
             return Ok(l);
         }
-        for r in record::events(git, CHAIN)? {
+        let events = record::events(git, id)?;
+        // A document's record, not the ledger's: a 4-character code met
+        // another's. Never written into.
+        if events
+            .first()
+            .is_some_and(|r| r.event.field(&x("from")).is_none())
+        {
+            return Err(Refusal::new(
+                "accept.collision",
+                format!("{id} is another document's record; [accept] cannot use it"),
+            ));
+        }
+        for r in events {
             l.apply(&r.event);
         }
         Ok(l)
     }
 
     fn apply(&mut self, e: &Event) {
-        match e.kind.as_str() {
+        let f = |k: &str| e.field(&x(k));
+        let vals = |k: &str| values(e, &x(k)).collect::<Vec<_>>();
+        match f("event").unwrap_or("") {
             "listed" => {
-                for v in values(e, "req") {
+                for v in vals("req").into_iter() {
                     if let Some((id, _, text)) = split3(v)
                         && !self.reqs.iter().any(|r| r.id == id)
                     {
@@ -344,14 +410,15 @@ impl Ledger {
                 }
             }
             "check" => {
-                let (Some(key), Some(check)) = (e.field("key"), e.field("check")) else {
+                let (Some(key), Some(check)) = (f("key"), f("check")) else {
                     return;
                 };
                 let Some((kind, text)) = check.split_once(" | ") else {
                     return;
                 };
                 let n = self.checks.iter().filter(|c| c.key == key).count() + 1;
-                let files = values(e, "file")
+                let files = vals("file")
+                    .into_iter()
                     .filter_map(|v| {
                         let (p, b) = v.split_once(" | ")?;
                         Some((p.to_owned(), (b != "absent").then(|| b.to_owned())))
@@ -370,19 +437,19 @@ impl Ledger {
             }
             "weaken" => {
                 self.changes += 1;
-                let review = e.field("review").unwrap_or("");
+                let review = f("review").unwrap_or("");
                 let unreviewed = review.starts_with("none");
                 if !(unreviewed || review.starts_with("PASS")) {
                     return;
                 }
-                let (Some(key), Some(n)) = (
-                    e.field("key"),
-                    e.field("check").and_then(|n| n.parse::<usize>().ok()),
-                ) else {
+                let (Some(key), Some(n)) =
+                    (f("key"), f("check").and_then(|n| n.parse::<usize>().ok()))
+                else {
                     return;
                 };
-                let how = e.field("how").unwrap_or("drop").to_owned();
-                let files: Vec<(String, String)> = values(e, "file")
+                let how = f("how").unwrap_or("drop").to_owned();
+                let files: Vec<(String, String)> = vals("file")
+                    .into_iter()
                     .filter_map(|v| {
                         let (p, b) = v.split_once(" | ")?;
                         Some((p.to_owned(), b.to_owned()))
@@ -405,7 +472,7 @@ impl Ledger {
                 }
             }
             "observed" => {
-                for v in values(e, "pin") {
+                for v in vals("pin").into_iter() {
                     let mut it = v.splitn(4, " | ");
                     let (Some(key), Some(n), Some(p), Some(b)) =
                         (it.next(), it.next(), it.next(), it.next())
@@ -418,7 +485,8 @@ impl Ledger {
                         f.1 = Some(b.to_owned());
                     }
                 }
-                let results = values(e, "obs")
+                let results = vals("obs")
+                    .into_iter()
                     .filter_map(|v| {
                         let mut it = v.splitn(4, " | ");
                         let key = it.next()?.to_owned();
@@ -435,10 +503,10 @@ impl Ledger {
                     })
                     .collect();
                 let o = Observation {
-                    commit: e.field("commit").map(str::to_owned),
+                    commit: f("commit").map(str::to_owned),
                     tree: e.field("tree").unwrap_or("").to_owned(),
-                    release: e.field("mode") == Some("release"),
-                    checks: e.field("checks").and_then(|c| c.parse().ok()).unwrap_or(0),
+                    release: f("mode") == Some("release"),
+                    checks: f("checks").and_then(|c| c.parse().ok()).unwrap_or(0),
                     results,
                 };
                 if o.release {
@@ -632,17 +700,18 @@ fn list(git: &Git, cfg: &Config, rev: &str, l: &mut Ledger) -> Result<Vec<String
     let now = read_source(git, cfg, rev)?;
     let new: Vec<&Req> = now.iter().filter(|r| l.req(&r.id).is_none()).collect();
     if !new.is_empty() {
-        let mut e = Event::new("listed", CHAIN)
-            .with("from", &source(cfg))
-            .with("commit", rev);
+        let first = git.resolve(&format!("refs/ow/{}", l.id))?.is_none();
+        let mut e = event(&l.id, "listed", first)
+            .with(&x("from"), &source(cfg))
+            .with(&x("commit"), rev);
         for r in &new {
             e = e.with(
-                "req",
+                &x("req"),
                 &format!("{} | {} | {}", r.id, digest(&r.text), r.text),
             );
         }
-        e = e.with("at", &utc(lease::now()));
-        record::append(git, CHAIN, &e)?;
+        e = e.with("by", "war").with("at", &utc(lease::now()));
+        record::append(git, &l.id, &e)?;
         l.apply(&e);
     }
     let drift = l
@@ -766,21 +835,22 @@ fn verifier(table: &Table) -> Result<verify::Config, String> {
 /// reason given).
 fn observe(
     git: &Git,
+    id: &str,
     t: &Target,
     release: bool,
     vcfg: Result<&verify::Config, &str>,
     off: bool,
 ) -> Result<String, String> {
-    let l = Ledger::read(git).map_err(|r| r.detail)?;
+    let l = Ledger::read(git, id).map_err(|r| r.detail)?;
     let dir = checkout(git, t)?;
-    let mut e = Event::new("observed", CHAIN);
+    let mut e = event(id, "observed", false);
     if let Some(c) = &t.commit {
-        e = e.with("commit", c);
+        e = e.with(&x("commit"), c);
     }
     e = e
         .with("tree", &t.tree)
-        .with("mode", if release { "release" } else { "ledger" })
-        .with("checks", &l.changes.to_string());
+        .with(&x("mode"), if release { "release" } else { "ledger" })
+        .with(&x("checks"), &l.changes.to_string());
     let mut results: Vec<(String, String, Outcome, String)> = vec![];
     for c in l.checks.iter().filter(|c| c.live && !c.agent) {
         let mut changed = vec![];
@@ -788,7 +858,7 @@ fn observe(
             let now = blob(git, &t.tree, p);
             match (pinned, &now) {
                 (None, Some(b)) => {
-                    e = e.with("pin", &format!("{} | {} | {p} | {b}", c.key, c.n));
+                    e = e.with(&x("pin"), &format!("{} | {} | {p} | {b}", c.key, c.n));
                 }
                 (Some(a), now) if now.as_deref() != Some(a.as_str()) => changed.push(p.clone()),
                 _ => {}
@@ -842,13 +912,13 @@ fn observe(
         vec![]
     };
     for (key, n, o, d) in &results {
-        e = e.with("obs", &format!("{key} | {n} | {o} | {d}"));
+        e = e.with(&x("obs"), &format!("{key} | {n} | {o} | {d}"));
     }
     for (k, v) in &extra {
         e = e.with(k, v);
     }
     e = e.with("by", "war").with("at", &utc(lease::now()));
-    record::append(git, CHAIN, &e).map_err(|r| r.detail)
+    record::append(git, id, &e).map_err(|r| r.detail)
 }
 
 /// A release's blind judgement: each requirement's text against the
@@ -967,13 +1037,14 @@ pub fn run_job(git: &Git, job: &serde_json::Value) -> Result<String, String> {
         })
     });
     let why = job["why"].as_str().unwrap_or(verify::NONE).to_owned();
-    observe(git, &t, release, cfg.as_ref().ok_or(why.as_str()), off)
+    let id = job["ledger"].as_str().ok_or("no ledger id")?;
+    observe(git, id, &t, release, cfg.as_ref().ok_or(why.as_str()), off)
 }
 
-fn job_value(t: &Target, release: bool, table: &Table) -> serde_json::Value {
+fn job_value(t: &Target, release: bool, table: &Table, ledger: &str) -> serde_json::Value {
     let mut j = serde_json::json!({
-        "kind": "accept", "tree": t.tree, "mode": if release { "release" } else { "ledger" },
-        "off": verify::off(table),
+        "kind": "accept", "ledger": ledger, "tree": t.tree,
+        "mode": if release { "release" } else { "ledger" }, "off": verify::off(table),
     });
     if let Some(c) = &t.commit {
         j["commit"] = c.as_str().into();
@@ -1010,7 +1081,7 @@ pub fn line(repo: &Repo) -> Option<String> {
 fn summary(repo: &Repo, cfg: &Config) -> Result<String, Refusal> {
     let git = &repo.git;
     let (branch, head) = integrated(git, cfg)?;
-    let mut l = Ledger::read(git)?;
+    let mut l = Ledger::read(git, &cfg.id)?;
     let drift = list(git, cfg, &head, &mut l)?;
     let off = verify::off(&repo.config);
     let current = |l: &Ledger| {
@@ -1027,7 +1098,7 @@ fn summary(repo: &Repo, cfg: &Config) -> Result<String, Refusal> {
         };
         start(repo, &t, false, &l);
         if repo.verify_start.is_none() {
-            l = Ledger::read(git)?;
+            l = Ledger::read(git, &cfg.id)?;
         }
     }
     let obs = l.last.as_ref();
@@ -1065,7 +1136,7 @@ fn summary(repo: &Repo, cfg: &Config) -> Result<String, Refusal> {
 /// Start the observation of `t`, superseding one of another target; inline
 /// when the repository has no starter (library tests).
 fn start(repo: &Repo, t: &Target, release: bool, l: &Ledger) {
-    let job = job_value(t, release, &repo.config);
+    let job = job_value(t, release, &repo.config, &l.id);
     let parts = [
         LABEL,
         t.tree.as_str(),
@@ -1114,7 +1185,7 @@ fn accept_inner(repo: &Repo, a: &Args, me: &Session) -> Result<Reply, Refusal> {
     };
     let git = &repo.git;
     let (branch, head) = integrated(git, &cfg)?;
-    let mut l = Ledger::read(git)?;
+    let mut l = Ledger::read(git, &cfg.id)?;
     list(git, &cfg, &head, &mut l)?;
     let Some(id) = &a.id else {
         if a.cmd.is_some() || a.agent.is_some() || a.drop.is_some() || a.confirm.is_some() {
@@ -1179,7 +1250,7 @@ fn brief(d: &str) -> String {
 fn whole(repo: &Repo, cfg: &Config, branch: &str) -> Result<String, Refusal> {
     let off = verify::off(&repo.config);
     let mut s = summary(repo, cfg)?;
-    let l = &Ledger::read(&repo.git)?;
+    let l = &Ledger::read(&repo.git, &cfg.id)?;
     let obs = l.last.as_ref();
     for r in l.reqs.iter().take(LIST_CAP) {
         let n = l.live(&r.id).count();
@@ -1291,15 +1362,15 @@ fn add(
     }
     let n = l.checks.iter().filter(|c| c.key == r.id).count() + 1;
     let kind = if agent { "agent" } else { "cmd" };
-    let mut e = Event::new("check", CHAIN)
-        .with("key", &r.id)
-        .with("check", &format!("{kind} | {text}"));
+    let mut e = event(&l.id, "check", false)
+        .with(&x("key"), &r.id)
+        .with(&x("check"), &format!("{kind} | {text}"));
     for f in files {
         let b = blob(&repo.git, tree, f).unwrap_or_else(|| "absent".into());
-        e = e.with("file", &format!("{f} | {b}"));
+        e = e.with(&x("file"), &format!("{f} | {b}"));
     }
     e = e.with("by", &who(me)).with("at", &utc(lease::now()));
-    record::append(&repo.git, CHAIN, &e)?;
+    record::append(&repo.git, &l.id, &e)?;
     let when = if agent {
         "a blind verifier carries it out at release".to_owned()
     } else {
@@ -1345,15 +1416,15 @@ fn weaken(
             format!("{} check {n}: its files are as recorded\n", r.id),
         ));
     }
-    let mut e = Event::new("weaken", CHAIN)
-        .with("key", &r.id)
-        .with("check", &n.to_string())
-        .with("how", how)
-        .with("why", why);
+    let mut e = event(&l.id, "weaken", false)
+        .with(&x("key"), &r.id)
+        .with(&x("check"), &n.to_string())
+        .with(&x("how"), how)
+        .with(&x("why"), why);
     if !drop {
         for (p, _, is) in &now {
             e = e.with(
-                "file",
+                &x("file"),
                 &format!("{p} | {}", is.as_deref().unwrap_or("absent")),
             );
         }
@@ -1361,14 +1432,14 @@ fn weaken(
     let done = |e: Event| -> Result<(), Refusal> {
         record::append(
             git,
-            CHAIN,
+            &l.id,
             &e.with("by", &who(me)).with("at", &utc(lease::now())),
         )
         .map(|_| ())
     };
     let what = if drop { "dropped" } else { "changed" };
     if verify::off(&repo.config) {
-        done(e.with("review", "none | verifier off"))?;
+        done(e.with(&x("review"), "none | verifier off"))?;
         return Ok(Reply::ok(
             None,
             format!(
@@ -1466,7 +1537,7 @@ fn weaken(
         reason: "no verdict".into(),
     });
     let reason = cap(&v.reason, verify::REASON_CAP);
-    let mut ev = e.with("review", &format!("{} | {reason}", v.outcome));
+    let mut ev = e.with(&x("review"), &format!("{} | {reason}", v.outcome));
     if let Some(u) = &run.usage {
         ev = ev.with("usage", u);
     }
@@ -1527,7 +1598,7 @@ pub fn condition(g: &crate::eval::Ground) -> (Outcome, String) {
         Some(Ok(c)) => c,
     };
     let off = verify::off(&table);
-    let read = || Ledger::read(g.git).map_err(|r| r.detail);
+    let read = || Ledger::read(g.git, &cfg.id).map_err(|r| r.detail);
     let mut l = match read() {
         Ok(l) => l,
         Err(e) => return (Outcome::Unknown, e),
@@ -1557,7 +1628,7 @@ pub fn condition(g: &crate::eval::Ground) -> (Outcome, String) {
                 commit: None,
                 tree: tree.to_owned(),
             };
-            let job = job_value(&t, true, &table);
+            let job = job_value(&t, true, &table, &cfg.id);
             let got = match g.verify.and_then(|v| Some((v.start?, v.deadline))) {
                 Some((start, deadline)) => {
                     let parts = [LABEL, tree, "release", &l.changes.to_string()];
@@ -1711,11 +1782,13 @@ Intro paragraph.\n\n### Selection\n\n1. **Copy works.**\n   - Verify: `cargo tes
         assert!(ran_nothing("ok  \tpkg\t0.1s [no tests to run]\n"));
     }
 
-    fn ev(kind: &str, lines: &[&str]) -> Event {
-        let mut e = Event::new(kind, CHAIN);
+    /// A ledger event of logical kind `what`, its own fields written bare.
+    fn ev(what: &str, lines: &[&str]) -> Event {
+        let mut e = event("OW-TEST", what, false);
         for l in lines {
             let (k, v) = l.split_once(": ").unwrap();
-            e = e.with(k, v);
+            let k = if k == "tree" { k.to_owned() } else { x(k) };
+            e = e.with(&k, v);
         }
         e
     }

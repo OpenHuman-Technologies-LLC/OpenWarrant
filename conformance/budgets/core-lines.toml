@@ -17,6 +17,13 @@
 # comment on that entry. A new module needs an entry here: a .rs file with no
 # entry fails the plant, and so does an entry whose file is gone.
 
+# new 2026-12-24: the acceptance ledger (alpha.21, owner decisions 2026-12-24): the
+# owner's list read in place as one requirement document, its living checks, the
+# ratchet on weakening, war's own observation of the integrated branch, and the
+# release condition. Its own module, so the verbs keep their budgets.
+["crates/openwarrant-doc/src/accept.rs"]
+budget = 1550
+
 ["crates/openwarrant-doc/src/ask.rs"]
 budget = 900
 target = 700
@@ -40,7 +47,9 @@ budget = 150
 # why: 600 -> 610: reproducers run before the verifier is asked again
 # why: 610 -> 650: no time limit this tool picks: the limit is optional, and a
 # command stopped at a user's limit names the setting that set it
-budget = 650
+# why: 650 -> 670: the ledger's release condition, and a finished command's
+# process group ended with it, its output kept
+budget = 670
 
 ["crates/openwarrant-doc/src/git.rs"]
 budget = 250
@@ -98,7 +107,9 @@ budget = 250
 ["crates/openwarrant-doc/src/verbs.rs"]
 # why: 1250 -> 1260: take.fresh and the reproducer a FAIL leaves, shown to the worker
 # why: 1260 -> 1270: a changed bound is recorded and named at `war done`
-budget = 1270
+# why: 1270 -> 1285: `war new --release`, the ledger's line on `ls`, and the
+# verifier's tokens on the closing event
+budget = 1285
 target = 900
 
 ["crates/openwarrant-doc/src/verify.rs"]
@@ -108,7 +119,8 @@ target = 900
 # (Argos 0.8 trial 5: four gate documents FAILed on their own merge commit)
 # why: 630 -> 650: the budget a timeout names, and the reproducer a FAIL may leave
 # why: 650 -> 660: no time limit this tool picks: the verifier's limit is optional
-budget = 660
+# why: 660 -> 670: `[verify] enabled = false`, the verifier as a setting
+budget = 670
 
 ["crates/openwarrant-doc/src/work.rs"]
 budget = 300
@@ -156,4 +168,6 @@ target = 300
 # from /proc, and its checkouts), the time left and the --wait lever in the
 # verifying reply, and joining a run (Argos 0.8 trial 6: 127 `war done` steps)
 # why: 490 -> 510: no time limit this tool picks; a job with none says so
-budget = 510
+# why: 510 -> 540: ledger observations run detached, superseded when the head
+# or the checks move
+budget = 540

@@ -255,6 +255,88 @@ fn the_verifier_decides_a_weakening() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Appendix A's types, and the lines §8.2 defines that the ledger writes.
+const TYPES: [&str; 11] = [
+    "created",
+    "edited",
+    "started",
+    "result",
+    "review",
+    "signed",
+    "question-decision",
+    "done",
+    "dropped",
+    "superseded",
+    "reopened",
+];
+const LINES: [&str; 7] = ["id", "tree", "by", "at", "key", "verifier", "usage"];
+
+/// Each line of an event message that FORMAT-2.0 does not allow from the
+/// ledger: an unknown type, or a line neither §8.2's nor `ext.`.
+fn off_format(message: &str) -> Vec<String> {
+    let mut lines = message.lines();
+    let mut bad = vec![];
+    match lines.next().and_then(|h| h.strip_prefix("ow-event: ")) {
+        Some(t) if TYPES.contains(&t) => {}
+        other => bad.push(format!("type {other:?}")),
+    }
+    for l in lines.filter(|l| !l.is_empty()) {
+        let key = l.split_once(": ").map_or(l, |(k, _)| k);
+        let ok_key = key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+        if !ok_key || !(LINES.contains(&key) || key.starts_with("ext.")) {
+            bad.push(l.to_owned());
+        }
+    }
+    bad
+}
+
+#[test]
+fn the_ledger_is_an_ordinary_record_in_the_format() {
+    let dir = std::env::temp_dir().join(format!("ow-doc-accept-f-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (_s, repo) = repo(&verifier(&dir, "PASS"));
+    add(&repo, "AC-1", "true", &[]);
+    add(&repo, "AC-1", "test -f greet.txt", &[]);
+    assert_eq!(weaken(&repo, "AC-1", Some(2), None).code, 0);
+    ledger(&repo);
+    let id = accept::config(&repo.config).unwrap().unwrap().id;
+    assert!(openwarrant_doc::valid_id(&id), "{id}");
+    let out = Command::new("git")
+        .args(["log", "--format=%B%x00", &format!("refs/ow/{id}")])
+        .current_dir(&repo.root)
+        .output()
+        .unwrap();
+    let log = String::from_utf8(out.stdout).unwrap();
+    let events: Vec<&str> = log
+        .split('\0')
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .collect();
+    for kind in ["created", "edited", "review", "result"] {
+        assert!(
+            events
+                .iter()
+                .any(|m| m.starts_with(&format!("ow-event: {kind}\n"))),
+            "no {kind} in {events:#?}"
+        );
+    }
+    for m in &events {
+        assert_eq!(off_format(m), Vec::<String>::new(), "{m}");
+    }
+    // No chain of its own besides: the ledger is not `refs/ow/accept`.
+    let refs = Command::new("git")
+        .args(["for-each-ref", "--format=%(refname)", "refs/ow/"])
+        .current_dir(&repo.root)
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&refs.stdout).contains("refs/ow/accept"));
+    // The refusal: the shape this replaced is caught.
+    assert!(!off_format("ow-event: observed\nid: OW-X\nobs: AC-1 | 1 | PASS | ok").is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn with_the_verifier_off_a_weakening_is_recorded_and_named() {
     let (_s, repo) = repo("\n[verify]\nargv = [\"false\"]\nenabled = false\n");

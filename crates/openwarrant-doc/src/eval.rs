@@ -656,7 +656,10 @@ pub fn sh(
         if let (Some(at), Some(t)) = (deadline, timeout)
             && Instant::now() >= at
         {
-            let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &group])
+                .stderr(Stdio::null())
+                .status();
             let _ = child.kill();
             let _ = child.wait();
             return Err(format!("{NO_EXIT} {t:?}"));
@@ -667,7 +670,10 @@ pub fn sh(
     // The command has ended, and so does what it left running in its group:
     // its exit status is the result, and a child it backgrounded neither
     // outlives it nor holds `war done` open on its pipe (alpha.21, I6).
-    let _ = Command::new("kill").args(["-KILL", "--", &group]).status();
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &group])
+        .stderr(Stdio::null())
+        .status();
     // Output still in flight is read until the pipe closes, or for DRAIN when
     // a process that left the group holds it: not a bound on the work, which
     // is over, only on collecting what it already wrote.
