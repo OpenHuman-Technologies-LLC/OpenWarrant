@@ -121,6 +121,9 @@ pub struct NewArgs {
     pub distinct: Option<String>,
     /// `--worktree [PATH]`: Some(None) for the default path.
     pub worktree: Option<Option<PathBuf>>,
+    /// `--release`: `kind = "release"`, done only when the acceptance ledger
+    /// is observed complete on its tree (`[done.ext.accept]`).
+    pub release: bool,
 }
 
 /// A new document's header, written through `toml_edit` (§3.3).
@@ -139,11 +142,22 @@ fn header_text(id: &str, a: &NewArgs) -> String {
     if let Some(why) = &a.distinct {
         d["distinct"] = value(why.as_str());
     }
+    if a.release {
+        d["kind"] = value("release");
+    }
     let mut done = toml_edit::Table::new();
     if !a.done.is_empty() {
         done["run"] = arr(&a.done);
     }
     crate::plan::judged(&mut done, &a.prove, a.review);
+    if a.release {
+        let mut accept = toml_edit::Table::new();
+        accept["all"] = value(true);
+        let mut ext = toml_edit::Table::new();
+        ext.set_implicit(true);
+        ext["accept"] = Item::Table(accept);
+        done["ext"] = Item::Table(ext);
+    }
     d["done"] = Item::Table(done);
     d.to_string()
 }
@@ -190,7 +204,7 @@ pub fn new(repo: &Repo, a: &NewArgs, me: &Session) -> Reply {
 }
 
 fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
-    if a.done.is_empty() && a.prove.is_empty() && !a.review {
+    if a.done.is_empty() && a.prove.is_empty() && !a.review && !a.release {
         return Err(Refusal::new(
             "header.done-missing",
             "a document needs at least one [done] condition (§3.3)",
@@ -688,7 +702,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     // The blind verifier (§4.3, §4.4): spawned here, by the tool, never
     // answered by the caller. Its starter also detaches `run` commands.
     let verify = Some(Verify {
-        config: crate::verify::config(&repo.config).unwrap_or(Err(crate::verify::NONE.into())),
+        config: crate::verify::active(&repo.config).unwrap_or(Err(crate::verify::NONE.into())),
         id: id.clone(),
         rel: o.rel.clone(),
         text: if o.foreign {
@@ -772,6 +786,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if let Some(u) = spent.as_ref().and_then(usage::event_value) {
                 e = e.with("usage", &u);
             }
+            if let Some(v) = spent.as_ref().and_then(usage::verifier_value) {
+                e = e.with("ext.usage.verifier", &v);
+            }
             if let Some((value, _)) = &outside {
                 e = e.with("ext.limits.outside", value);
             }
@@ -817,7 +834,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 .refusal
                 .unwrap_or(if fail { "done.fail" } else { "done.unknown" });
             // A verifier's reason whole, or a reproducer's: it is what the fix needs.
-            let judged = r.judged.is_some() || matches!(r.kind.as_str(), "prove" | "review");
+            let judged = r.judged.is_some()
+                || matches!(r.kind.as_str(), "prove" | "review")
+                || (r.kind == "ext" && r.subject == "accept");
             let room = if judged {
                 crate::verify::REASON_CAP + 10
             } else {
@@ -1061,7 +1080,8 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         if graph {
             rows = topo(rows);
         }
-        let mut text = String::new();
+        // The finish line first (alpha.21): what is observed on the integrated branch.
+        let mut text = crate::accept::line(repo).unwrap_or_default();
         for (_, id, o, d) in &rows {
             let _ = write!(text, "{id} {d}: {}", cap(o.doc.title().unwrap_or(""), 60));
             let after = strings(&o.doc, "after");

@@ -38,6 +38,28 @@ use toml::{Table, Value};
 
 /// The one line an `agent` claim or review gets when nothing is configured.
 pub const NONE: &str = "no verifier: set [verify] argv in openwarrant.toml";
+/// The one line an `agent` claim or review gets when the owner turned the
+/// verifier off (alpha.21: the verifier is a setting whose cost is counted).
+pub const OFF: &str = "verifier off: [verify] enabled = false in openwarrant.toml";
+
+/// `[verify] enabled = false`: the owner runs without the blind verifier.
+/// `agent` claims and reviews are UNKNOWN, the plan review does not run, and
+/// a weakened acceptance check is recorded and named instead of reviewed.
+pub fn off(table: &Table) -> bool {
+    table
+        .get("verify")
+        .and_then(|v| v.get("enabled"))
+        .and_then(Value::as_bool)
+        == Some(false)
+}
+
+/// [`config`], unless the verifier is [`off`]: then the reason.
+pub fn active(table: &Table) -> Option<Result<Config, String>> {
+    if off(table) {
+        return Some(Err(OFF.into()));
+    }
+    config(table)
+}
 /// Bytes of diff the packet carries before it says it was capped.
 pub const DIFF_CAP: usize = 48 * 1024;
 /// Characters of a verdict's reason kept in the record and the reply.

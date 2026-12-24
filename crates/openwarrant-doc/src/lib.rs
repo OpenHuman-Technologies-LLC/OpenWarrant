@@ -16,6 +16,7 @@
 //! Every refusal carries a stable code (`header.done-missing`, …): the
 //! conformance cases in `conformance/format-2/` name them.
 
+pub mod accept;
 pub mod ask;
 pub mod bounds;
 pub mod brief;

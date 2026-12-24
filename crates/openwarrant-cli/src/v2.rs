@@ -70,6 +70,40 @@ enum Cmd {
         /// Take it in a new worktree (default: beside this checkout).
         #[arg(long, value_name = "PATH", num_args = 0..=1)]
         worktree: Option<Option<PathBuf>>,
+        /// The release: done only when every acceptance requirement is
+        /// observed PASS on its tree (`war accept`).
+        #[arg(long)]
+        release: bool,
+    },
+    /// The owner's acceptance list: what war observed on the integrated
+    /// branch, and each requirement's checks. Adding a check is free;
+    /// dropping one, or accepting one whose files changed, needs the blind
+    /// verifier.
+    Accept {
+        /// A requirement (AC-3); none: every requirement.
+        id: Option<String>,
+        /// Add a command check: it must exit 0 on the integrated branch.
+        #[arg(long, value_name = "CMD", conflicts_with = "agent")]
+        cmd: Option<String>,
+        /// Add an instruction a blind verifier carries out at release.
+        #[arg(long, value_name = "TEXT")]
+        agent: Option<String>,
+        /// A file the check depends on (repeat): a later change to it is a
+        /// change to the check.
+        #[arg(long, value_name = "PATH", requires = "cmd")]
+        file: Vec<String>,
+        /// Drop check N (needs the blind verifier's PASS).
+        #[arg(long, value_name = "N", conflicts_with_all = ["cmd", "agent", "confirm"])]
+        drop: Option<usize>,
+        /// Keep check N with its changed files (needs the blind verifier's PASS).
+        #[arg(long, value_name = "N", conflicts_with_all = ["cmd", "agent"])]
+        confirm: Option<usize>,
+        /// Why, for --drop and --confirm.
+        #[arg(long, value_name = "WHY")]
+        why: Option<String>,
+        /// How long to wait for a review (90s, 20m; 0 does not wait).
+        #[arg(long, value_name = "DURATION", value_parser = wait)]
+        wait: Option<u64>,
     },
     /// Take open work; prints the document and its context.
     Take {
@@ -273,6 +307,10 @@ pub enum Verb {
         id: String,
         wait: Option<u64>,
     },
+    Accept {
+        a: openwarrant_doc::accept::Args,
+        wait: Option<u64>,
+    },
 }
 
 impl Verb {
@@ -285,6 +323,7 @@ impl Verb {
             Verb::Log { .. } => "log",
             Verb::Drop { .. } => "drop",
             Verb::Run { .. } => "run",
+            Verb::Accept { .. } => "accept",
         }
     }
 }
@@ -315,7 +354,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
     let me = lease::detect();
     // The caller sets how long it waits (`--wait`); unset, its harness's limit.
     let asked = match verb {
-        Verb::Done { wait, .. } | Verb::Run { wait, .. } => *wait,
+        Verb::Done { wait, .. } | Verb::Run { wait, .. } | Verb::Accept { wait, .. } => *wait,
         _ => None,
     };
     repo.wait =
@@ -330,6 +369,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
                 | Verb::Done { .. }
                 | Verb::Drop { .. }
                 | Verb::Run { .. }
+                | Verb::Accept { .. }
         )
     {
         let line = format!(
@@ -358,6 +398,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         ),
         Verb::Drop { id, why } => (verbs::drop(&repo, id, why, &me), None, false),
         Verb::Run { id, .. } => (openwarrant_doc::run::run(&repo, id), None, false),
+        Verb::Accept { a, .. } => (openwarrant_doc::accept::accept(&repo, a, &me), None, false),
     };
     let mut reply = match key {
         Some(key) if reply.code == 0 => Reply {
@@ -383,12 +424,18 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         if !reply.text.ends_with('\n') && !reply.text.is_empty() {
             reply.text.push('\n');
         }
+        // The ledger says its own state on every `ls` and `done`.
+        if kind == "accept" {
+            continue;
+        }
         let line = if label == openwarrant_doc::plan::LABEL {
             "plan review: the verifier has answered; `war done` records it\n".to_owned()
         } else if kind == "commands" {
             format!("{label}: its `run` commands have finished; `war done {label}` records them\n")
         } else if kind == "run" {
             openwarrant_doc::run::ended(&repo, &label, None).text
+        } else if label == openwarrant_doc::accept::REVIEW_LABEL {
+            "a check review has answered; the same `war accept` command reads it\n".to_owned()
         } else {
             format!("{label}: the verifier has answered; `war done {label}` records it\n")
         };
@@ -840,6 +887,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             open,
             distinct,
             worktree,
+            release,
         } => {
             let a = NewArgs {
                 title,
@@ -851,6 +899,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 open,
                 distinct,
                 worktree,
+                release,
             };
             ("new", exec(&root, &Verb::New(a)))
         }
@@ -858,6 +907,27 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             ("take", exec(&root, &Verb::Take { id, worktree, full }))
         }
         Cmd::Done { id, wait } => ("done", exec(&root, &Verb::Done { id, wait })),
+        Cmd::Accept {
+            id,
+            cmd,
+            agent,
+            file,
+            drop,
+            confirm,
+            why,
+            wait,
+        } => {
+            let a = openwarrant_doc::accept::Args {
+                id,
+                cmd,
+                agent,
+                files: file,
+                drop,
+                confirm,
+                why,
+            };
+            ("accept", exec(&root, &Verb::Accept { a, wait }))
+        }
         Cmd::Ls { graph, usage, full } => ("ls", exec(&root, &Verb::Ls { graph, usage, full })),
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),

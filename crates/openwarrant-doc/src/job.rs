@@ -397,6 +397,40 @@ fn make(
     start(dir)
 }
 
+/// Start the detached job keyed by `parts` unless it is running, stopping
+/// what it supersedes for `label` (an acceptance observation of an older
+/// head); not waited on.
+pub fn supersede(
+    git: &Git,
+    parts: &[&str],
+    label: &str,
+    job: &serde_json::Value,
+    start: Starter,
+) -> Result<(), String> {
+    let dir = git.local_dir(DIR).map_err(|r| r.detail)?.join(hash(parts));
+    if dir.join("result").exists() || running(&dir) {
+        return Ok(());
+    }
+    stop_others(git, label, job, &dir);
+    make(&dir, label, job, &[], start).map_err(|e| e.to_string())
+}
+
+/// Start or join the job keyed by `parts` and wait for its result until
+/// `deadline`; None while it runs.
+pub fn observe(
+    git: &Git,
+    parts: &[&str],
+    label: &str,
+    job: &serde_json::Value,
+    start: Starter,
+    deadline: Instant,
+) -> Option<Result<String, String>> {
+    Some(
+        attend(git, &hash(parts), label, job, &[], start, deadline)?
+            .map_err(|e| e.unwrap_or("could not start its job").to_owned()),
+    )
+}
+
 /// Starts the detached job keyed by `parts` (`war run`'s), unless one is still
 /// running; it is not waited on.
 pub fn detach(
@@ -468,10 +502,17 @@ pub fn verifying(
         "the last FAIL's reproducer has run"
     } else if running(crate::eval::RUNNING) {
         "the blind verifier has run"
+    } else if running(crate::accept::RUNNING) {
+        "the acceptance checks have run"
     } else {
         return None;
     };
-    let (secs, limit) = running_for(git, id).unwrap_or_default();
+    let label = if running(crate::accept::RUNNING) {
+        crate::accept::LABEL
+    } else {
+        id
+    };
+    let (secs, limit) = running_for(git, label).unwrap_or_default();
     // The caller sets how long it waits (freehand's model-set timeouts): the
     // time left is the fact it sets it by (Argos 0.8 trial 6: `war done`
     // asked 127 times, each step re-reading the whole session). With no
@@ -566,6 +607,10 @@ pub fn run(git: &Git, dir: &Path) -> Result<(), String> {
     if job["kind"] == "run" {
         let ended = crate::run::work(git, &job, &read(dir, "packet").unwrap_or_default())?;
         return write(dir, "result", &ended).map_err(|e| e.to_string());
+    }
+    if job["kind"] == "accept" {
+        let oid = crate::accept::run_job(git, &job)?;
+        return write(dir, "result", &oid).map_err(|e| e.to_string());
     }
     let argv: Vec<String> = job["argv"]
         .as_array()

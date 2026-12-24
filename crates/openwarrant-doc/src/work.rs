@@ -168,7 +168,7 @@ impl Repo {
         let chains = refs
             .lines()
             .filter_map(|r| r.strip_prefix("refs/ow/"))
-            .filter(|r| *r != "archive")
+            .filter(|r| *r != "archive" && *r != crate::accept::CHAIN)
             .map(str::to_owned)
             .collect();
         let (mut archived, mut order) = (BTreeMap::new(), Vec::new());
