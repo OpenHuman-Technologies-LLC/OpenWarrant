@@ -82,7 +82,7 @@ pub fn first(
     g: &Ground,
     root: &Path,
     pending: &[Claim],
-    limit: std::time::Duration,
+    limit: Option<std::time::Duration>,
     out: &mut [CondResult],
 ) -> bool {
     let left: Vec<(&Claim, String, String)> = pending

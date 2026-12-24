@@ -25,12 +25,8 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use toml::{Table, Value};
 
-/// A command still running after this is stopped and is UNKNOWN, unless its
-/// document sets its own `timeout` (§4.8).
-pub const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Lines of a failing command's output `war done` prints.
 pub const FAIL_TAIL: usize = 10;
 /// Paths a limits refusal names before it points at its report (§11.1).
@@ -439,7 +435,7 @@ impl<'a> Subject<'a> {
         };
         let evaluator = Evaluator {
             root,
-            timeout: RUN_TIMEOUT,
+            timeout: None,
             session: me,
             performer,
             ground: Some(ground),
@@ -687,6 +683,8 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
         crate::limits::Limits::Clean => None,
     };
     let cache = PassCache::open(&repo.git)?;
+    // A bound the user set, moved while the work ran: recorded and named.
+    let moved = crate::bounds::changed(&repo.git, &base, &tree);
     // The blind verifier (§4.3, §4.4): spawned here, by the tool, never
     // answered by the caller. Its starter also detaches `run` commands.
     let verify = Some(Verify {
@@ -777,6 +775,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if let Some((value, _)) = &outside {
                 e = e.with("ext.limits.outside", value);
             }
+            if let Some(m) = &moved {
+                e = e.with(crate::bounds::FIELD, m);
+            }
             close(
                 repo,
                 &id,
@@ -785,7 +786,8 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
                 &format!("{id}: done {title}"),
             )?;
             let lines = outside.map_or_else(String::new, |(_, l)| l);
-            let r = Reply::ok(Some(&id), format!("{id} done\n{lines}{meter}"));
+            let moved = moved.map_or_else(String::new, |m| format!("config changed: {m}\n"));
+            let r = Reply::ok(Some(&id), format!("{id} done\n{lines}{moved}{meter}"));
             // The last open document closed: one blind review of the plan.
             let mut r = crate::plan::after_done(repo, &id, r, me, deadline);
             // Then where things stand, as `war ls` says it (Argos 0.8 trial 4).

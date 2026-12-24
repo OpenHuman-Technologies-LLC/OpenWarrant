@@ -59,7 +59,7 @@ fn run(case: &Path) -> Vec<String> {
     let s = |v: &str| Value::String(v.to_owned());
     let ev = |session| Evaluator {
         root: case,
-        timeout: Duration::from_secs(30),
+        timeout: Some(Duration::from_secs(30)),
         session,
         performer: "performer",
         ground: None,
@@ -255,7 +255,7 @@ fn derived(case: &Path, docs: &[Doc]) -> String {
         .any(|d| d.header.get("supersedes").and_then(|v| v.as_str()) == Some(id));
     let start = Evaluator {
         root: case,
-        timeout: Duration::from_secs(30),
+        timeout: Some(Duration::from_secs(30)),
         session: "verifier",
         performer: "performer",
         ground: None,

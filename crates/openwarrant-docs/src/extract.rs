@@ -78,12 +78,7 @@ pub fn python_has(root: &Path, pairs: &[(&str, String)]) -> Vec<Option<bool>> {
     for chunk in pairs.chunks(200).filter(|_| on_path("python3").is_some()) {
         let args: Vec<String> = chunk.iter().flat_map(|(f, n)| [q(f), q(n)]).collect();
         let cmd = format!("python3 -I -c {} has {}", q(PY), args.join(" "));
-        let said = sh(
-            &cmd,
-            root,
-            std::time::Duration::from_secs(60),
-            Some(Stdio::null()),
-        );
+        let said = sh(&cmd, root, None, Some(Stdio::null()));
         let said = said.map(|s| s.1).unwrap_or_default();
         let mut has: Vec<Option<bool>> = said
             .lines()

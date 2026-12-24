@@ -274,7 +274,7 @@ fn pass_reuse_is_keyed_by_command_and_tree() {
     let check_run = |tree: &str, rerun: bool| {
         let ev = Evaluator {
             root: &r.work(),
-            timeout: Duration::from_secs(30),
+            timeout: Some(Duration::from_secs(30)),
             session: "v",
             performer: "p",
             ground: Some(Ground {
@@ -324,7 +324,7 @@ fn pass_reuse_is_keyed_by_command_and_tree() {
     let fail = Doc::parse("+++\n[done]\nrun = ['exit 1']\n+++\n").unwrap();
     let _ = Evaluator {
         root: &r.work(),
-        timeout: Duration::from_secs(30),
+        timeout: Some(Duration::from_secs(30)),
         session: "v",
         performer: "p",
         ground: None,
@@ -780,7 +780,7 @@ fn a_sign_condition_verifies_the_key_and_the_covered_hash() {
     let evs = record::events(&r.git, id).unwrap();
     let ev = Evaluator {
         root: &r.work(),
-        timeout: Duration::from_secs(30),
+        timeout: Some(Duration::from_secs(30)),
         session: "v",
         performer: "p",
         ground: Some(Ground {

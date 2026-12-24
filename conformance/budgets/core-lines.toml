@@ -21,6 +21,11 @@
 budget = 900
 target = 700
 
+# new 2026-12-24: a change to a bound the user set (`[run]`, `[verify]`, `[limits]`)
+# is recorded and named at `war done`, kept out of verbs.rs
+["crates/openwarrant-doc/src/bounds.rs"]
+budget = 80
+
 ["crates/openwarrant-doc/src/brief.rs"]
 # new: the session-start brief (`war hook context`), moved out of verbs.rs so verbs keeps its budget
 budget = 100
@@ -33,7 +38,9 @@ budget = 150
 
 ["crates/openwarrant-doc/src/eval.rs"]
 # why: 600 -> 610: reproducers run before the verifier is asked again
-budget = 610
+# why: 610 -> 650: no time limit this tool picks: the limit is optional, and a
+# command stopped at a user's limit names the setting that set it
+budget = 650
 
 ["crates/openwarrant-doc/src/git.rs"]
 budget = 250
@@ -90,7 +97,8 @@ budget = 250
 
 ["crates/openwarrant-doc/src/verbs.rs"]
 # why: 1250 -> 1260: take.fresh and the reproducer a FAIL leaves, shown to the worker
-budget = 1260
+# why: 1260 -> 1270: a changed bound is recorded and named at `war done`
+budget = 1270
 target = 900
 
 ["crates/openwarrant-doc/src/verify.rs"]
@@ -99,7 +107,8 @@ target = 900
 # why: 620 -> 630 for `AFTER`, what a claim cannot require, said in both packets
 # (Argos 0.8 trial 5: four gate documents FAILed on their own merge commit)
 # why: 630 -> 650: the budget a timeout names, and the reproducer a FAIL may leave
-budget = 650
+# why: 650 -> 660: no time limit this tool picks: the verifier's limit is optional
+budget = 660
 
 ["crates/openwarrant-doc/src/work.rs"]
 budget = 300
@@ -146,4 +155,5 @@ target = 300
 # why: 370 -> 490: a newer tree stops the job judging the old one (its process tree, read
 # from /proc, and its checkouts), the time left and the --wait lever in the
 # verifying reply, and joining a run (Argos 0.8 trial 6: 127 `war done` steps)
-budget = 490
+# why: 490 -> 510: no time limit this tool picks; a job with none says so
+budget = 510
