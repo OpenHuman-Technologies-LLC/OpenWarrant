@@ -48,7 +48,7 @@ fi
 
 f2 "$R" s1 new "Publish the release" --owns 'rel/**' --done true --open; L437_B=$(f2_id "$F2_OUT")
 f2 "$R" s2 done "$L437_B"; L437_NT=$F2_OUT; L437_NT_RC=$F2_RC
-if [[ $L437_NT_RC == 1 && "$L437_NT" == "done.not-taken: $L437_B is open, not taken; asking: shell:s2; war take $L437_B" ]]; then
+if [[ $L437_NT_RC == 1 && "$L437_NT" == "done.not-taken: $L437_B is open, not taken; asking: shell:s2; war take $L437_B, or claim it done under its ## Progress" ]]; then
     f2_ok "done.not-taken names the asker" "'$L437_NT'"
 else
     f2_fail "done.not-taken names the asker" "exit $L437_NT_RC '$L437_NT'"
