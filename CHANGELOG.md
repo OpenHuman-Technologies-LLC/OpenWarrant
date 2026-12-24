@@ -6,6 +6,12 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.22] — 2026-12-24
+
+alpha.22 makes the work document the handoff: a strong model writes it once, a cheaper one implements from it, and
+neither needs war installed to read it (owner decisions, 2026-12-24). `war next` and the committed `work/next` print
+one arrival view; a skeleton, objectives and finishing by a claim of done complete it.
+
 ### Added
 
 - **The arrival read** (owner decisions 2026-12-24): `war next` prints, from the files each time, the objectives, a one-line index of `spec/`, the open work, then the item to work on with the spec sections it links to, whole and last. Of `## Progress` it shows only the newest entry and how many came before. `war init` commits `work/next`, a POSIX script (sh, git, awk) that prints the same with no install. It cannot see who has taken what, and says so. It offers to install war at a terminal (pinned to its release's `install.sh` checksum) and prints the install line otherwise. `war next` and `war take` run the same script, so the views never disagree, and `war take` right after `war next` says so in one line instead of printing the document again. `[next] full = true` prints the whole spec instead. `war init` also adds a `next` recipe to an existing justfile.
