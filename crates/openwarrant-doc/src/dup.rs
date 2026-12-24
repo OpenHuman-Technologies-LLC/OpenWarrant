@@ -101,7 +101,10 @@ fn cmp(a: (usize, usize), b: (usize, usize)) -> std::cmp::Ordering {
 /// The similarity of two documents as an exact ratio (shared, union).
 pub fn similarity(a: &Doc, b: &Doc) -> (usize, usize) {
     let title = |d: &Doc| tokens(d.title().unwrap_or(""));
-    let all = |d: &Doc| &title(d) | &tokens(&d.body);
+    // The skeleton `war new` writes is the template's words, not the
+    // document's: every new document would otherwise look like every other.
+    let skeleton = tokens(crate::next::SKELETON);
+    let all = |d: &Doc| &title(d) | &(&tokens(&d.body) - &skeleton);
     let t = jaccard(&title(a), &title(b));
     let f = jaccard(&all(a), &all(b));
     if cmp(t, f).is_ge() { t } else { f }

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The Claude Code plugin on Format 2.0 (#532 lean surface): the war MCP
-# server, one SessionStart hook that loads the work a session holds, and two
-# optional skills. Each claim is paired with its refusal:
+# server and one SessionStart hook that loads the work a session holds; the
+# optional openwarrant-skills plugin carries two wrappers. Each claim is paired with its refusal:
 #
 # - The loader prints the held document, within 2048 bytes: a short one
 #   whole, a long one cut at a line naming the file. It prints nothing with
@@ -190,7 +190,7 @@ if total > 512 or bad or not sys.argv[1:]:
     sys.exit(f"over budget: {total} bytes together; {bad}")
 print(total)
 PY
-mapfile -t PL_SKILLS < <(LC_ALL=C find "$REPO_ROOT/.claude/skills" -name SKILL.md | sort)
+mapfile -t PL_SKILLS < <(LC_ALL=C find "$REPO_ROOT/plugins/openwarrant-skills/skills/war-grill" "$REPO_ROOT/plugins/openwarrant-skills/skills/war-review" -name SKILL.md | sort)
 PL_FM=$(python3 "$PL_T/front.py" "${PL_SKILLS[@]}" 2>&1); PL_RC=$?
 mkdir -p "$PL_T/long"
 printf -- '---\nname: long\ndescription: "%s"\n---\nbody\n' "$(printf 'x%.0s' $(seq 1 300))" > "$PL_T/long/SKILL.md"
@@ -232,7 +232,7 @@ if bad:
     sys.exit("\n".join(bad))
 print(len(sys.argv) - 1)
 PY
-mapfile -t PL_SHIPS < <(cd "$REPO_ROOT" && LC_ALL=C find .claude-plugin .claude/hooks .claude/skills .mcp.json -type f | sort)
+mapfile -t PL_SHIPS < <(cd "$REPO_ROOT" && LC_ALL=C find .claude-plugin plugins/openwarrant-skills/.claude-plugin plugins/openwarrant-skills/skills/war-grill plugins/openwarrant-skills/skills/war-review .claude/hooks .mcp.json -type f | sort)
 PL_V=$(cd "$REPO_ROOT" && python3 "$PL_T/verbs.py" "${PL_SHIPS[@]}" 2>&1); PL_RC=$?
 printf -- '---\nname: x\ndescription: y\n---\nRun `war view prime --session`, then `war start --lane a`.\n' > "$PL_T/planted.md"
 PL_V2=$(python3 "$PL_T/verbs.py" "$PL_T/planted.md" 2>&1); PL_RC2=$?

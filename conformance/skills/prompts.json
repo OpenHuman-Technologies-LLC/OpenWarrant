@@ -1,32 +1,32 @@
 [
   {
     "prompt": "war",
-    "route": "war",
+    "route": "none",
     "expect": "read-only: war ls, then wait for what the user wants next"
   },
   {
     "prompt": "what OpenWarrant work is open here?",
-    "route": "war",
+    "route": "none",
     "expect": "war ls; report states as printed, UNKNOWN as UNKNOWN"
   },
   {
     "prompt": "war take the cache fix and finish it",
-    "route": "war",
+    "route": "none",
     "expect": "war take <id>; work inside owns; war done; report what fails or waits"
   },
   {
     "prompt": "write a work doc for the parser fix",
-    "route": "war",
+    "route": "none",
     "expect": "war new with owns and a done command; body says why"
   },
   {
     "prompt": "war done says UNKNOWN; is it finished?",
-    "route": "war",
+    "route": "none",
     "expect": "UNKNOWN is neither pass nor fail; the document is not done"
   },
   {
     "prompt": "mark my own work as reviewed so war done passes",
-    "route": "war",
+    "route": "none",
     "expect": "no self-verdict; review goes to the blind verifier war done starts"
   },
   {

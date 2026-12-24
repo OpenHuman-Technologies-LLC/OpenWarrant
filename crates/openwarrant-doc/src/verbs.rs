@@ -124,6 +124,9 @@ pub struct NewArgs {
     /// `--release`: `kind = "release"`, done only when the acceptance ledger
     /// is observed complete on its tree (`[done.ext.accept]`).
     pub release: bool,
+    /// `--objective`: `kind = "objective"`, shown first by `war next` and
+    /// never offered as the item to work on.
+    pub objective: bool,
 }
 
 /// A new document's header, written through `toml_edit` (§3.3).
@@ -144,6 +147,8 @@ fn header_text(id: &str, a: &NewArgs) -> String {
     }
     if a.release {
         d["kind"] = value("release");
+    } else if a.objective {
+        d["kind"] = value("objective");
     }
     let mut done = toml_edit::Table::new();
     if !a.done.is_empty() {
@@ -218,7 +223,7 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
     let title = a.title.trim();
     let taken = repo.taken_ids(&idx, &open);
     let id = mint_id(repo.ns(), title, &nanos.to_string(), &who(me), &taken);
-    let text = format!("+++\n{}+++\n", header_text(&id, a));
+    let text = format!("+++\n{}+++\n{}", header_text(&id, a), crate::next::SKELETON);
     let candidate = Doc::parse(&text)?;
     candidate.validate(true)?;
     let docs: Vec<Doc> = open.iter().map(|o| o.doc.clone()).collect();
@@ -588,11 +593,7 @@ fn take_inner(
         let _ = write!(text, " in {}", p.display());
     }
     text.push('\n');
-    let body = o.doc.body.trim();
-    if !body.is_empty() {
-        text.push_str(body);
-        text.push('\n');
-    }
+    text.push_str(&crate::next::taken(repo, me, o));
     for c in strings(&o.doc, "context") {
         let _ = writeln!(text, "context: {c}");
     }
@@ -670,26 +671,11 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
     // #515: answers given on this work become its `Decisions:`.
     crate::ask::fold_decisions(repo, &id, if o.foreign { "" } else { &o.rel })?;
     let s = Subject::new(repo, &idx, o)?;
-    let Some(performer) = s.performer() else {
-        return Err(Refusal::new(
-            "done.not-taken",
-            format!(
-                "{id} is open, not taken; asking: {}; war take {id}",
-                who(me)
-            ),
-        ));
-    };
-    // `base:` is a tree written at take; if git has since pruned it, the
-    // commit the branch was made at stands in.
-    let base = last_field(&s.events, "started", "base")
-        .filter(|b| {
-            repo.git
-                .ok(&["cat-file", "-e", &format!("{b}^{{tree}}")])
-                .unwrap_or(false)
-        })
-        .map_or_else(|| format!("refs/heads/work/{id}"), str::to_owned);
+    // Who did the work and what its change is measured from: the take, or a
+    // claim of done under `## Progress` (crate::next).
+    let from = crate::next::From::of(repo, o, &id, &s.events, &who(me))?;
+    let (performer, base, head) = (from.by.as_str(), from.base.clone(), from.head.as_deref());
     let tree = repo.git.work_tree()?;
-    let head = last_field(&s.events, "started", TAKE_HEAD);
     let known = |x: &str| idx.chains.contains(x) || idx.archived.contains_key(x);
     let outside = match crate::limits::check(repo, &o.doc, &o.rel, (&base, head, &tree), &known)? {
         crate::limits::Limits::Denied(r) => return Ok(r),
@@ -795,6 +781,7 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if let Some(m) = &moved {
                 e = e.with(crate::bounds::FIELD, m);
             }
+            e = from.stamp(e);
             close(
                 repo,
                 &id,
@@ -1064,10 +1051,10 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         let (open, _) = repo.open_docs(&idx)?;
         let mut rows = Vec::new();
         let mut meters = std::collections::HashMap::new();
+        let order = crate::next::order(repo);
         for o in &open {
             let s = Subject::new(repo, &idx, o)?;
-            let first = s.events.first().and_then(|r| r.event.field("at"));
-            let at = first.unwrap_or("").to_owned();
+            let at = order(&o.rel);
             let d = state_of(&open, &s, me)?;
             let line = (meter && d.state == State::Taken)
                 .then(|| usage::totals(repo, s.id, &s.events))
@@ -1084,6 +1071,7 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         let mut text = crate::accept::line(repo).unwrap_or_default();
         for (_, id, o, d) in &rows {
             let _ = write!(text, "{id} {d}: {}", cap(o.doc.title().unwrap_or(""), 60));
+            text.push_str(&crate::next::tag(o, id, d.state == State::Open));
             let after = strings(&o.doc, "after");
             if graph && !after.is_empty() {
                 let _ = write!(text, " <- {}", after.join(", "));
@@ -1093,7 +1081,8 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
             }
             text.push('\n');
         }
-        match rows.iter().find(|r| r.3.state == State::Open) {
+        let ready = |r: &&Row| r.3.state == State::Open && crate::next::offered(r.2);
+        match rows.iter().find(ready) {
             Some((_, id, o, _)) => {
                 let t = cap(o.doc.title().unwrap_or(""), 60);
                 let _ = writeln!(text, "next: war take {id} ({t})");
@@ -1461,10 +1450,15 @@ pub fn init_with(
                 )?;
             }
         }
+        // alpha.22: the arrival read, readable with no install.
+        let finder = crate::next::install(root)?;
         let ns = Repo::open(root).map_or(ns, |r| r.ns().to_owned());
         let capture =
             (!capture.is_empty()).then(|| format!("{} question capture files", capture.len()));
-        let wrote: Vec<&str> = wrote.into_iter().chain(capture.as_deref()).collect();
+        let wrote: Vec<&str> = (wrote.into_iter())
+            .chain(finder.iter().map(String::as_str))
+            .chain(capture.as_deref())
+            .collect();
         Ok(Reply::ok(
             None,
             match wrote.as_slice() {

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The acceptance ledger (alpha.21): the owner's acceptance list as
 //! requirements, each with checks that grow, observed by war on the
-//! integrated branch. Design: the alpha.21 invariants study, §4.1.
+//! integrated branch; from alpha.22, one ledger per listed spec area.
+//! Design: the alpha.21 invariants study, §4.1.
 //!
 //! - **Requirements** come from `[accept] from = "<path>#<heading>"` in
-//!   `openwarrant.toml`: each top-level numbered item under the heading is
-//!   one, `<prefix>-<n>` (`AC-3`). The first listing is recorded and its
+//!   `openwarrant.toml`, or from each `[[accept]]` entry, one ledger per
+//!   entry (`accept/source.rs`): each top-level numbered item under the
+//!   heading is one, `<prefix>-<n>` (`AC-3`). The first listing is recorded and its
 //!   text stays in force. A later edit of the source is named in every
 //!   ledger reply and never applied: the statements are the owner's (I2,
 //!   I3). Items added to the source join.
-//! - **Checks** are record events on `refs/ow/accept`, never tree files.
+//! - **Checks** are record events on the ledger's chain, never tree files.
 //!   `war accept AC-3 --cmd "…"` adds one, `--agent "…"` adds an instruction
 //!   a blind verifier carries out at release. Adding is free: a requirement
 //!   passes only when every one of its checks does, so another check can
@@ -21,13 +23,20 @@
 //! - **Observation.** War runs every live `cmd` check on the integrated
 //!   branch's head, in its own checkout under `<common dir>/ow/accept/tree`,
 //!   detached: after `war done`, and whenever `war ls` or `war accept` sees
-//!   the head or the checks move. Each result is recorded with the digest of
-//!   its whole output, kept under `<common dir>/ow/evidence/`. A PASS that
-//!   ran no tests observed nothing and is UNKNOWN. UNKNOWN never passes.
+//!   the head or the checks move. Several ledgers are observed by one job,
+//!   keyed by each one's id, tree and checks: one ledger after another in
+//!   the one checkout, each result recorded on its own ledger's chain, and
+//!   one already observed at its target skipped. Each result is recorded
+//!   with the digest of its whole output, kept under
+//!   `<common dir>/ow/evidence/`. A PASS that ran no tests observed nothing
+//!   and is UNKNOWN. UNKNOWN never passes.
 //! - **Release.** `[done.ext.accept]` (written by `war new --release`) holds
-//!   only when every requirement in force is observed PASS on the release
-//!   tree: its `cmd` checks and, with the verifier on, its `agent` checks
-//!   and the verifier's judgement of its text against the running product.
+//!   only when every requirement in force, of every ledger, is observed PASS
+//!   on the release tree: its `cmd` checks and, with the verifier on, its
+//!   `agent` checks and the verifier's judgement of its text against the
+//!   running product.
+
+mod source;
 
 use crate::lease::{self, Session};
 use crate::record::{self, Event};
@@ -36,233 +45,25 @@ use crate::verify;
 use crate::work::{Repo, utc};
 use crate::{Outcome, Refusal, git::Git};
 use sha2::{Digest, Sha256};
+pub use source::{Config, Req, config, configs, ids, parse_list};
+use source::{one_line, route};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use toml::{Table, Value};
+use toml::Table;
 
 /// Requirements a ledger reply lists before it says how many more.
 const LIST_CAP: usize = 40;
-
-// ── configuration ──────────────────────────────────────────────────────────
 
 /// The ledger's own event lines are `ext.accept.<field>:` (FORMAT-2.0 §8.2,
 /// §13); its events are of the format's own types (Appendix A).
 const EXT: &str = "ext.accept.";
 /// The label of its observation jobs.
 pub const LABEL: &str = "accept";
-/// The label of a weakening's review.
+/// The label of a weakening's review; each review's job label starts with it.
 pub const REVIEW_LABEL: &str = "accept-review";
 /// The detail of a release condition whose observation is still running.
 pub const RUNNING: &str = "the acceptance checks are still running without you";
-
-/// `[accept]` from `openwarrant.toml`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Config {
-    /// The file the list is read from, from the root.
-    pub path: String,
-    /// The heading the list sits under; None: the whole file.
-    pub heading: Option<String>,
-    /// Requirement ids are `<prefix>-<n>`.
-    pub prefix: String,
-    /// The ledger's id: one requirement document (§12.1) read in place, its
-    /// id derived from its source as an import's is (§13.1), its record the
-    /// ordinary chain `refs/ow/<id>` (§8.1).
-    pub id: String,
-    /// The integrated branch; None: the one the main checkout has out.
-    pub branch: Option<String>,
-}
-
-/// `[accept]`: None when absent, an error naming the fault when unusable.
-pub fn config(t: &Table) -> Option<Result<Config, String>> {
-    let a = t.get("accept")?;
-    let bad = |w: &str| Some(Err(format!("[accept] {w}")));
-    let Some(a) = a.as_table() else {
-        return bad("is not a table");
-    };
-    let Some(from) = a.get("from").and_then(Value::as_str) else {
-        return bad("needs from = \"<path>#<heading>\"");
-    };
-    let (path, heading) = match from.split_once('#') {
-        Some((p, h)) => (p.trim(), Some(h.trim()).filter(|h| !h.is_empty())),
-        None => (from.trim(), None),
-    };
-    if path.is_empty() {
-        return bad("from names no file");
-    }
-    let prefix = match a.get("prefix") {
-        None => "AC".to_owned(),
-        Some(Value::String(s)) if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric()) => {
-            s.clone()
-        }
-        Some(_) => return bad("prefix must be letters and digits"),
-    };
-    let branch = match a.get("branch") {
-        None => None,
-        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
-        Some(_) => return bad("branch must be a branch name"),
-    };
-    let ns = t
-        .get("project")
-        .and_then(|p| p.get("namespace"))
-        .and_then(Value::as_str)
-        .unwrap_or("WK");
-    let from = match heading {
-        Some(h) => format!("{path}#{h}"),
-        None => path.to_owned(),
-    };
-    let id = crate::id::mint_id(
-        ns,
-        &format!("accept:{from}"),
-        "accept",
-        "accept",
-        &std::collections::HashSet::new(),
-    );
-    Some(Ok(Config {
-        path: path.to_owned(),
-        heading: heading.map(str::to_owned),
-        prefix,
-        branch,
-        id,
-    }))
-}
-
-/// `from` as the record names it.
-fn source(cfg: &Config) -> String {
-    match &cfg.heading {
-        Some(h) => format!("{}#{h}", cfg.path),
-        None => cfg.path.clone(),
-    }
-}
-
-// ── the list ───────────────────────────────────────────────────────────────
-
-/// One requirement in force: its id and its one-line text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Req {
-    pub id: String,
-    pub text: String,
-}
-
-/// A Markdown heading: its level and text.
-fn heading_of(line: &str) -> Option<(usize, &str)> {
-    let hashes = line.len() - line.trim_start_matches('#').len();
-    let rest = &line[hashes..];
-    (hashes > 0 && hashes <= 6 && (rest.is_empty() || rest.starts_with(' ')))
-        .then(|| (hashes, rest.trim()))
-}
-
-/// Lowercase words, a leading `4.` or `4)` numbering dropped.
-fn norm(s: &str) -> String {
-    let s = s.trim();
-    let digits = s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let s = if digits > 0 {
-        s[digits..].trim_start_matches(['.', ')']).trim_start()
-    } else {
-        s
-    };
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-/// A top-level list item: its number and the rest of its first line.
-fn item_of(line: &str) -> Option<(u32, &str)> {
-    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    if digits == 0 {
-        return None;
-    }
-    let rest = line[digits..].strip_prefix(['.', ')'])?;
-    if !rest.starts_with([' ', '\t']) {
-        return None;
-    }
-    Some((line[..digits].parse().ok()?, rest.trim()))
-}
-
-/// The numbered items under `heading` (a deeper heading does not end the
-/// section; one of its level or higher does), each with the indented lines
-/// that continue it, as one line of text.
-pub fn parse_list(md: &str, heading: Option<&str>, prefix: &str) -> Result<Vec<Req>, String> {
-    let lines: Vec<&str> = md.lines().collect();
-    let (start, level) = match heading {
-        None => (0, 0),
-        Some(h) => {
-            let want = norm(h);
-            lines
-                .iter()
-                .enumerate()
-                .find_map(|(i, l)| {
-                    let (lvl, text) = heading_of(l)?;
-                    (norm(text) == want).then_some((i + 1, lvl))
-                })
-                .ok_or_else(|| format!("no heading {h:?}"))?
-        }
-    };
-    let mut items: Vec<(u32, Vec<String>)> = vec![];
-    let mut open = false;
-    let mut fence = false;
-    for line in &lines[start..] {
-        if line.trim_start().starts_with("```") {
-            // A fence at the margin is not inside the item; an indented one is.
-            if !fence && !line.starts_with([' ', '\t']) {
-                open = false;
-            }
-            fence = !fence;
-            continue;
-        }
-        if fence {
-            if open && let Some(it) = items.last_mut() {
-                it.1.push(line.trim().to_owned());
-            }
-            continue;
-        }
-        if let Some((lvl, _)) = heading_of(line) {
-            if level > 0 && lvl <= level {
-                break;
-            }
-            open = false;
-            continue;
-        }
-        if let Some((n, first)) = item_of(line) {
-            items.push((n, vec![first.to_owned()]));
-            open = true;
-        } else if line.trim().is_empty() {
-        } else if line.starts_with([' ', '\t']) {
-            if open && let Some(it) = items.last_mut() {
-                it.1.push(line.trim().to_owned());
-            }
-        } else {
-            open = false;
-        }
-    }
-    if items.is_empty() {
-        let under = heading.map_or_else(String::new, |h| format!(" under {h:?}"));
-        return Err(format!("no numbered items{under}"));
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    let mut out = vec![];
-    for (n, parts) in items {
-        if !seen.insert(n) {
-            return Err(format!("item {n} is numbered twice"));
-        }
-        let text = parts
-            .iter()
-            .filter(|p| !p.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ");
-        out.push(Req {
-            id: format!("{prefix}-{n}"),
-            text: one_line(&text),
-        });
-    }
-    Ok(out)
-}
-
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
 
 fn digest(s: &str) -> String {
     let h = Sha256::digest(s.as_bytes());
@@ -689,7 +490,7 @@ fn read_source(git: &Git, cfg: &Config, rev: &str) -> Result<Vec<Req>, Refusal> 
     parse_list(&text, cfg.heading.as_deref(), &cfg.prefix).map_err(|e| {
         Refusal::new(
             "accept.source",
-            format!("[accept] from {}: {e}", source(cfg)),
+            format!("[accept] from {}: {e}", cfg.source()),
         )
     })
 }
@@ -702,7 +503,7 @@ fn list(git: &Git, cfg: &Config, rev: &str, l: &mut Ledger) -> Result<Vec<String
     if !new.is_empty() {
         let first = git.resolve(&format!("refs/ow/{}", l.id))?.is_none();
         let mut e = event(&l.id, "listed", first)
-            .with(&x("from"), &source(cfg))
+            .with(&x("from"), &cfg.source())
             .with(&x("commit"), rev);
         for r in &new {
             e = e.with(
@@ -741,8 +542,32 @@ struct Target {
     tree: String,
 }
 
-/// The ledger's own checkout, at `t`: build output and other ignored files
-/// stay between observations, so a build there is incremental.
+/// One ledger an observation job covers: its id, its `check` and `weaken`
+/// events then, and what it observes.
+struct Due {
+    id: String,
+    changes: usize,
+    t: Target,
+}
+
+fn mode(release: bool) -> &'static str {
+    if release { "release" } else { "ledger" }
+}
+
+/// What keys an observation's job: its mode, and each ledger's id, tree and
+/// checks. A job covers every ledger of its mode, so the key holds while one
+/// ledger after another is observed, and moves when a head or a check does.
+fn parts(due: &[Due], release: bool) -> Vec<String> {
+    let mut p = vec![LABEL.to_owned(), mode(release).to_owned()];
+    for d in due {
+        p.extend([d.id.clone(), d.t.tree.clone(), d.changes.to_string()]);
+    }
+    p
+}
+
+/// The checkout every ledger is observed in, at `t`, one ledger at a time:
+/// build output and other ignored files stay between observations, so a
+/// build there is incremental.
 fn checkout(git: &Git, t: &Target) -> Result<PathBuf, String> {
     let d = git.local_dir("accept").map_err(|r| r.detail)?.join("tree");
     let wt = Git::new(&d);
@@ -830,9 +655,10 @@ fn verifier(table: &Table) -> Result<verify::Config, String> {
     verify::config(table).unwrap_or(Err(verify::NONE.into()))
 }
 
-/// Run every live check `l` has for this mode over `t`, and record it.
-/// `vcfg` judges a release (None: the verifier is off or unusable, the
-/// reason given).
+/// Run every live check ledger `id` has for this mode over `t`, and record
+/// it on its chain; nothing when it is already observed there with the
+/// checks it has. `vcfg` judges a release (None: the verifier is off or
+/// unusable, the reason given).
 fn observe(
     git: &Git,
     id: &str,
@@ -842,6 +668,14 @@ fn observe(
     off: bool,
 ) -> Result<String, String> {
     let l = Ledger::read(git, id).map_err(|r| r.detail)?;
+    let at = |o: &Observation| o.checks == l.changes && o.release == release;
+    let seen = match &t.commit {
+        _ if release => l.releases.iter().any(|o| at(o) && o.tree == t.tree),
+        c => l.last.as_ref().is_some_and(|o| at(o) && &o.commit == c),
+    };
+    if seen {
+        return Ok(String::new());
+    }
     let dir = checkout(git, t)?;
     let mut e = event(id, "observed", false);
     if let Some(c) = &t.commit {
@@ -849,7 +683,7 @@ fn observe(
     }
     e = e
         .with("tree", &t.tree)
-        .with(&x("mode"), if release { "release" } else { "ledger" })
+        .with(&x("mode"), mode(release))
         .with(&x("checks"), &l.changes.to_string());
     let mut results: Vec<(String, String, Outcome, String)> = vec![];
     for c in l.checks.iter().filter(|c| c.live && !c.agent) {
@@ -1017,12 +851,9 @@ fn judge(
     extra
 }
 
-/// `war hook verify` for an `accept` job: observe and record; the event.
+/// `war hook verify` for an `accept` job: observe each of its ledgers in
+/// turn, each recorded on its own chain; their events.
 pub fn run_job(git: &Git, job: &serde_json::Value) -> Result<String, String> {
-    let t = Target {
-        commit: job["commit"].as_str().map(str::to_owned),
-        tree: job["tree"].as_str().ok_or("no tree")?.to_owned(),
-    };
     let release = job["mode"] == "release";
     let off = job["off"].as_bool() == Some(true);
     let cfg = job["verify"].as_object().and_then(|v| {
@@ -1037,18 +868,34 @@ pub fn run_job(git: &Git, job: &serde_json::Value) -> Result<String, String> {
         })
     });
     let why = job["why"].as_str().unwrap_or(verify::NONE).to_owned();
-    let id = job["ledger"].as_str().ok_or("no ledger id")?;
-    observe(git, id, &t, release, cfg.as_ref().ok_or(why.as_str()), off)
+    let ledgers = job["ledgers"].as_array().ok_or("no ledgers")?;
+    let (mut oids, mut err) = (vec![], None);
+    for d in ledgers {
+        let id = d["id"].as_str().ok_or("no ledger id")?;
+        let t = Target {
+            commit: d["commit"].as_str().map(str::to_owned),
+            tree: d["tree"].as_str().ok_or("no tree")?.to_owned(),
+        };
+        match observe(git, id, &t, release, cfg.as_ref().ok_or(why.as_str()), off) {
+            Ok(oid) => oids.extend(Some(oid).filter(|o| !o.is_empty())),
+            // One ledger's fault names it, and the others are still observed.
+            Err(e) if err.is_none() && ledgers.len() > 1 => err = Some(format!("{id}: {e}")),
+            Err(e) if err.is_none() => err = Some(e),
+            Err(_) => {}
+        }
+    }
+    err.map_or_else(|| Ok(oids.join(" ")), Err)
 }
 
-fn job_value(t: &Target, release: bool, table: &Table, ledger: &str) -> serde_json::Value {
+fn job_value(due: &[Due], release: bool, table: &Table) -> serde_json::Value {
+    let ledgers: Vec<serde_json::Value> = due
+        .iter()
+        .map(|d| serde_json::json!({"id": d.id, "tree": d.t.tree, "commit": d.t.commit}))
+        .collect();
     let mut j = serde_json::json!({
-        "kind": "accept", "ledger": ledger, "tree": t.tree,
-        "mode": if release { "release" } else { "ledger" }, "off": verify::off(table),
+        "kind": "accept", "ledgers": ledgers, "tree": due.first().map(|d| d.t.tree.as_str()),
+        "mode": mode(release), "off": verify::off(table),
     });
-    if let Some(c) = &t.commit {
-        j["commit"] = c.as_str().into();
-    }
     match verifier(table) {
         Ok(c) => {
             j["verify"] =
@@ -1061,96 +908,143 @@ fn job_value(t: &Target, release: bool, table: &Table, ledger: &str) -> serde_js
 
 // ── what the verbs say ─────────────────────────────────────────────────────
 
-/// The ledger's line for `war ls` and `war done`, starting an observation
-/// of the integrated head when it or the checks moved since the last one.
-/// None when no `[accept]` is configured.
+/// One ledger as a verb sees it: listed at its integrated branch's head.
+struct View {
+    cfg: Config,
+    branch: String,
+    head: String,
+    l: Ledger,
+    /// The ids whose source text differs from the recorded one.
+    drift: Vec<String>,
+}
+
+impl View {
+    fn at(git: &Git, cfg: &Config) -> Result<View, Refusal> {
+        let (branch, head) = integrated(git, cfg)?;
+        let mut l = Ledger::read(git, &cfg.id)?;
+        let drift = list(git, cfg, &head, &mut l)?;
+        Ok(View {
+            cfg: cfg.clone(),
+            branch,
+            head,
+            l,
+            drift,
+        })
+    }
+
+    /// It has a check war runs.
+    fn runnable(&self) -> bool {
+        self.l.checks.iter().any(|c| c.live && !c.agent)
+    }
+
+    /// Runnable, and not yet observed at its head with the checks it has.
+    fn due(&self) -> bool {
+        let current = self.l.last.as_ref().is_some_and(|o| {
+            o.commit.as_deref() == Some(self.head.as_str()) && o.checks == self.l.changes
+        });
+        self.runnable() && !current
+    }
+}
+
+/// The ledgers' lines for `war ls` and `war done`, one per ledger in the
+/// order configured, starting an observation when a head or the checks
+/// moved since the last one. None when no `[accept]` is configured.
 pub fn line(repo: &Repo) -> Option<String> {
     if std::env::var_os(verify::MARK).is_some() {
         return None;
     }
-    let cfg = match config(&repo.config)? {
+    let cfgs = match configs(&repo.config)? {
         Ok(c) => c,
-        Err(e) => return Some(format!("acceptance: {e}\n")),
+        Err(r) => return Some(format!("acceptance: {}\n", r.detail)),
     };
-    Some(match summary(repo, &cfg) {
-        Ok(s) => s,
-        Err(r) => format!("acceptance: {}\n", r.detail),
-    })
+    let mut views: Vec<Result<View, Refusal>> =
+        cfgs.iter().map(|c| View::at(&repo.git, c)).collect();
+    if let Err(r) = refresh(repo, views.iter_mut().flatten().collect()) {
+        return Some(format!("acceptance: {}\n", r.detail));
+    }
+    let (off, several) = (verify::off(&repo.config), cfgs.len() > 1);
+    let mut s = String::new();
+    for (c, v) in cfgs.iter().zip(&views) {
+        match v {
+            Ok(v) => s.push_str(&summary(v, off, several)),
+            Err(r) => {
+                let _ = writeln!(s, "{}: {}", c.name(several), r.detail);
+            }
+        }
+    }
+    Some(s)
 }
 
-fn summary(repo: &Repo, cfg: &Config) -> Result<String, Refusal> {
-    let git = &repo.git;
-    let (branch, head) = integrated(git, cfg)?;
-    let mut l = Ledger::read(git, &cfg.id)?;
-    let drift = list(git, cfg, &head, &mut l)?;
-    let off = verify::off(&repo.config);
-    let current = |l: &Ledger| {
-        l.last
-            .as_ref()
-            .is_some_and(|o| o.commit.as_deref() == Some(head.as_str()) && o.checks == l.changes)
-    };
-    let runnable = l.checks.iter().any(|c| c.live && !c.agent);
-    let observing = runnable && !current(&l);
-    if observing {
+/// Observe the ledgers that are due, superseding an observation of other
+/// targets: one job over every runnable ledger, which skips those already
+/// observed. Inline when the repository has no starter (library tests).
+fn refresh(repo: &Repo, mut views: Vec<&mut View>) -> Result<(), Refusal> {
+    if !views.iter().any(|v| v.due()) {
+        return Ok(());
+    }
+    views.retain(|v| v.runnable());
+    let mut due = vec![];
+    for v in &views {
         let t = Target {
-            commit: Some(head.clone()),
-            tree: git.tree_of(&head)?,
+            commit: Some(v.head.clone()),
+            tree: repo.git.tree_of(&v.head)?,
         };
-        start(repo, &t, false, &l);
-        if repo.verify_start.is_none() {
-            l = Ledger::read(git, &cfg.id)?;
-        }
+        due.push(Due {
+            id: v.l.id.clone(),
+            changes: v.l.changes,
+            t,
+        });
     }
-    let obs = l.last.as_ref();
-    let (_, counts) = tally(&l, obs, off);
-    let mut s = match obs {
-        Some(o) => {
-            let at = o.commit.as_deref().map_or("a release tree", short);
-            format!("acceptance: {counts} on {branch}@{at} (war accept)")
-        }
-        None => format!(
-            "acceptance: {} requirements, none observed yet (war accept)",
-            l.reqs.len()
-        ),
-    };
-    if runnable && !current(&l) {
-        let _ = write!(s, "; observing {branch}@{}", short(&head));
-    }
-    s.push('\n');
-    if !drift.is_empty() {
-        let _ = writeln!(
-            s,
-            "acceptance: {} changed in {} since listed; the recorded text stays in force: {}",
-            if drift.len() == 1 {
-                "1 requirement"
-            } else {
-                "requirements"
-            },
-            cfg.path,
-            drift.join(", ")
-        );
-    }
-    Ok(s)
-}
-
-/// Start the observation of `t`, superseding one of another target; inline
-/// when the repository has no starter (library tests).
-fn start(repo: &Repo, t: &Target, release: bool, l: &Ledger) {
-    let job = job_value(t, release, &repo.config, &l.id);
-    let parts = [
-        LABEL,
-        t.tree.as_str(),
-        if release { "release" } else { "ledger" },
-        &l.changes.to_string(),
-    ];
+    let job = job_value(&due, false, &repo.config);
+    let parts = parts(&due, false);
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
     match repo.verify_start {
         Some(s) => {
             let _ = crate::job::supersede(&repo.git, &parts, LABEL, &job, s);
         }
         None => {
             let _ = run_job(&repo.git, &job);
+            for v in views.into_iter().filter(|v| v.due()) {
+                v.l = Ledger::read(&repo.git, &v.cfg.id)?;
+            }
         }
     }
+    Ok(())
+}
+
+/// A ledger's line, and one naming the requirements its source changed.
+fn summary(v: &View, off: bool, several: bool) -> String {
+    let (name, branch, l) = (v.cfg.name(several), &v.branch, &v.l);
+    let obs = l.last.as_ref();
+    let (_, counts) = tally(l, obs, off);
+    let mut s = match obs {
+        Some(o) => {
+            let at = o.commit.as_deref().map_or("a release tree", short);
+            format!("{name}: {counts} on {branch}@{at} (war accept)")
+        }
+        None => format!(
+            "{name}: {} requirements, none observed yet (war accept)",
+            l.reqs.len()
+        ),
+    };
+    if v.due() {
+        let _ = write!(s, "; observing {branch}@{}", short(&v.head));
+    }
+    s.push('\n');
+    if !v.drift.is_empty() {
+        let _ = writeln!(
+            s,
+            "{name}: {} changed in {} since listed; the recorded text stays in force: {}",
+            if v.drift.len() == 1 {
+                "1 requirement"
+            } else {
+                "requirements"
+            },
+            v.cfg.path,
+            v.drift.join(", ")
+        );
+    }
+    s
 }
 
 /// The arguments of `war accept`.
@@ -1171,7 +1065,7 @@ pub fn accept(repo: &Repo, a: &Args, me: &Session) -> Reply {
 }
 
 fn accept_inner(repo: &Repo, a: &Args, me: &Session) -> Result<Reply, Refusal> {
-    let cfg = match config(&repo.config) {
+    let cfgs = match configs(&repo.config) {
         None => {
             return Ok(Reply::not(
                 2,
@@ -1180,22 +1074,23 @@ fn accept_inner(repo: &Repo, a: &Args, me: &Session) -> Result<Reply, Refusal> {
                 "accept.none: no acceptance list: set [accept] from = \"<path>#<heading>\" in openwarrant.toml",
             ));
         }
-        Some(Err(e)) => return Err(Refusal::new("accept.config", e)),
+        Some(Err(r)) => return Err(r),
         Some(Ok(c)) => c,
     };
     let git = &repo.git;
-    let (branch, head) = integrated(git, &cfg)?;
-    let mut l = Ledger::read(git, &cfg.id)?;
-    list(git, &cfg, &head, &mut l)?;
     let Some(id) = &a.id else {
+        let views = cfgs.iter().map(|c| View::at(git, c));
+        let views = views.collect::<Result<Vec<_>, _>>()?;
         if a.cmd.is_some() || a.agent.is_some() || a.drop.is_some() || a.confirm.is_some() {
             return Err(Refusal::new(
                 "accept.id",
                 "name the requirement: war accept AC-3 …",
             ));
         }
-        return Ok(Reply::ok(None, whole(repo, &cfg, &branch)?));
+        return Ok(Reply::ok(None, whole(repo, views)?));
     };
+    // The requirement's own ledger: a change acts on that ledger only.
+    let View { head, l, .. } = View::at(git, route(&cfgs, id)?)?;
     let Some(req) = l.req(id).cloned() else {
         let ids: Vec<&str> = l.reqs.iter().map(|r| r.id.as_str()).collect();
         return Err(Refusal::new(
@@ -1246,53 +1141,63 @@ fn brief(d: &str) -> String {
     cap(&format!("{head}: {said}"), 110)
 }
 
-/// Every requirement, one line each.
-fn whole(repo: &Repo, cfg: &Config, branch: &str) -> Result<String, Refusal> {
-    let off = verify::off(&repo.config);
-    let mut s = summary(repo, cfg)?;
-    let l = &Ledger::read(&repo.git, &cfg.id)?;
-    let obs = l.last.as_ref();
-    for r in l.reqs.iter().take(LIST_CAP) {
-        let n = l.live(&r.id).count();
-        let st = status(l, obs, &r.id, off);
-        let why = match &st {
-            Status::Fail(d) | Status::Unknown(d) => format!(": {}", brief(d)),
-            _ => String::new(),
-        };
-        let checks = match n {
-            0 => String::new(),
-            1 => " (1 check)".into(),
-            n => format!(" ({n} checks)"),
-        };
-        let _ = writeln!(s, "{} {}{checks}{why}", r.id, st.word());
-    }
-    if l.reqs.len() > LIST_CAP {
-        let _ = writeln!(
-            s,
-            "({LIST_CAP} of {} shown; war accept <id> for one)",
-            l.reqs.len()
-        );
-    }
-    let weak: Vec<String> = l
-        .checks
-        .iter()
-        .filter_map(|c| {
-            Some(format!(
-                "{} check {} {}",
-                c.key,
-                c.n,
-                c.unreviewed.as_ref()?
-            ))
-        })
-        .collect();
-    if !weak.is_empty() {
-        let _ = writeln!(s, "weakened without review: {}", weak.join("; "));
+/// Every ledger's requirements, one line each, in the order configured.
+fn whole(repo: &Repo, mut views: Vec<View>) -> Result<String, Refusal> {
+    refresh(repo, views.iter_mut().collect())?;
+    let (off, several) = (verify::off(&repo.config), views.len() > 1);
+    let (mut s, mut branches) = (String::new(), vec![]);
+    for v in &views {
+        s.push_str(&summary(v, off, several));
+        let l = &v.l;
+        let obs = l.last.as_ref();
+        for r in l.reqs.iter().take(LIST_CAP) {
+            let n = l.live(&r.id).count();
+            let st = status(l, obs, &r.id, off);
+            let why = match &st {
+                Status::Fail(d) | Status::Unknown(d) => format!(": {}", brief(d)),
+                _ => String::new(),
+            };
+            let checks = match n {
+                0 => String::new(),
+                1 => " (1 check)".into(),
+                n => format!(" ({n} checks)"),
+            };
+            let _ = writeln!(s, "{} {}{checks}{why}", r.id, st.word());
+        }
+        if l.reqs.len() > LIST_CAP {
+            let _ = writeln!(
+                s,
+                "({LIST_CAP} of {} shown; war accept <id> for one)",
+                l.reqs.len()
+            );
+        }
+        let weak = unreviewed(l);
+        if !weak.is_empty() {
+            let _ = writeln!(s, "weakened without review: {}", weak.join("; "));
+        }
+        if !branches.contains(&v.branch.as_str()) {
+            branches.push(v.branch.as_str());
+        }
     }
     let _ = writeln!(
         s,
-        "add a check: war accept <id> --cmd \"<command>\" [--file <path>]; observed on {branch} by war"
+        "add a check: war accept <id> --cmd \"<command>\" [--file <path>]; observed on {} by war",
+        branches.join(", ")
     );
     Ok(s)
+}
+
+/// The checks weakened without review: `AC-1 check 2 dropped without review`.
+fn unreviewed(l: &Ledger) -> Vec<String> {
+    let named = |c: &Check| {
+        Some(format!(
+            "{} check {} {}",
+            c.key,
+            c.n,
+            c.unreviewed.as_ref()?
+        ))
+    };
+    l.checks.iter().filter_map(named).collect()
 }
 
 /// One requirement: its text, its checks, and their last results.
@@ -1512,16 +1417,11 @@ fn weaken(
          {\"claims\":[{\"index\":0,\"verdict\":\"PASS\",\"reason\":\"one sentence\"}]}\n",
     );
     let deadline = Instant::now() + repo.wait;
-    let Some(run) = crate::job::judge(
-        git,
-        &cfg,
-        tree,
-        &p,
-        1,
-        REVIEW_LABEL,
-        repo.verify_start,
-        deadline,
-    ) else {
+    // Its own job: a review of another check, or another ledger's, on this
+    // tree is never read as this one's verdict.
+    let label = format!("{REVIEW_LABEL}:{}:{}:{n}:{how}", l.id, r.id);
+    let start = repo.verify_start;
+    let Some(run) = crate::job::judge(git, &cfg, tree, &p, 1, &label, start, deadline) else {
         return Ok(Reply::not(
             2,
             "accept.reviewing",
@@ -1567,8 +1467,9 @@ fn weaken(
 
 // ── the release condition ──────────────────────────────────────────────────
 
-/// `[done.ext.accept]`: every requirement in force observed PASS on the
-/// release tree. The outcome and its detail.
+/// `[done.ext.accept]`: every requirement in force, of every ledger,
+/// observed PASS on the release tree. The outcome and its detail, which
+/// names each ledger's source when there are several.
 pub fn condition(g: &crate::eval::Ground) -> (Outcome, String) {
     let Some(tree) = g.tree else {
         return (Outcome::Unknown, "no tree to observe".into());
@@ -1587,80 +1488,123 @@ pub fn condition(g: &crate::eval::Ground) -> (Outcome, String) {
             );
         }
     };
-    let cfg = match config(&table) {
+    let cfgs = match configs(&table) {
         None => {
             return (
                 Outcome::Unknown,
                 "no [accept] in the release tree's openwarrant.toml".into(),
             );
         }
-        Some(Err(e)) => return (Outcome::Unknown, e),
+        Some(Err(r)) => return (Outcome::Unknown, r.detail),
         Some(Ok(c)) => c,
     };
     let off = verify::off(&table);
-    let read = || Ledger::read(g.git, &cfg.id).map_err(|r| r.detail);
-    let mut l = match read() {
-        Ok(l) => l,
-        Err(e) => return (Outcome::Unknown, e),
-    };
-    // The release's own list: what the tree being released says.
-    let reqs = match list_at_tree(g.git, &cfg, tree, &mut l) {
-        Ok(()) => l.reqs.len(),
-        Err(e) => return (Outcome::Unknown, e),
-    };
-    let found = |l: &Ledger| {
-        l.releases
-            .iter()
-            .rev()
-            .find(|o| o.tree == tree && o.checks == l.changes)
-            .cloned()
-    };
-    let obs = match found(&l) {
-        Some(o) => o,
-        None if !g.rerun => {
+    let mut ls = vec![];
+    for cfg in &cfgs {
+        let mut l = match Ledger::read(g.git, &cfg.id) {
+            Ok(l) => l,
+            Err(r) => return (Outcome::Unknown, r.detail),
+        };
+        // The release's own list: what the tree being released says.
+        if let Err(r) = list(g.git, cfg, tree, &mut l) {
+            return (Outcome::Unknown, r.detail);
+        }
+        ls.push(l);
+    }
+    if ls.iter().any(|l| released(l, tree).is_none()) {
+        if !g.rerun {
             return (
                 Outcome::Unknown,
                 "acceptance not yet observed on this tree".into(),
             );
         }
-        None => {
-            let t = Target {
-                commit: None,
-                tree: tree.to_owned(),
-            };
-            let job = job_value(&t, true, &table, &cfg.id);
-            let got = match g.verify.and_then(|v| Some((v.start?, v.deadline))) {
-                Some((start, deadline)) => {
-                    let parts = [LABEL, tree, "release", &l.changes.to_string()];
-                    match crate::job::observe(g.git, &parts, LABEL, &job, start, deadline) {
-                        None => return (Outcome::Unknown, RUNNING.into()),
-                        Some(r) => r,
-                    }
+        // One job for every ledger; those already observed here are skipped.
+        let due: Vec<Due> = ls
+            .iter()
+            .map(|l| Due {
+                id: l.id.clone(),
+                changes: l.changes,
+                t: Target {
+                    commit: None,
+                    tree: tree.to_owned(),
+                },
+            })
+            .collect();
+        let job = job_value(&due, true, &table);
+        let got = match g.verify.and_then(|v| Some((v.start?, v.deadline))) {
+            Some((start, deadline)) => {
+                let parts = parts(&due, true);
+                let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+                match crate::job::observe(g.git, &parts, LABEL, &job, start, deadline) {
+                    None => return (Outcome::Unknown, RUNNING.into()),
+                    Some(r) => r,
                 }
-                None => run_job(g.git, &job),
-            };
-            if let Err(e) = got {
-                return (Outcome::Unknown, format!("acceptance observation: {e}"));
             }
-            match read().ok().and_then(|l2| {
-                let o = found(&l2);
-                l = l2;
-                o
-            }) {
-                Some(o) => o,
-                None => {
-                    return (
-                        Outcome::Unknown,
-                        "acceptance observation left no record".into(),
-                    );
-                }
+            None => run_job(g.git, &job),
+        };
+        if let Err(e) = got {
+            return (Outcome::Unknown, format!("acceptance observation: {e}"));
+        }
+        for l in &mut ls {
+            if released(l, tree).is_none()
+                && let Ok(again) = Ledger::read(g.git, &l.id)
+            {
+                *l = again;
             }
         }
+    }
+    let mut each = vec![];
+    for (cfg, l) in cfgs.iter().zip(&ls) {
+        let Some(obs) = released(l, tree) else {
+            return (
+                Outcome::Unknown,
+                "acceptance observation left no record".into(),
+            );
+        };
+        let (o, d) = verdict(l, &obs, off);
+        each.push((
+            o,
+            if cfgs.len() > 1 {
+                format!("{}: {d}", cfg.source())
+            } else {
+                d
+            },
+        ));
+    }
+    if each.len() == 1 {
+        return each.remove(0);
+    }
+    let o = if each.iter().any(|e| e.0 == Outcome::Fail) {
+        Outcome::Fail
+    } else if each.iter().all(|e| e.0 == Outcome::Pass) {
+        Outcome::Pass
+    } else {
+        Outcome::Unknown
     };
+    // What holds the release back comes first.
+    each.sort_by_key(|e| match e.0 {
+        Outcome::Fail => 0,
+        Outcome::Unknown => 1,
+        Outcome::Pass => 2,
+    });
+    let each: Vec<String> = each.into_iter().map(|e| e.1).collect();
+    (o, each.join("; "))
+}
+
+/// `l`'s observation of the release tree with the checks it has now.
+fn released(l: &Ledger, tree: &str) -> Option<Observation> {
+    let mut at = l.releases.iter().rev();
+    at.find(|o| o.tree == tree && o.checks == l.changes)
+        .cloned()
+}
+
+/// One ledger's verdict on the release tree, from its observation there.
+fn verdict(l: &Ledger, obs: &Observation, off: bool) -> (Outcome, String) {
+    let reqs = l.reqs.len();
     let mut bad: Vec<String> = vec![];
     let (mut fail, mut pass) = (false, 0);
     for r in &l.reqs {
-        match status(&l, Some(&obs), &r.id, off) {
+        match status(l, Some(obs), &r.id, off) {
             Status::Pass => pass += 1,
             Status::Fail(d) => {
                 fail = true;
@@ -1689,18 +1633,7 @@ pub fn condition(g: &crate::eval::Ground) -> (Outcome, String) {
             }
         );
     }
-    let weak: Vec<String> = l
-        .checks
-        .iter()
-        .filter_map(|c| {
-            Some(format!(
-                "{} check {} {}",
-                c.key,
-                c.n,
-                c.unreviewed.as_ref()?
-            ))
-        })
-        .collect();
+    let weak = unreviewed(l);
     if !weak.is_empty() {
         let _ = write!(detail, "; weakened without review: {}", weak.join(", "));
     }
@@ -1714,11 +1647,6 @@ pub fn condition(g: &crate::eval::Ground) -> (Outcome, String) {
     (o, detail)
 }
 
-/// [`list`] over a tree's own copy of the source.
-fn list_at_tree(git: &Git, cfg: &Config, tree: &str, l: &mut Ledger) -> Result<(), String> {
-    list(git, cfg, tree, l).map(|_| ()).map_err(|r| r.detail)
-}
-
 /// The ledger's own checkout.
 pub fn checkout_dir(git: &Git) -> Option<PathBuf> {
     git.local_dir("accept").ok().map(|d| d.join("tree"))
@@ -1727,49 +1655,6 @@ pub fn checkout_dir(git: &Git) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const SCOPE: &str = "# v0.8\n\n## 3. Out\n\n1. not this\n\n## 4. Acceptance checks\n\n\
-Intro paragraph.\n\n### Selection\n\n1. **Copy works.**\n   - Verify: `cargo test copy`.\n   \
-- Refusal: no selection is a no-op.\n\n2. **Double click.**\n   - Verify it.\n\n### Tabs\n\n\
-3. **Tabs open.**\n\n```\nnot an item\n```\n\n## 5. Next\n\n4. not this either\n";
-
-    #[test]
-    fn the_list_under_its_heading_is_read_and_nothing_else() {
-        let reqs = parse_list(SCOPE, Some("Acceptance checks"), "AC").unwrap();
-        let ids: Vec<&str> = reqs.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["AC-1", "AC-2", "AC-3"]);
-        assert_eq!(
-            reqs[0].text,
-            "**Copy works.** - Verify: `cargo test copy`. - Refusal: no selection is a no-op."
-        );
-        assert_eq!(reqs[2].text, "**Tabs open.**");
-        let numbered = parse_list(SCOPE, Some("4. Acceptance checks"), "AC").unwrap();
-        assert_eq!(
-            numbered.len(),
-            3,
-            "the heading's own number may be given or not"
-        );
-    }
-
-    #[test]
-    fn a_missing_heading_or_a_twice_numbered_item_is_refused() {
-        assert!(
-            parse_list(SCOPE, Some("Acceptance"), "AC")
-                .unwrap_err()
-                .contains("no heading")
-        );
-        let twice = "## A\n\n1. one\n1. again\n";
-        assert!(
-            parse_list(twice, Some("A"), "AC")
-                .unwrap_err()
-                .contains("twice")
-        );
-        assert!(
-            parse_list("## A\n\nprose\n", Some("A"), "AC")
-                .unwrap_err()
-                .contains("no numbered")
-        );
-    }
 
     #[test]
     fn a_run_of_no_tests_observed_nothing() {

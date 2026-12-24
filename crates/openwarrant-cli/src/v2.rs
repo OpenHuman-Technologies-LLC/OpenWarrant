@@ -72,8 +72,20 @@ enum Cmd {
         worktree: Option<Option<PathBuf>>,
         /// The release: done only when every acceptance requirement is
         /// observed PASS on its tree (`war accept`).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "objective")]
         release: bool,
+        /// An objective: `war next` shows it above the work, never as the
+        /// item to work on.
+        #[arg(long)]
+        objective: bool,
+    },
+    /// The item to work on, whole: objectives, the spec index and open work,
+    /// and last the item with the spec sections it links to (`work/next`
+    /// prints the same with no install).
+    Next {
+        /// Every spec/*.md whole instead of the index.
+        #[arg(long)]
+        full: bool,
     },
     /// Take open work; prints the document and its context.
     Take {
@@ -311,6 +323,9 @@ pub enum Verb {
         a: openwarrant_doc::accept::Args,
         wait: Option<u64>,
     },
+    Next {
+        full: bool,
+    },
 }
 
 impl Verb {
@@ -324,6 +339,7 @@ impl Verb {
             Verb::Drop { .. } => "drop",
             Verb::Run { .. } => "run",
             Verb::Accept { .. } => "accept",
+            Verb::Next { .. } => "next",
         }
     }
 }
@@ -399,6 +415,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         Verb::Drop { id, why } => (verbs::drop(&repo, id, why, &me), None, false),
         Verb::Run { id, .. } => (openwarrant_doc::run::run(&repo, id), None, false),
         Verb::Accept { a, .. } => (openwarrant_doc::accept::accept(&repo, a, &me), None, false),
+        Verb::Next { full } => (openwarrant_doc::next::next(&repo, &me, *full), None, false),
     };
     let mut reply = match key {
         Some(key) if reply.code == 0 => Reply {
@@ -434,7 +451,7 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
             format!("{label}: its `run` commands have finished; `war done {label}` records them\n")
         } else if kind == "run" {
             openwarrant_doc::run::ended(&repo, &label, None).text
-        } else if label == openwarrant_doc::accept::REVIEW_LABEL {
+        } else if label.starts_with(openwarrant_doc::accept::REVIEW_LABEL) {
             "a check review has answered; the same `war accept` command reads it\n".to_owned()
         } else {
             format!("{label}: the verifier has answered; `war done {label}` records it\n")
@@ -866,6 +883,8 @@ fn sign(root: &Path, signer: Option<String>, list: bool, yes: bool) -> Reply {
 }
 
 fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
+    // What `work/next` offers to install: this release, pinned by checksum.
+    openwarrant_doc::next::set_release(env!("CARGO_PKG_VERSION"), env!("OW_INSTALL_SHA256"));
     let cli = match Cli2::try_parse_from(args) {
         Ok(c) => c,
         Err(e) => e.exit(),
@@ -888,6 +907,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             distinct,
             worktree,
             release,
+            objective,
         } => {
             let a = NewArgs {
                 title,
@@ -900,6 +920,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 distinct,
                 worktree,
                 release,
+                objective,
             };
             ("new", exec(&root, &Verb::New(a)))
         }
@@ -929,6 +950,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             ("accept", exec(&root, &Verb::Accept { a, wait }))
         }
         Cmd::Ls { graph, usage, full } => ("ls", exec(&root, &Verb::Ls { graph, usage, full })),
+        Cmd::Next { full } => ("next", exec(&root, &Verb::Next { full })),
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
         Cmd::Run { id, wait } => ("run", exec(&root, &Verb::Run { id, wait })),

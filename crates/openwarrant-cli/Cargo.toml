@@ -4,7 +4,7 @@ name = "openwarrant-cli"
 # module, so the CLI is linked once per `cargo test`, not once per file.
 autotests = false
 description = "The `war` command line interface for Work Authorization Records."
-version = "1.0.0-alpha.21"
+version = "1.0.0-alpha.22"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -95,6 +95,10 @@ ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
 # The pairing link as a QR code on the host terminal (OW-WAR-0139 intent).
 # Nayuki's reference encoder: MIT, no dependencies.
 qrcodegen = "=1.8.0"
+
+[build-dependencies]
+# build.rs: the checksum `work/next` pins install.sh by.
+sha2 = { workspace = true }
 
 [features]
 # `war schemas`: the JSON Schema pack, generated from the record types.

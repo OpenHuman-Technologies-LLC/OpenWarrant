@@ -50,7 +50,8 @@ pub fn held(repo: &Repo, me: &Session, budget: usize) -> String {
             for c in str_list(o.doc.header.get("context")) {
                 let _ = writeln!(text, "context: {}", cap(c, 200));
             }
-            let body = o.doc.body.trim();
+            let body = crate::next::shown(&o.doc.body);
+            let body = body.trim();
             if docs.len() == 1 && !body.is_empty() {
                 text.push_str(body);
                 text.push('\n');
@@ -78,13 +79,12 @@ fn fit(text: String, budget: usize, rel: &str) -> String {
 }
 
 /// The agent block (at most 6 lines, markers included), between the markers
-/// 1.x uses in `AGENTS.md`. Its facts are the ones an agent otherwise probes
-/// for (Argos 0.8 trial 4: 14 steps in a throwaway clone): what `war done`
-/// compares, where a worktree take puts the work, and that `war run` exists.
+/// 1.x uses in `AGENTS.md`: where the work is, the one command that prints
+/// it, and how to record and finish it with or without war (alpha.22: the
+/// document onboards itself; `war --help` covers the rest).
 pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
-Work items are `work/*.md` (OpenWarrant 2.0), via `war`: `ls`, `take <id> [--worktree]`, `run <id>`,
-`new \"<title>\" --owns <glob> --done \"<cmd>\"`, `done`, `drop <id> \"<why>\"`.
-`war done` checks the change since the take, records changes outside `owns`, refuses a worker's own verdict.
-`war run <id>`: one document, a fresh agent session, waited for.
+Work items are `work/*.md`, one file each, whole; `spec/` says what must stay true and how it is checked.
+`war next`, or `sh work/next` with no install, prints the item to work on with its spec sections.
+Log progress under its `## Progress`; finish with `war done <id>`, or without war a line `- done at <commit>`.
 <!-- openwarrant:end -->
 ";

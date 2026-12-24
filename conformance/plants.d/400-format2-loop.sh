@@ -46,7 +46,7 @@ else
 fi
 
 l4_section() { awk '$0 == "Commands:" {f=1; next} /^[^ ]/ || /^$/ {f=0} f && /^  [a-z]/ {print $1}' <<<"$1" | tr '\n' ' ' | sed 's/ $//'; }
-L4_WANT="new take done ls log drop run accept ask questions answer check init upgrade"
+L4_WANT="new next take done ls log drop run accept ask questions answer check init upgrade"
 f2 "$R" "" --help
 L4_HELP=$F2_OUT
 L4_PLANTED=$(sed 's/^  check /  frob     A planted verb\n  check /' <<<"$L4_HELP")
@@ -66,7 +66,8 @@ f2 "$R" perf ls; L4_LS1=$F2_OUT; L4_OK+=("$F2_RAW")
 echo b >"$R/src/b.txt"
 f2 "$R" perf done
 L4_DONE=$F2_HEAD; L4_DONE_RC=$F2_RC; L4_OK+=("$F2_HEAD_RAW")
-L4_LEFT=$(ls "$R/work" 2>/dev/null | wc -l)
+# Documents only: `work/next`, the finder `war init` writes, is not one.
+L4_LEFT=$(find "$R/work" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)
 L4_CHAIN=$(f2_git "$R" for-each-ref --format='%(refname)' "refs/ow/$L4_ID" | wc -l)
 L4_ARCH=$(f2_git "$R" log --format=%s refs/ow/archive 2>/dev/null | grep -c "ow-archive: $L4_ID")
 if [[ $L4_NEW_RC == 0 && "$L4_NEW" == "$L4_ID taken"$'\n'"$L4_NOTE" && "$L4_LS1" == *"$L4_ID taken: Refresh expired tokens"* \
