@@ -1696,9 +1696,7 @@ mod tests {
             .flat_map(|d| files_under(&root, d))
             .collect();
         assert!(
-            shipped
-                .iter()
-                .any(|(r, _)| r == ".claude/hooks/hooks.json"),
+            shipped.iter().any(|(r, _)| r == ".claude/hooks/hooks.json"),
             "the walk found the plugin: {:?}",
             shipped.iter().map(|(r, _)| r).collect::<Vec<_>>()
         );
