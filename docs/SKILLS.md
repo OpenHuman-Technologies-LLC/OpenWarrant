@@ -1,17 +1,22 @@
-# War skills
+# Skills (optional)
 
-The Claude Code plugin ships two optional skills. A harness loads each one's
-name and description every turn and the rest only when the skill is used, so
-both stay short (the plugin plant holds their frontmatter to 256 bytes each,
-512 together).
+The core plugin ships no skill. The skills are an optional second plugin,
+`openwarrant-skills` (`plugins/openwarrant-skills/`), installed only when you
+ask for it:
 
-| skill | use it to |
+```
+/plugin install openwarrant-skills@openwarrant
+```
+
+| skill | what it is |
 | --- | --- |
-| [war](../.claude/skills/war/SKILL.md) | work with Format 2.0 work documents: what a `work/<slug>.md` is, `war new`, `take`, `done`, `drop`, `ls`, `log`, `check`, and why neither your own verdict nor an UNKNOWN closes work |
-| [war-grill](../.claude/skills/war-grill/SKILL.md) | grill the user until you hold their whole intent, then write it as a work doc (`war new`, then the header and body) |
+| `grilling`, `grill-me`, `code-review` | Matt Pocock's skills (mattpocock/skills at `688f28b`, MIT), unchanged; `VENDORED.md` pins each file's sha256 and the notice is `LICENSE.mattpocock` |
+| [war-grill](../plugins/openwarrant-skills/skills/war-grill/SKILL.md) | user-only: runs `grilling` with each round asked through the question dialog, then offers to write the result as a work document |
+| [war-review](../plugins/openwarrant-skills/skills/war-review/SKILL.md) | user-only: runs `code-review` with the work document as the Spec axis |
 
-Both describe Format 2.0 (OW-ADR-0042, [FORMAT-2.0](format/FORMAT-2.0.md)). A
-1.x repository reaches 2.0 with `war upgrade`.
+The vendored files are updated by re-fetching at a new commit, never by
+editing. The old `war` skill is gone: a work document onboards itself and
+`war --help` covers the CLI.
 
 ## What else the plugin ships
 
@@ -31,11 +36,9 @@ check, the prompt brief, the task bridge, the read annotation and the
 compaction reset) described 1.x commands. Their 1.x text is in git history and
 in [legacy skills](../archive/legacy-20260914/original/docs/SKILLS.md).
 
-## Installation and checks
+## Checks
 
-The Claude plugin discovers `.claude/skills/`. Codex project discovery uses the
-`.agents/skills/` links to the same files. `war-grill` adapts Matt Pocock's
-grilling method (mattpocock/skills at `3cca18b`, MIT); the notice travels with
-it as `.claude/skills/war-grill/LICENSE.mattpocock`.
 `conformance/skills/check_skills.py` and `cargo xtask skills` check the
-structure; they do not evaluate a model.
+structure: the core ships no skill, each vendored file matches its sha256 in
+`VENDORED.md`, and the two wrappers keep the house rules (no em-dash, at most
+120 lines, `disable-model-invocation: true`). They do not evaluate a model.

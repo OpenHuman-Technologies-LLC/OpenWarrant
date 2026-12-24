@@ -5,7 +5,7 @@
 # prohibition (conformance/agent-text/lint.py: "may not", "must not",
 # "never", "forbidden", "not permitted", "stop", outside a section whose
 # heading names a Warrant and its sign-off): the AGENTS.md template as
-# `war agents-md` renders it, every Markdown file under .claude/skills/, the
+# `war agents-md` renders it, the two Markdown wrappers under plugins/openwarrant-skills/skills/ (the vendored skills are upstream text, unedited), the
 # MCP server's instructions and tool descriptions as `war mcp` serves them,
 # and the first line of each empty-state message in a repository `war init`
 # just made. Each claim is paired with a refusal: the same lint, handed the
@@ -19,7 +19,7 @@ at_fail() { printf 'FAIL  %-34s %s\n' "$1" "$2"; FAILED=$((FAILED + 1)); }
 
 # What ships: the rendered template, the skills, and what `war mcp` says.
 "$WAR" agents-md --stdout > "$AT_TMP/agents.md" 2>/dev/null
-mapfile -t AT_SKILLS < <(LC_ALL=C find .claude/skills -name '*.md' | sort)
+mapfile -t AT_SKILLS < <(LC_ALL=C find plugins/openwarrant-skills/skills/war-grill plugins/openwarrant-skills/skills/war-review -name '*.md' | sort)
 python3 conformance/fixtures/mcp/drive.py "$WAR" conformance/fixtures/mcp/list-tools.jsonl --all \
     > "$AT_TMP/mcp.jsonl" 2>/dev/null
 python3 - "$AT_TMP/mcp.jsonl" "$AT_TMP/mcp-instructions.md" "$AT_TMP/mcp-tools.md" <<'PY'
@@ -38,8 +38,8 @@ for f in "${AT_SKILLS[@]}"; do AT_ARGS+=("$f=$f"); done
 AT_OUT=$(python3 "$AT_LINT" "${AT_ARGS[@]}" 2>&1)
 AT_RC=$?
 AT_TOOLS=$(wc -l < "$AT_TMP/mcp-tools.md")
-if [[ $AT_RC -eq 0 && ${#AT_SKILLS[@]} -ge 2 && " ${AT_SKILLS[*]} " == *" .claude/skills/war/SKILL.md "* \
-    && " ${AT_SKILLS[*]} " == *" .claude/skills/war-grill/SKILL.md "* && $AT_TOOLS -ge 20 ]] \
+if [[ $AT_RC -eq 0 && ${#AT_SKILLS[@]} -ge 2 && " ${AT_SKILLS[*]} " == *" plugins/openwarrant-skills/skills/war-review/SKILL.md "* \
+    && " ${AT_SKILLS[*]} " == *" plugins/openwarrant-skills/skills/war-grill/SKILL.md "* && $AT_TOOLS -ge 20 ]] \
     && grep -q 'Ordinary work needs none of this' "$AT_TMP/mcp-instructions.md"; then
     at_ok "shipped agent text is clean" "template, ${#AT_SKILLS[@]} skill files, MCP instructions, $AT_TOOLS tool descriptions"
 else

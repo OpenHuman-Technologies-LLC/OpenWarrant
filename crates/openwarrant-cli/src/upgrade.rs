@@ -1698,7 +1698,7 @@ mod tests {
         assert!(
             shipped
                 .iter()
-                .any(|(r, _)| r == ".claude/skills/war/SKILL.md"),
+                .any(|(r, _)| r == ".claude/hooks/hooks.json"),
             "the walk found the plugin: {:?}",
             shipped.iter().map(|(r, _)| r).collect::<Vec<_>>()
         );

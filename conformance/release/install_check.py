@@ -101,7 +101,7 @@ def extract_source(data,destination):
                 raise ValueError('Unsupported SDK source member')
             names.add(path);members.append(member)
         required={'crates/openwarrant-core/Cargo.toml','conformance/sdk/document/minimal-rc3.md',
-                  '.claude/skills/war-grill/LICENSE.mattpocock',
+                  'plugins/openwarrant-skills/LICENSE.mattpocock',
                   'docs/sas/drafts/1.0.0-rc.3/format-contract.md','docs/sas/drafts/1.0.0-rc.2/format-contract.md',
                   'conformance/sdk/cli/README.md','conformance/skills/check_skills.py'}
         if not required.issubset(names):raise ValueError('Required canonical source components missing')

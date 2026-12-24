@@ -6,10 +6,19 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
 - **The arrival read** (owner decisions 2026-12-24): `war next` prints, from the files each time, the objectives, a one-line index of `spec/`, the open work, then the item to work on with the spec sections it links to, whole and last. Of `## Progress` it shows only the newest entry and how many came before. `war init` commits `work/next`, a POSIX script (sh, git, awk) that prints the same with no install. It cannot see who has taken what, and says so. It offers to install war at a terminal (pinned to its release's `install.sh` checksum) and prints the install line otherwise. `war next` and `war take` run the same script, so the views never disagree, and `war take` right after `war next` says so in one line instead of printing the document again. `[next] full = true` prints the whole spec instead. `war init` also adds a `next` recipe to an existing justfile.
 - **`war new` writes a skeleton**: two onboarding lines, `## Where`, `## Done when`, `## Out of scope`, `## Progress`. It is a template, never a gate. The duplicate check leaves its words out. `--objective` writes `kind = "objective"`: shown first, never offered as the item to work on.
 - **Finishing without war**: a document never taken whose newest `## Progress` entry claims done (`- done at <commit>`) is checked and closed by `war done <id>`. The change is measured from the commit that added the file, and git names who claimed it (`ext.claim.by`, `ext.claim.commit` on the closing event). `war ls` marks claimed and objective documents.
 - **The agent block** in `AGENTS.md` now says where the work is, the one command that prints it, and how to finish with or without war (367 bytes).
+
+### Changed
+
+- **The skills moved to the optional `openwarrant-skills` plugin.** The core plugin ships none. Matt Pocock's
+  grilling, grill-me and code-review are vendored unchanged at `688f28b` (`VENDORED.md` pins each file's sha256;
+  `cargo xtask skills` refuses an edit). `/war-grill` and `/war-review` are user-only wrappers over them. The `war`
+  skill is gone: the document onboards itself, and `war --help` covers the CLI. The old `war-grill` fork is removed.
 
 ## [1.0.0-alpha.21] — 2026-12-24
 

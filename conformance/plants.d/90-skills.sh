@@ -40,16 +40,16 @@ fi
 restore
 
 # writing-for-agents: an em-dash in a skill is refused by file and line.
-printf '\nA planted sentence — with an em-dash.\n' >> .claude/skills/war-grill/SKILL.md
+printf '\nA planted sentence — with an em-dash.\n' >> plugins/openwarrant-skills/skills/war-grill/SKILL.md
 # xtask is built apart from ./target/debug and run as a copy (battery_tool,
-# lib.sh; t-d052); it reads .claude/skills/ from this tree.
+# lib.sh; t-d052); it reads plugins/openwarrant-skills/skills/ from this tree.
 if battery_tool "$SKILLS_TMP" xtask -p xtask; then
     SKILLS_OUT=$("$SKILLS_TMP/xtask" skills 2>&1); SKILLS_STATUS=$?
 else
     SKILLS_OUT="xtask did not build (battery_tool)"; SKILLS_STATUS=125
 fi
-git checkout -- .claude/skills/war-grill/SKILL.md
-if [[ $SKILLS_STATUS -ne 0 ]] && grep -q 'em-dash: .claude/skills/war-grill/SKILL.md' <<< "$SKILLS_OUT"; then
+git checkout -- plugins/openwarrant-skills/skills/war-grill/SKILL.md
+if [[ $SKILLS_STATUS -ne 0 ]] && grep -q 'em-dash: plugins/openwarrant-skills/skills/war-grill/SKILL.md' <<< "$SKILLS_OUT"; then
     printf 'ok    %-34s rejected by cargo xtask skills (file and line)\n' "an em-dash in a skill"
     PASSED=$((PASSED + 1))
 else

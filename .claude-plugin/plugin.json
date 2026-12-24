@@ -2,7 +2,7 @@
   "name": "openwarrant",
   "displayName": "OpenWarrant",
   "version": "1.0.0-alpha.21",
-  "description": "OpenWarrant 2.0, all optional: the war MCP server, a session-start hook that puts the work document a session holds in front of the agent (silent when it holds none), and two skills: war (the work-doc workflow) and war-grill (grill the user, then write a work doc). Ordinary coding needs none of it.",
+  "description": "OpenWarrant 2.0, all optional: the war MCP server and a session-start hook that puts the work document a session holds in front of the agent (silent when it holds none). Ordinary coding needs none of it.",
   "author": {
     "name": "OpenWarrant"
   },
@@ -16,7 +16,6 @@
     "sdk",
     "mcp"
   ],
-  "skills": "./.claude/skills/",
   "hooks": "./.claude/hooks/hooks.json",
   "mcpServers": "./.mcp.json"
 }

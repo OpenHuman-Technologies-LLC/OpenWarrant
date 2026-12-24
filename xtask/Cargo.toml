@@ -12,3 +12,4 @@ publish = false
 default-run = "xtask"
 
 [dependencies]
+sha2.workspace = true
