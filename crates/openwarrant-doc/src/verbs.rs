@@ -1051,10 +1051,10 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         let (open, _) = repo.open_docs(&idx)?;
         let mut rows = Vec::new();
         let mut meters = std::collections::HashMap::new();
+        let order = crate::next::order(repo);
         for o in &open {
             let s = Subject::new(repo, &idx, o)?;
-            let first = s.events.first().and_then(|r| r.event.field("at"));
-            let at = first.unwrap_or("").to_owned();
+            let at = order(&o.rel);
             let d = state_of(&open, &s, me)?;
             let line = (meter && d.state == State::Taken)
                 .then(|| usage::totals(repo, s.id, &s.events))

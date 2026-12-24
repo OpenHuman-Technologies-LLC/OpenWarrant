@@ -398,3 +398,38 @@ pub fn shown(body: &str) -> String {
     }
     out
 }
+
+/// The order every view lists work in, the finder's `files`: by the commit
+/// that added each file, oldest first, then by path; a file no commit added
+/// sorts last, and with no history every file does, as the finder's does.
+/// The key for `rel`, a path from the repository root.
+pub fn order(repo: &Repo) -> impl Fn(&str) -> String {
+    let wd = repo.work_dir().to_owned();
+    let log = repo.git.run(
+        &[
+            "log",
+            "--diff-filter=A",
+            "--reverse",
+            "--format=%x01",
+            "--name-only",
+            "--",
+            &wd,
+        ],
+        None,
+    );
+    let log = log.unwrap_or_default();
+    let (mut rank, mut commit) = (std::collections::HashMap::new(), 0usize);
+    for line in log.lines() {
+        if line == "\u{1}" {
+            commit += 1;
+        } else if !line.is_empty() {
+            rank.entry(line.to_owned()).or_insert(commit);
+        }
+    }
+    move |rel: &str| {
+        format!(
+            "{:020}\0{rel}",
+            rank.get(rel).copied().unwrap_or(usize::MAX)
+        )
+    }
+}

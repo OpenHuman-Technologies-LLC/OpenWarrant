@@ -267,7 +267,7 @@ fn a_claim_closes_untaken_work_once_committed_and_in_this_history() {
     let r = verbs::done(&repo, Some(&a), &me);
     assert_eq!(r.code, 0, "{}", r.text);
     assert!(r.text.starts_with(&format!("{a} done")), "{}", r.text);
-    let log = verbs::log(&repo, &[a.clone()]).text;
+    let log = verbs::log(&repo, std::slice::from_ref(&a)).text;
     assert!(log.contains("ext.claim.by: git:Tess"), "{log}");
     assert!(
         log.contains(&format!("ext.claim.commit: {}", &work[..9])),
@@ -319,4 +319,35 @@ fn init_writes_the_finder_and_a_just_recipe_once() {
     // Refused: a second init writes neither again.
     let r = verbs::init(&repo.root, Some("OW"));
     assert!(!r.text.contains("justfile"), "{}", r.text);
+}
+
+#[test]
+fn ls_and_next_offer_the_same_item_in_the_order_the_files_were_added() {
+    let (_s, repo) = repo();
+    let me = session("a");
+    // Written by hand and committed together, as a writer hands them over:
+    // the ids run against the paths, so an order by id would pick the last.
+    for (path, id, title, kind) in [
+        ("a-goal.md", "OW-AAAA", "The goal", "kind = \"objective\"\n"),
+        ("b-first.md", "OW-ZZZZ", "First step", ""),
+        ("c-second.md", "OW-MMMM", "Second step", ""),
+    ] {
+        std::fs::write(
+            repo.root.join("work").join(path),
+            format!("+++\nid = \"{id}\"\ntitle = \"{title}\"\n{kind}\n[done]\nrun = [\"true\"]\n+++\nWhat to do.\n"),
+        )
+        .unwrap();
+    }
+    commit(&repo.root, "handoff");
+    let ls = verbs::ls(&repo, false, &me).text;
+    assert!(ls.contains("next: war take OW-ZZZZ (First step)"), "{ls}");
+    let next = next::next(&repo, &me, false).text;
+    assert!(next.contains("Next: OW-ZZZZ First step"), "{next}");
+    // Refused: the objective, oldest of all, is offered by neither.
+    assert!(!ls.contains("next: war take OW-AAAA") && !next.contains("Next: OW-AAAA"));
+    // The order is the listing's too, not only the pick.
+    assert!(
+        ls.find("OW-ZZZZ").unwrap() < ls.find("OW-MMMM").unwrap(),
+        "{ls}"
+    );
 }
