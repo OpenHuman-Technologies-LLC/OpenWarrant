@@ -22,7 +22,16 @@
 # ratchet on weakening, war's own observation of the integrated branch, and the
 # release condition. Its own module, so the verbs keep their budgets.
 ["crates/openwarrant-doc/src/accept.rs"]
-budget = 1550
+# why: 1550 -> 1470: alpha.22 moved its configuration and the list reader to
+# accept/source.rs, so the two together are budgeted for the lines they have
+budget = 1470
+
+# new 2026-12-24: where the acceptance ledgers' requirements come from (alpha.22):
+# `[accept]` or one ledger per `[[accept]]` entry, the refusals of a prefix or a
+# list named twice, routing an id by its prefix, and the numbered-list reader
+# moved out of accept.rs, which was at its budget
+["crates/openwarrant-doc/src/accept/source.rs"]
+budget = 290
 
 ["crates/openwarrant-doc/src/ask.rs"]
 budget = 900

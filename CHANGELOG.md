@@ -12,6 +12,17 @@ Notable changes to OpenWarrant. Format loosely follows
 - **`war new` writes a skeleton**: two onboarding lines, `## Where`, `## Done when`, `## Out of scope`, `## Progress`. It is a template, never a gate. The duplicate check leaves its words out. `--objective` writes `kind = "objective"`: shown first, never offered as the item to work on.
 - **Finishing without war**: a document never taken whose newest `## Progress` entry claims done (`- done at <commit>`) is checked and closed by `war done <id>`. The change is measured from the commit that added the file, and git names who claimed it (`ext.claim.by`, `ext.claim.commit` on the closing event). `war ls` marks claimed and objective documents.
 - **The agent block** in `AGENTS.md` now says where the work is, the one command that prints it, and how to finish with or without war (367 bytes).
+- **Several acceptance ledgers, one per spec area.** `openwarrant.toml` takes an array `[[accept]]` beside today's
+  `[accept]` table (unchanged): each entry is its own ledger, with its own `from`, `prefix` and `branch`, its own id
+  derived from its `from`, its own chain and its own requirements `<prefix>-<n>`. Two entries reading the same list,
+  or numbering with the same prefix (`AC` when none is named), are refused by name (`accept.from-twice`,
+  `accept.prefix-twice`). `war ls` gives one line per ledger, in the order configured. `war accept` lists every
+  ledger, and `war accept OB-2 …` acts on the ledger whose prefix the id carries; an unknown prefix is refused,
+  naming the known ones. One observation job covers every ledger, one after another in the one checkout, each result
+  recorded on its own ledger's chain, and a ledger already observed at its head is not run again. `[done.ext.accept]`
+  holds only when every requirement of every ledger is observed PASS on the release tree, and names the source of each
+  one that is not. A weakening's review is its own job, so another check's verdict, or another ledger's, is never
+  read as its own. FORMAT-2.0 §11's informative `[accept]` row says so.
 
 ### Changed
 

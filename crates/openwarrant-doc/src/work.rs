@@ -162,18 +162,16 @@ impl Repo {
     }
 
     pub fn index(&self) -> Result<Index, Refusal> {
-        // The acceptance ledger's chain is a requirement document read in
+        // The acceptance ledgers' chains are requirement documents read in
         // place, not work (§12.1).
-        let ledger = crate::accept::config(&self.config)
-            .and_then(Result::ok)
-            .map(|c| c.id);
+        let ledgers = crate::accept::ids(&self.config);
         let refs = self
             .git
             .run(&["for-each-ref", "--format=%(refname)", "refs/ow/"], None)?;
         let chains = refs
             .lines()
             .filter_map(|r| r.strip_prefix("refs/ow/"))
-            .filter(|r| *r != "archive" && Some(*r) != ledger.as_deref())
+            .filter(|r| *r != "archive" && !ledgers.iter().any(|l| l == r))
             .map(str::to_owned)
             .collect();
         let (mut archived, mut order) = (BTreeMap::new(), Vec::new());
