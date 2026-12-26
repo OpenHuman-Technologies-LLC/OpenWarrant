@@ -156,6 +156,36 @@ pub struct Verify {
 }
 
 impl Evaluator<'_> {
+    /// [`Self::evaluate`], with `runs` (openwarrant.toml's `[done] run`,
+    /// [`Doc::with_runs`]) before a `[done]`'s own, under their own keys.
+    pub fn evaluate_with(
+        &self,
+        doc: &Doc,
+        phase: Phase,
+        runs: Option<&Vec<Value>>,
+    ) -> Vec<CondResult> {
+        let merged = runs
+            .filter(|_| phase == Phase::Done)
+            .and_then(|r| doc.with_runs(r));
+        let Some((doc, keys)) = merged else {
+            return self.evaluate(doc, phase);
+        };
+        let mut out = self.evaluate(&doc, phase);
+        for r in &mut out {
+            let i = r
+                .key
+                .strip_prefix("done.run[")
+                .and_then(|k| k.strip_suffix(']'));
+            if let Some(k) = i
+                .and_then(|i| i.parse().ok())
+                .and_then(|i: usize| keys.get(i))
+            {
+                r.key.clone_from(k);
+            }
+        }
+        out
+    }
+
     /// Evaluate every condition of `[start]` or `[done]`, in key order.
     /// `pin` is not evaluated: it constrains later documents (§4.6).
     pub fn evaluate(&self, doc: &Doc, phase: Phase) -> Vec<CondResult> {

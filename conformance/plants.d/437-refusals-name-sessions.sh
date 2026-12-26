@@ -25,7 +25,7 @@ f2 "$R" s1 new "Write the changelog" --owns 'docs/**' --done true; L437_A=$(f2_i
 f2 "$R" s2 done; L437_WHICH=$F2_OUT; L437_WHICH_RC=$F2_RC
 f2 "$R" s2 take "$L437_A"; L437_HELD=$F2_OUT; L437_HELD_RC=$F2_RC
 if [[ $L437_WHICH_RC == 1 && $(wc -l <<<"$L437_WHICH") == 1 \
-    && "$L437_WHICH" == "done.which: this session (shell:s2) holds no work here; held: $L437_A by shell:s1; war done <id>" ]]; then
+    && "$L437_WHICH" == "done.which: this session (shell:s2) holds no work here and none claims done; held: $L437_A by shell:s1" ]]; then
     f2_ok "done.which names both sessions" "'$L437_WHICH'"
 else
     f2_fail "done.which names both sessions" "exit $L437_WHICH_RC '$L437_WHICH'"
@@ -48,7 +48,7 @@ fi
 
 f2 "$R" s1 new "Publish the release" --owns 'rel/**' --done true --open; L437_B=$(f2_id "$F2_OUT")
 f2 "$R" s2 done "$L437_B"; L437_NT=$F2_OUT; L437_NT_RC=$F2_RC
-if [[ $L437_NT_RC == 1 && "$L437_NT" == "done.not-taken: $L437_B is open, not taken; asking: shell:s2; war take $L437_B, or claim it done under its ## Progress" ]]; then
+if [[ $L437_NT_RC == 1 && "$L437_NT" == "done.not-taken: $L437_B is open, not claimed done; asking: shell:s2; its last ## Progress line \`- done\`, committed, claims it" ]]; then
     f2_ok "done.not-taken names the asker" "'$L437_NT'"
 else
     f2_fail "done.not-taken names the asker" "exit $L437_NT_RC '$L437_NT'"

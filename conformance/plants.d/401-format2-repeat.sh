@@ -27,7 +27,7 @@ L401_B=$(f2_id "$F2_OUT")
 f2 "$R" s1 ls; L401_LS1=$F2_OUT; L401_LS1_RC=$F2_RC
 f2 "$R" s1 ls; L401_LS2=$F2_OUT
 L401_NEXTS=$(grep -c '^next:' <<<"$L401_LS1")
-if [[ $L401_LS1_RC == 0 && $L401_NEXTS == 1 && "$(tail -1 <<<"$L401_LS1")" == "next: war take $L401_A (Write the changelog)" \
+if [[ $L401_LS1_RC == 0 && $L401_NEXTS == 1 && "$(tail -1 <<<"$L401_LS1")" == "next: $L401_A (Write the changelog)" \
     && "$L401_LS1" == *"$L401_B blocked on $L401_A: Publish the release"* ]]; then
     f2_ok "ls ends with one next: line" "'$(tail -1 <<<"$L401_LS1")'; $L401_B shown blocked on $L401_A, not next"
 else
@@ -67,7 +67,7 @@ f2 "$R" s1 log; L401_L1=$F2_OUT
 f2 "$R" s1 log; L401_L2=$F2_OUT
 f2 "$R" s1 take "$L401_B"; f2 "$R" s1 done "$L401_B"
 f2 "$R" s1 log; L401_L3=$F2_OUT
-if [[ "$L401_DONE" == "$L401_A done" && "$(tail -1 <<<"$L401_LS4")" == "next: war take $L401_B (Publish the release)" \
+if [[ "$L401_DONE" == "$L401_A done" && "$(tail -1 <<<"$L401_LS4")" == "next: $L401_B (Publish the release)" \
     && "$L401_L1" == "$L401_A done: Write the changelog" && "$L401_L2" =~ ^unchanged\ \([0-9a-f]{8}\):\  \
     && "$L401_L3" == *"$L401_B done: Publish the release"* ]]; then
     f2_ok "next follows after; log repeats" "after $L401_A: '$(tail -1 <<<"$L401_LS4")'; log '$L401_L2', then reprinted"

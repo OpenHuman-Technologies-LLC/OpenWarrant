@@ -975,8 +975,9 @@ impl View {
 }
 
 /// The ledgers' lines for `war ls` and `war done`, one per ledger in the
-/// order configured, starting an observation when a head or the checks
-/// moved since the last one. None when no `[accept]` is configured.
+/// order configured: what was last observed, never starting an observation
+/// (alpha.23: the list is checked once, at the gate, by `war accept` or the
+/// release). None when no `[accept]` is configured.
 pub fn line(repo: &Repo) -> Option<String> {
     if std::env::var_os(verify::MARK).is_some() {
         return None;
@@ -985,17 +986,12 @@ pub fn line(repo: &Repo) -> Option<String> {
         Ok(c) => c,
         Err(r) => return Some(format!("acceptance: {}\n", r.detail)),
     };
-    let mut views: Vec<Result<View, Refusal>> =
-        cfgs.iter().map(|c| View::at(&repo.git, c)).collect();
-    let failed = match refresh(repo, views.iter_mut().flatten().collect()) {
-        Ok(f) => f,
-        Err(r) => return Some(format!("acceptance: {}\n", r.detail)),
-    };
+    let views: Vec<Result<View, Refusal>> = cfgs.iter().map(|c| View::at(&repo.git, c)).collect();
     let (off, several) = (verify::off(&repo.config), cfgs.len() > 1);
-    let mut s = failed.unwrap_or_default();
+    let mut s = String::new();
     for (c, v) in cfgs.iter().zip(&views) {
         match v {
-            Ok(v) => s.push_str(&summary(v, off, several)),
+            Ok(v) => s.push_str(&summary(v, off, several, false)),
             Err(r) => {
                 let _ = writeln!(s, "{}: {}", c.name(several), r.detail);
             }
@@ -1044,21 +1040,18 @@ fn refresh(repo: &Repo, mut views: Vec<&mut View>) -> Result<Option<String>, Ref
 }
 
 /// A ledger's line, and one naming the requirements its source changed.
-fn summary(v: &View, off: bool, several: bool) -> String {
+fn summary(v: &View, off: bool, several: bool, observing: bool) -> String {
     let (name, branch, l) = (v.cfg.name(several), &v.branch, &v.l);
     let obs = l.last.as_ref();
     let (_, counts) = tally(l, obs, off);
     let mut s = match obs {
         Some(o) => {
             let at = o.commit.as_deref().map_or("a release tree", short);
-            format!("{name}: {counts} on {branch}@{at} (war accept)")
+            format!("{name}: {counts} on {branch}@{at}")
         }
-        None => format!(
-            "{name}: {} requirements, none observed yet (war accept)",
-            l.reqs.len()
-        ),
+        None => format!("{name}: {} requirements, none observed yet", l.reqs.len()),
     };
-    if v.due() {
+    if observing && v.due() {
         let _ = write!(s, "; observing {branch}@{}", short(&v.head));
     }
     s.push('\n');
@@ -1178,7 +1171,7 @@ fn whole(repo: &Repo, mut views: Vec<View>) -> Result<String, Refusal> {
     let (off, several) = (verify::off(&repo.config), views.len() > 1);
     let (mut s, mut branches) = (failed.unwrap_or_default(), vec![]);
     for v in &views {
-        s.push_str(&summary(v, off, several));
+        s.push_str(&summary(v, off, several, true));
         let l = &v.l;
         let obs = l.last.as_ref();
         for r in l.reqs.iter().take(LIST_CAP) {

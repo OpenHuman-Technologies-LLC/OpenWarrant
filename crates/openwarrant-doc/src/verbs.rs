@@ -459,7 +459,8 @@ impl<'a> Subject<'a> {
             performer,
             ground: Some(ground),
         };
-        evaluator.evaluate(&self.o.doc, phase)
+        let runs = self.repo.config.get("done").and_then(|d| d.get("run"));
+        evaluator.evaluate_with(&self.o.doc, phase, runs.and_then(Value::as_array))
     }
 }
 
@@ -629,7 +630,7 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
             Err(Refusal::new(
                 "done.which",
                 format!(
-                    "this session ({}) holds no work here{held}; war done <id>",
+                    "this session ({}) holds no work here and none claims done{held}",
                     who(me)
                 ),
             ))
@@ -642,18 +643,68 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
 }
 
 pub fn done(repo: &Repo, target: Option<&str>, me: &Session) -> Reply {
-    done_inner(repo, target, me).unwrap_or_else(refused)
+    done_inner(repo, target, me, true).unwrap_or_else(refused)
 }
 
-fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, Refusal> {
+/// `war done` with nothing held (alpha.23: one implementer takes nothing):
+/// every item here claimed done under its `## Progress`, each after the
+/// items it names in `after` and a release last, judged as `war done <id>`
+/// judges it; then where things stand once. None when none claims done.
+fn done_claimed(repo: &Repo, open: &[Open], me: &Session) -> Option<Reply> {
+    let order = crate::next::order(repo);
+    let mut left: Vec<(bool, String, String, Vec<&str>)> = open
+        .iter()
+        .filter(|o| o.here && !o.foreign && crate::next::claim_text(&o.doc.body).is_some())
+        .filter_map(|o| {
+            let release = o.doc.header.get("kind").and_then(toml::Value::as_str) == Some("release");
+            Some((
+                release,
+                order(&o.rel),
+                o.doc.id()?.to_owned(),
+                strings(&o.doc, "after"),
+            ))
+        })
+        .collect();
+    left.sort();
+    let (mut text, mut code) = (String::new(), 0);
+    while !left.is_empty() {
+        let ready = |r: &(bool, String, String, Vec<&str>)| {
+            !r.3.iter().any(|a| left.iter().any(|x| x.2 == *a))
+        };
+        let i = left.iter().position(ready).unwrap_or(0);
+        let (_, _, id, _) = left.remove(i);
+        let r = done_inner(repo, Some(&id), me, false).unwrap_or_else(refused);
+        code = code.max(r.code);
+        text.push_str(&r.text);
+    }
+    (!text.is_empty()).then(|| {
+        text.push_str(&state(repo, me));
+        Reply {
+            text,
+            code,
+            rule: None,
+            id: None,
+        }
+    })
+}
+
+fn done_inner(
+    repo: &Repo,
+    target: Option<&str>,
+    me: &Session,
+    tail: bool,
+) -> Result<Reply, Refusal> {
     let idx = repo.index()?;
     let (open, _) = repo.open_docs(&idx)?;
     let id = match target {
         Some(t) => repo.full_id(t),
-        // Nothing held: a plan review still running is what is left to finish.
+        // Nothing held: the work claimed done, else a plan review still running.
         None => match which(repo, &open, me) {
             Ok(id) => id,
-            Err(r) => return crate::plan::collect(repo, me).ok_or(r),
+            Err(r) => {
+                let left = || crate::plan::collect(repo, me);
+                return done_claimed(repo, &open, me).or_else(left).ok_or(r);
+            }
         },
     };
     let o = find(repo, &idx, &open, &id, me)?;
@@ -798,7 +849,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if !r.text.is_empty() && !r.text.ends_with('\n') {
                 r.text.push('\n');
             }
-            r.text.push_str(&state(repo, me));
+            if tail {
+                r.text.push_str(&state(repo, me));
+            }
             Ok(r)
         }
         State::Waiting => {
@@ -1071,7 +1124,7 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         let mut text = crate::accept::line(repo).unwrap_or_default();
         for (_, id, o, d) in &rows {
             let _ = write!(text, "{id} {d}: {}", cap(o.doc.title().unwrap_or(""), 60));
-            text.push_str(&crate::next::tag(o, id, d.state == State::Open));
+            text.push_str(&crate::next::tag(o, d.state == State::Open));
             let after = strings(&o.doc, "after");
             if graph && !after.is_empty() {
                 let _ = write!(text, " <- {}", after.join(", "));
@@ -1085,7 +1138,7 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         match rows.iter().find(ready) {
             Some((_, id, o, _)) => {
                 let t = cap(o.doc.title().unwrap_or(""), 60);
-                let _ = writeln!(text, "next: war take {id} ({t})");
+                let _ = writeln!(text, "next: {id} ({t})");
             }
             None if rows.is_empty() => {
                 text.push_str("next: war new \"<title>\" --done \"<test command>\"\n");
@@ -1114,16 +1167,10 @@ fn state(repo: &Repo, me: &Session) -> String {
         let _ = writeln!(out, "{l}");
     }
     if rows.len() > STATE_ROWS {
-        let _ = writeln!(out, "  … {} more; war ls", rows.len() - STATE_ROWS);
+        let _ = writeln!(out, "  … {} more", rows.len() - STATE_ROWS);
     }
     for l in next {
         let _ = writeln!(out, "{l}");
-        let take = l
-            .strip_prefix("next: war take ")
-            .and_then(|r| r.split(' ').next());
-        if let Some(line) = take.and_then(|id| usage::context_line(repo, me, id)) {
-            out.push_str(&line);
-        }
     }
     out
 }
@@ -1295,42 +1342,7 @@ pub fn forget(repo: &Repo, me: &Session) {
 
 // ── init --format 2 ────────────────────────────────────────────────────────
 
-pub use crate::brief::AGENT_BLOCK;
-
-const BEGIN: &str = "<!-- openwarrant:begin -->";
-const END: &str = "<!-- openwarrant:end -->";
-
-/// `text` with its block set to [`AGENT_BLOCK`]: the lines between the
-/// markers replaced, or the block appended. Bytes outside are kept.
-pub fn upsert_block(text: &str) -> Result<String, Refusal> {
-    let begins = text.lines().filter(|l| l.trim() == BEGIN).count();
-    let ends = text.lines().filter(|l| l.trim() == END).count();
-    match (begins, ends) {
-        (0, 0) => {
-            let sep = match text {
-                "" => "",
-                t if t.ends_with("\n\n") => "",
-                t if t.ends_with('\n') => "\n",
-                _ => "\n\n",
-            };
-            Ok(format!("{text}{sep}{AGENT_BLOCK}"))
-        }
-        (1, 1) => {
-            let b = text.find(BEGIN).expect("counted");
-            let e = text[b..].find(END).map(|i| b + i).ok_or_else(|| {
-                Refusal::new("init.block", "the end marker comes before the begin marker")
-            })?;
-            let after = text[e + END.len()..]
-                .strip_prefix('\n')
-                .unwrap_or(&text[e + END.len()..]);
-            Ok(format!("{}{AGENT_BLOCK}{after}", &text[..b]))
-        }
-        _ => Err(Refusal::new(
-            "init.block",
-            "AGENTS.md holds a broken or second openwarrant block",
-        )),
-    }
-}
+pub use crate::brief::{AGENT_BLOCK, upsert_block};
 
 /// A namespace from a directory name: its letters and digits, upper case,
 /// starting at the first letter, at most 4; `WK` when there are none.

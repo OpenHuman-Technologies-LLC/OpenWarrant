@@ -79,12 +79,48 @@ fn fit(text: String, budget: usize, rel: &str) -> String {
 }
 
 /// The agent block (at most 6 lines, markers included), between the markers
-/// 1.x uses in `AGENTS.md`: where the work is, the one command that prints
-/// it, and how to record and finish it with or without war (alpha.22: the
-/// document onboards itself; `war --help` covers the rest).
+/// 1.x uses in `AGENTS.md`: the whole of what war tells an implementer, read
+/// once at the start (alpha.23: no war step while working; claims, order and
+/// checks are war's, at the gate).
 pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
-Work items are `work/*.md`, one file each, whole; `spec/` says what must stay true and how it is checked.
-`war next`, or `sh work/next` with no install, prints the item to work on with its spec sections.
-Log progress under its `## Progress`; finish with `war done <id>`, or without war a line `- done at <commit>`.
+Work items are `work/*.md`, done one at a time in order; `spec/` says what must stay true and how it is checked.
+`sh work/next` (or `war next`) prints the item to work on with its spec sections.
+Finish an item in its last commit: a line `- done` under its `## Progress`. Run checks in the foreground.
+With war installed, run `war done` once before the release tag: it checks every finished item, openwarrant.toml's `[done] run` first.
 <!-- openwarrant:end -->
 ";
+
+const BEGIN: &str = "<!-- openwarrant:begin -->";
+const END: &str = "<!-- openwarrant:end -->";
+
+/// `text` with its block set to [`AGENT_BLOCK`]: the lines between the
+/// markers replaced, or the block appended. Bytes outside are kept.
+pub fn upsert_block(text: &str) -> Result<String, Refusal> {
+    let begins = text.lines().filter(|l| l.trim() == BEGIN).count();
+    let ends = text.lines().filter(|l| l.trim() == END).count();
+    match (begins, ends) {
+        (0, 0) => {
+            let sep = match text {
+                "" => "",
+                t if t.ends_with("\n\n") => "",
+                t if t.ends_with('\n') => "\n",
+                _ => "\n\n",
+            };
+            Ok(format!("{text}{sep}{AGENT_BLOCK}"))
+        }
+        (1, 1) => {
+            let b = text.find(BEGIN).expect("counted");
+            let e = text[b..].find(END).map(|i| b + i).ok_or_else(|| {
+                Refusal::new("init.block", "the end marker comes before the begin marker")
+            })?;
+            let after = text[e + END.len()..]
+                .strip_prefix('\n')
+                .unwrap_or(&text[e + END.len()..]);
+            Ok(format!("{}{AGENT_BLOCK}{after}", &text[..b]))
+        }
+        _ => Err(Refusal::new(
+            "init.block",
+            "AGENTS.md holds a broken or second openwarrant block",
+        )),
+    }
+}

@@ -31,9 +31,6 @@ pub const CLAIM_BY: &str = "ext.claim.by";
 pub const CLAIM_AT: &str = "ext.claim.commit";
 /// The body a new document starts with: a template, never a gate.
 pub const SKELETON: &str = "\
-This file is the whole handoff: what to do, where, and how it is checked.
-Log progress under ## Progress, newest last; without war, finish with a line: - done at <commit>
-
 ## Where
 
 ## Done when
@@ -136,10 +133,7 @@ pub fn next(repo: &Repo, me: &Session, full: bool) -> Reply {
                 taken.push(format!("{id}={}", who(&l.session)));
             }
         }
-        let mut env = vec![("OW_TAKEN", taken.join(" ")), ("OW_MINE", mine.join(" "))];
-        if let Some(line) = crate::accept::line(repo) {
-            env.push(("OW_ACCEPT", line.trim_end().to_owned()));
-        }
+        let env = vec![("OW_TAKEN", taken.join(" ")), ("OW_MINE", mine.join(" "))];
         let text = run(repo, if full { &["--full"] } else { &[] }, &env)?;
         // So that `war take` of the item shown need not print it again.
         let prefix = format!("== {}/", repo.work_dir());
@@ -320,11 +314,11 @@ pub fn taken(repo: &Repo, me: &Session, o: &Open) -> String {
 }
 
 /// `war ls`'s mark on a row: an objective, or work claimed done.
-pub fn tag(o: &Open, id: &str, open: bool) -> String {
+pub fn tag(o: &Open, open: bool) -> String {
     if is_objective(&o.doc) {
         " (objective)".into()
     } else if open && claim_text(&o.doc.body).is_some() {
-        format!(" (claimed done: war done {id})")
+        " (claimed done)".into()
     } else {
         String::new()
     }
@@ -381,7 +375,7 @@ impl From {
             return Err(Refusal::new(
                 "done.not-taken",
                 format!(
-                    "{id} is open, not taken; asking: {asking}; war take {id}, or claim it done under its ## Progress"
+                    "{id} is open, not claimed done; asking: {asking}; its last ## Progress line `- done`, committed, claims it"
                 ),
             ));
         };

@@ -49,7 +49,8 @@ enum Cmd {
         /// A path glob this work may change (repeat).
         #[arg(long, value_name = "GLOB")]
         owns: Vec<String>,
-        /// A command that must pass to finish (repeat).
+        /// A command that must pass to finish (repeat), beside
+        /// openwarrant.toml's `[done] run`, which every item runs first.
         #[arg(long, value_name = "CMD")]
         done: Vec<String>,
         /// A rule a blind verifier must find true on the finished tree (repeat).
@@ -96,7 +97,9 @@ enum Cmd {
         #[arg(long)]
         full: bool,
     },
-    /// Evaluate [done]: close it, or say what fails or waits.
+    /// Evaluate [done], after openwarrant.toml's [done] run: close it, or
+    /// say what fails or waits. With no id and nothing held, every item
+    /// whose last `## Progress` line says done, in order.
     Done {
         id: Option<String>,
         /// How long to wait for a verifier or `run` commands still going
@@ -364,7 +367,6 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
     }
     let record = Utf8Path::from_path(root).is_some_and(crate::session_usage::enabled);
     repo.usage = record.then_some(crate::session_usage::spent_since);
-    repo.context = record.then_some(crate::session_usage::context_now);
     repo.on_worktree = Some(crate::worktree_seed::after_take);
     repo.verify_start = Some(crate::verify_job::start);
     let me = lease::detect();
@@ -424,18 +426,6 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         },
         _ => reply,
     };
-    let fresh = openwarrant_doc::run::fresh(&repo, &me);
-    let took =
-        matches!(verb, Verb::Take { .. }) || matches!(verb, Verb::New(a) if !a.open && !fresh);
-    if took && reply.code == 0 {
-        let note = openwarrant_doc::plan::done_note(&repo, &me);
-        if !note.is_empty() {
-            if !reply.text.ends_with('\n') {
-                reply.text.push('\n');
-            }
-            reply.text.push_str(note);
-        }
-    }
     // A verifier that finished after its call stopped waiting: said once.
     for (label, kind) in openwarrant_doc::job::ready(&repo.git) {
         if !reply.text.ends_with('\n') && !reply.text.is_empty() {

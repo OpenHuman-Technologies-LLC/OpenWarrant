@@ -52,7 +52,7 @@ f2run() {
 }
 
 # f2_head FILE: FILE without the state lines a closing `war done` ends with:
-# a last `next: ` line and the `war ls` rows (and `  … N more; war ls`) just
+# a last `next: ` line and the `war ls` rows (and `  … N more`) just
 # before it. Anything else is kept as it is.
 f2_head() {
     awk -v row='^[A-Z][A-Z0-9]*-[0-9A-Z]+ (open|taken|blocked|waiting|superseded)( on [^:]*)?: ' '
@@ -61,7 +61,7 @@ f2_head() {
             n = NR
             if (n > 0 && line[n] ~ /^next: /) {
                 n--
-                while (n > 0 && (line[n] ~ row || line[n] ~ /^  … [0-9]+ more; war ls$/)) n--
+                while (n > 0 && (line[n] ~ row || line[n] ~ /^  … [0-9]+ more$/)) n--
             }
             for (i = 1; i <= n; i++) print line[i]
         }' "$1"
