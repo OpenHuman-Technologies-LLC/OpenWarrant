@@ -50,7 +50,7 @@ enum Cmd {
         #[arg(long, value_name = "GLOB")]
         owns: Vec<String>,
         /// A command that must pass to finish (repeat), beside
-        /// openwarrant.toml's `[done] run`, which every item runs first.
+        /// openwarrant.toml's `[done] run`, which runs before every item's own.
         #[arg(long, value_name = "CMD")]
         done: Vec<String>,
         /// A rule a blind verifier must find true on the finished tree (repeat).

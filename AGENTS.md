@@ -5,10 +5,10 @@ reads it and keeps its record in git. This repository runs on
 [Format 2.0](docs/format/FORMAT-2.0.md).
 
 <!-- openwarrant:begin -->
-Work items are `work/*.md`, done one at a time in order; `spec/` says what must stay true and how it is checked.
-`sh work/next` (or `war next`) prints the item to work on with its spec sections.
-Finish an item in its last commit: a line `- done` under its `## Progress`. Run checks in the foreground.
-With war installed, run `war done` once before the release tag: it checks every finished item, openwarrant.toml's `[done] run` first.
+Work items are `work/*.md`, one at a time, in order; `spec/` says what must stay true and how it is checked.
+`sh work/next` (or `war next`) prints the next item and its spec sections.
+An item's last commit finishes it: a line `- done` under its `## Progress`.
+Checks run in the foreground; before the release tag, `war done` checks every finished item.
 <!-- openwarrant:end -->
 
 ## Read what the task needs
