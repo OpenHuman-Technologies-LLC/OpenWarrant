@@ -424,7 +424,9 @@ fn hex_bytes(hex: &str) -> Option<Vec<u8>> {
         _ => None,
     };
     hex.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| Some(d(p[0])? * 16 + d(p[1])?))
         .collect()
 }
