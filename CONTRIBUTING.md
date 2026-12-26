@@ -93,7 +93,8 @@ defaults. Release settings are unchanged.
 
 ## Rules that are not style preferences
 
-**The toolchain is pinned exactly.** `rust-toolchain.toml` names the version.
+**The toolchain tracks `stable`.** `rust-toolchain.toml` names the channel
+(owner decision 2026-12-26: one compiler across the owner's projects).
 A newer clippy is not a superset of an older one — lints are added, removed, and
 renamed in both directions — so state the toolchain in any claim about a gate
 result, or do not make the claim.

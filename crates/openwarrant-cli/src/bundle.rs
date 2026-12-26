@@ -1002,6 +1002,9 @@ fn captured(
         let n = p.lines.len();
         let mut sections = Vec::new();
         let mut open: Option<usize> = None;
+        // `i` runs one past the last line as an end-of-input sentinel, so this
+        // is not a plain iteration over `p.lines`.
+        #[allow(clippy::needless_range_loop)]
         for i in 0..=n {
             let header = i < n && p.lines[i].starts_with("== ");
             if header || i == n {

@@ -508,8 +508,10 @@ fn valid_key(key: &str) -> bool {
     let mut bytes = [0u8; 51];
     for (input, output) in encoded
         .as_bytes()
-        .chunks_exact(4)
-        .zip(bytes.chunks_exact_mut(3))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(bytes.as_chunks_mut::<3>().0.iter_mut())
     {
         let mut n = 0u32;
         for b in input {

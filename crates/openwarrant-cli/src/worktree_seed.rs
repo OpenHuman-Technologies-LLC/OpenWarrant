@@ -184,7 +184,6 @@ pub fn after_take(worktree: &Path) {
 
 /// `war hook seed`, run by [`HOOK`] in the new worktree: silent unless the
 /// seed failed, and always exit 0.
-#[must_use]
 pub fn hook(dir: &Path) -> ExitCode {
     if let Err(line) = seed(dir, limit()) {
         eprintln!("war: {line}");

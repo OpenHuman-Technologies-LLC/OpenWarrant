@@ -657,7 +657,7 @@ pub fn primary_state(record_type: &str, states: &[&crate::model::State]) -> Stri
     match states.iter().find(|s| {
         s.kind == StateKind::Declared.as_str()
             && !s.lapsed
-            && s.refines.as_deref().is_some_and(&holds)
+            && s.refines.as_deref().is_some_and(holds)
     }) {
         Some(d) => format!("{base}/{}", d.value),
         None => base,
