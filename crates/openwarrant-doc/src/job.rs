@@ -250,7 +250,8 @@ pub fn commands(
 
 /// Starts the job `k` unless it is running or answered, then waits for its
 /// result until `deadline`. None: still running. Err(None): no job could be
-/// made (run it in the call); Err(Some(why)): it ended without a result.
+/// made (run it in the call); Err(Some(why)): it ended without a result, and
+/// `why` names what its process last wrote ([`died`]).
 #[allow(clippy::too_many_arguments)]
 fn attend(
     git: &Git,
@@ -260,16 +261,16 @@ fn attend(
     files: &[(&str, &str)],
     start: Starter,
     deadline: Instant,
-) -> Option<Result<String, Option<&'static str>>> {
+) -> Option<Result<String, Option<String>>> {
     let Ok(root) = git.local_dir(DIR) else {
         return Some(Err(None));
     };
     let dir = root.join(k);
-    const DIED: &str = "job ended without a verdict";
     // A job that died without a result is UNKNOWN once; asking again starts anew.
     if dir.join("started").exists() && !dir.join("result").exists() && !running(&dir) {
+        let why = died(&dir);
         let _ = std::fs::remove_dir_all(&dir);
-        return Some(Err(Some(DIED)));
+        return Some(Err(Some(why)));
     }
     if !dir.join("result").exists() && !running(&dir) {
         stop_others(git, label, job, &dir);
@@ -284,13 +285,26 @@ fn attend(
             return Some(Ok(text));
         }
         if !running(&dir) {
+            let why = died(&dir);
             let _ = std::fs::remove_dir_all(&dir);
-            return Some(Err(Some(DIED)));
+            return Some(Err(Some(why)));
         }
         if Instant::now() >= deadline {
             return None;
         }
         std::thread::sleep(POLL);
+    }
+}
+
+/// Why the job in `dir` ended without a result: the last line its process
+/// wrote to its log (`war hook verify: ...`), so the error is reported where
+/// it is asked about, not left in a file under `.git` (Argos 0.8 trial 8: a
+/// failed checkout read as "not observed yet" while its job kept failing).
+fn died(dir: &Path) -> String {
+    let log = read(dir, "log").unwrap_or_default();
+    match log.lines().map(str::trim).rev().find(|l| !l.is_empty()) {
+        Some(last) => format!("job ended without a verdict: {last}"),
+        None => "job ended without a verdict".to_owned(),
     }
 }
 
@@ -399,20 +413,23 @@ fn make(
 
 /// Start the detached job keyed by `parts` unless it is running, stopping
 /// what it supersedes for `label` (an acceptance observation of an older
-/// head); not waited on.
+/// head); not waited on. Ok(Some(why)): the same job had ended without a
+/// result, and `why` is what it last wrote; it is started again.
 pub fn supersede(
     git: &Git,
     parts: &[&str],
     label: &str,
     job: &serde_json::Value,
     start: Starter,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let dir = git.local_dir(DIR).map_err(|r| r.detail)?.join(hash(parts));
     if dir.join("result").exists() || running(&dir) {
-        return Ok(());
+        return Ok(None);
     }
+    let failed = dir.join("started").exists().then(|| died(&dir));
     stop_others(git, label, job, &dir);
-    make(&dir, label, job, &[], start).map_err(|e| e.to_string())
+    make(&dir, label, job, &[], start).map_err(|e| e.to_string())?;
+    Ok(failed)
 }
 
 /// Start or join the job keyed by `parts` and wait for its result until
@@ -427,7 +444,7 @@ pub fn observe(
 ) -> Option<Result<String, String>> {
     Some(
         attend(git, &hash(parts), label, job, &[], start, deadline)?
-            .map_err(|e| e.unwrap_or("could not start its job").to_owned()),
+            .map_err(|e| e.unwrap_or_else(|| "could not start its job".to_owned())),
     )
 }
 

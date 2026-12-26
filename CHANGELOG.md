@@ -6,6 +6,11 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A killed acceptance observation no longer stops every one after it** (Argos 0.8 trial 8). A newer `war accept` stops a running observation with SIGKILL; caught mid-checkout, it left git's `index.lock` in the shared checkout, so every later observation failed while `war accept` went on printing "observing". An observation now holds a lock the kernel releases when its process dies (`<common dir>/ow/accept/lock`), so one runs at a time and a git lock it finds in the checkout is a dead one's, removed before the checkout.
+- **A failed observation is reported, never left as "observing"** (Law 15). `war accept` and `war ls` lead with `acceptance: UNKNOWN, the last observation failed: …` and the last line the job wrote, and start it again. A verifier, command or release job that ended without a result names that line too.
+
 ## [1.0.0-alpha.22] — 2026-12-24
 
 alpha.22 makes the work document the handoff: a strong model writes it once, a cheaper one implements from it, and

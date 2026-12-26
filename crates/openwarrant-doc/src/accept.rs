@@ -589,6 +589,18 @@ fn checkout(git: &Git, t: &Target) -> Result<PathBuf, String> {
         )
         .map_err(|r| r.detail)?;
     }
+    // Only the holder of the observation lock ([`hold`]) writes here, so a
+    // git lock this process finds is a dead observation's: a superseded job is
+    // killed outright, and git's lock file outlives it. Left, it fails every
+    // observation after it (Argos 0.8 trial 8).
+    for name in ["index.lock", "HEAD.lock"] {
+        if let Ok(p) = wt.run(
+            &["rev-parse", "--path-format=absolute", "--git-path", name],
+            None,
+        ) {
+            let _ = std::fs::remove_file(p.trim());
+        }
+    }
     match &t.commit {
         Some(c) => wt.run(&["checkout", "--detach", "--force", "-q", c], None),
         None => wt.run(&["read-tree", "--reset", "-u", &t.tree], None),
@@ -854,6 +866,7 @@ fn judge(
 /// `war hook verify` for an `accept` job: observe each of its ledgers in
 /// turn, each recorded on its own chain; their events.
 pub fn run_job(git: &Git, job: &serde_json::Value) -> Result<String, String> {
+    let _held = hold(git)?;
     let release = job["mode"] == "release";
     let off = job["off"].as_bool() == Some(true);
     let cfg = job["verify"].as_object().and_then(|v| {
@@ -885,6 +898,21 @@ pub fn run_job(git: &Git, job: &serde_json::Value) -> Result<String, String> {
         }
     }
     err.map_or_else(|| Ok(oids.join(" ")), Err)
+}
+
+/// The observation lock, held from checkout to record: one observation at a
+/// time in a repository, so the shared checkout has one writer. The kernel
+/// releases it when its holder exits or is killed, so it is never stale.
+fn hold(git: &Git) -> Result<std::fs::File, String> {
+    let p = git.local_dir("accept").map_err(|r| r.detail)?.join("lock");
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&p)
+        .map_err(|e| format!("{}: {e}", p.display()))?;
+    f.lock().map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok(f)
 }
 
 fn job_value(due: &[Due], release: bool, table: &Table) -> serde_json::Value {
@@ -959,11 +987,12 @@ pub fn line(repo: &Repo) -> Option<String> {
     };
     let mut views: Vec<Result<View, Refusal>> =
         cfgs.iter().map(|c| View::at(&repo.git, c)).collect();
-    if let Err(r) = refresh(repo, views.iter_mut().flatten().collect()) {
-        return Some(format!("acceptance: {}\n", r.detail));
-    }
+    let failed = match refresh(repo, views.iter_mut().flatten().collect()) {
+        Ok(f) => f,
+        Err(r) => return Some(format!("acceptance: {}\n", r.detail)),
+    };
     let (off, several) = (verify::off(&repo.config), cfgs.len() > 1);
-    let mut s = String::new();
+    let mut s = failed.unwrap_or_default();
     for (c, v) in cfgs.iter().zip(&views) {
         match v {
             Ok(v) => s.push_str(&summary(v, off, several)),
@@ -978,9 +1007,11 @@ pub fn line(repo: &Repo) -> Option<String> {
 /// Observe the ledgers that are due, superseding an observation of other
 /// targets: one job over every runnable ledger, which skips those already
 /// observed. Inline when the repository has no starter (library tests).
-fn refresh(repo: &Repo, mut views: Vec<&mut View>) -> Result<(), Refusal> {
+/// Some(line): the observation of these heads ended without a result, and
+/// the line says what it last wrote (UNKNOWN, Law 15); it is started again.
+fn refresh(repo: &Repo, mut views: Vec<&mut View>) -> Result<Option<String>, Refusal> {
     if !views.iter().any(|v| v.due()) {
-        return Ok(());
+        return Ok(None);
     }
     views.retain(|v| v.runnable());
     let mut due = vec![];
@@ -998,18 +1029,18 @@ fn refresh(repo: &Repo, mut views: Vec<&mut View>) -> Result<(), Refusal> {
     let job = job_value(&due, false, &repo.config);
     let parts = parts(&due, false);
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-    match repo.verify_start {
-        Some(s) => {
-            let _ = crate::job::supersede(&repo.git, &parts, LABEL, &job, s);
-        }
+    let failed = match repo.verify_start {
+        Some(s) => crate::job::supersede(&repo.git, &parts, LABEL, &job, s)
+            .unwrap_or_else(|e| Some(format!("could not start its job: {e}"))),
         None => {
-            let _ = run_job(&repo.git, &job);
+            let ran = run_job(&repo.git, &job).err();
             for v in views.into_iter().filter(|v| v.due()) {
                 v.l = Ledger::read(&repo.git, &v.cfg.id)?;
             }
+            ran
         }
-    }
-    Ok(())
+    };
+    Ok(failed.map(|why| format!("acceptance: UNKNOWN, the last observation failed: {why}\n")))
 }
 
 /// A ledger's line, and one naming the requirements its source changed.
@@ -1143,9 +1174,9 @@ fn brief(d: &str) -> String {
 
 /// Every ledger's requirements, one line each, in the order configured.
 fn whole(repo: &Repo, mut views: Vec<View>) -> Result<String, Refusal> {
-    refresh(repo, views.iter_mut().collect())?;
+    let failed = refresh(repo, views.iter_mut().collect())?;
     let (off, several) = (verify::off(&repo.config), views.len() > 1);
-    let (mut s, mut branches) = (String::new(), vec![]);
+    let (mut s, mut branches) = (failed.unwrap_or_default(), vec![]);
     for v in &views {
         s.push_str(&summary(v, off, several));
         let l = &v.l;

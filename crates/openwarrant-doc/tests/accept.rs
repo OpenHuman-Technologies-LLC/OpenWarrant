@@ -698,3 +698,59 @@ fn a_release_closes_only_when_every_ledger_is_complete() {
     assert_eq!(r.code, 0, "{}", r.text);
     assert!(r.text.contains(&format!("{id} done")), "{}", r.text);
 }
+
+#[test]
+fn a_dead_observations_git_lock_does_not_stop_the_next() {
+    // Argos 0.8 trial 8: a superseded observation was killed mid-checkout, and
+    // git's index.lock in the shared checkout failed every observation after it.
+    let (_s, repo) = repo("");
+    let r = add(&repo, "AC-1", "test -f greet.txt", &[]);
+    assert_eq!(r.code, 0, "{}", r.text);
+    assert!(ledger(&repo).contains("AC-1 FAIL"));
+    let tree = accept::checkout_dir(&repo.git).expect("the observation's checkout");
+    let out = Command::new("git")
+        .current_dir(&tree)
+        .args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "index.lock",
+        ])
+        .output()
+        .unwrap();
+    let lock = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    std::fs::write(&lock, "").unwrap();
+    std::fs::write(repo.root.join("greet.txt"), "hello\n").unwrap();
+    commit(&repo.root, "greet");
+    let l = ledger(&repo);
+    assert!(l.contains("AC-1 PASS"), "the stale lock still blocks: {l}");
+    assert!(!lock.exists(), "the dead observation's lock is gone");
+}
+
+/// A starter whose job "dies" at once, as a killed or failed `war hook
+/// verify` would: a pid no process has, and the error its log would hold.
+fn dies(dir: &Path) -> std::io::Result<()> {
+    std::fs::write(dir.join("pid"), "4294967")?;
+    std::fs::write(
+        dir.join("log"),
+        "war hook verify: git checkout: fatal: Unable to create 'index.lock': File exists.\n",
+    )
+}
+
+#[test]
+fn a_failed_observation_is_reported_never_left_as_observing() {
+    let (_s, mut repo) = repo("");
+    repo.verify_start = Some(dies);
+    // Adding the check starts the first job; nothing has failed yet.
+    let r = add(&repo, "AC-1", "test -f greet.txt", &[]);
+    assert_eq!(r.code, 0, "{}", r.text);
+    assert!(!r.text.contains("failed"), "{}", r.text);
+    assert!(r.text.contains("observing main@"), "{}", r.text);
+    // It died without a result: asking again says why, and starts it again.
+    let again = ledger(&repo);
+    assert!(
+        again.contains("acceptance: UNKNOWN, the last observation failed: job ended without a verdict: war hook verify: git checkout: fatal: Unable to create 'index.lock': File exists."),
+        "{again}"
+    );
+    assert!(again.contains("observing main@"), "{again}");
+}
