@@ -266,13 +266,9 @@ fn attend(
         return Some(Err(None));
     };
     let dir = root.join(k);
-    // A job that died without a result is UNKNOWN once; asking again starts anew.
-    if dir.join("started").exists() && !dir.join("result").exists() && !running(&dir) {
-        let why = died(&dir);
-        let _ = std::fs::remove_dir_all(&dir);
-        return Some(Err(Some(why)));
-    }
-    if !dir.join("result").exists() && !running(&dir) {
+    // A job that died without a result is UNKNOWN once (the loop's `died`
+    // removes it); asking again starts anew.
+    if !dir.join("started").exists() && !dir.join("result").exists() && !running(&dir) {
         stop_others(git, label, job, &dir);
         if make(&dir, label, job, files, start).is_err() {
             let _ = std::fs::remove_dir_all(&dir);
@@ -285,9 +281,7 @@ fn attend(
             return Some(Ok(text));
         }
         if !running(&dir) {
-            let why = died(&dir);
-            let _ = std::fs::remove_dir_all(&dir);
-            return Some(Err(Some(why)));
+            return Some(Err(Some(died(&dir))));
         }
         if Instant::now() >= deadline {
             return None;
@@ -300,12 +294,13 @@ fn attend(
 /// wrote to its log (`war hook verify: ...`), so the error is reported where
 /// it is asked about, not left in a file under `.git` (Argos 0.8 trial 8: a
 /// failed checkout read as "not observed yet" while its job kept failing).
+/// The job's directory is removed: a dead job is reported once.
 fn died(dir: &Path) -> String {
     let log = read(dir, "log").unwrap_or_default();
-    match log.lines().map(str::trim).rev().find(|l| !l.is_empty()) {
-        Some(last) => format!("job ended without a verdict: {last}"),
-        None => "job ended without a verdict".to_owned(),
-    }
+    let _ = std::fs::remove_dir_all(dir);
+    let last = log.lines().map(str::trim).rfind(|l| !l.is_empty());
+    let last = last.map(|l| format!(": {l}")).unwrap_or_default();
+    format!("job ended without a verdict{last}")
 }
 
 fn job_of(dir: &Path) -> serde_json::Value {
