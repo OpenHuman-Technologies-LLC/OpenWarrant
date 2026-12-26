@@ -195,7 +195,7 @@ To install a release instead, and keep it current with `war admin update`:
 `curl -fsSL https://raw.githubusercontent.com/OpenHuman-Technologies-LLC/OpenWarrant/main/install.sh | bash`
 ([docs/INSTALL.md](docs/INSTALL.md)).
 
-Use the Rust toolchain pinned in `rust-toolchain.toml`.
+Use the Rust toolchain named in `rust-toolchain.toml` (`stable`).
 
 ```bash
 git clone https://github.com/OpenHuman-Technologies-LLC/OpenWarrant
