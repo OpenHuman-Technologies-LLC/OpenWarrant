@@ -5,9 +5,9 @@
 //!
 //! What it does, one printed line per change:
 //! - `openwarrant.toml` becomes `[project] name, namespace, format = 2`, plus
-//!   `[signers]` when `docs/authority/allowed_signers` lists keys, and
-//!   `[verify]` when a harness CLI is on PATH (`openwarrant_doc::verify`).
-//!   Every other 1.x table and key is dropped and named.
+//!   `[signers]` when `docs/authority/allowed_signers` lists keys. Every
+//!   other 1.x table and key is dropped and named; no `[verify]` is written
+//!   (`war init --verify` adds the blind verifier when someone asks for it).
 //! - The agent block in `AGENTS.md` and `CLAUDE.md` becomes the 2.0 block
 //!   ([`verbs::upsert_block`]). Text outside the markers is the owner's and is
 //!   kept, except text that is provably a 1.x `AGENTS.md` template rendering
@@ -535,15 +535,10 @@ fn plan(root: &Path, text: &str, head: &str, opts: Opts) -> Result<Plan, Reply> 
             names.join(", ")
         ));
     }
-    // The blind verifier `war done` spawns for agent claims, which every
-    // obligation with no command becomes (§4.3). A 1.x `[verify]
-    // verifier_argv` spoke the 1.x request protocol and is dropped below.
-    if let Some((h, argv)) = openwarrant_doc::verify::detect() {
-        config.push_str(&openwarrant_doc::verify::table_text(h, &argv));
-        p.lines.push(format!(
-            "config openwarrant.toml: [verify] {h}, the blind verifier for agent claims"
-        ));
-    }
+    // No blind verifier is written: it is an agent that runs commands
+    // unprompted, so a repository gets one only when someone asks
+    // (`war init --verify`). A 1.x `[verify] verifier_argv` spoke the 1.x
+    // request protocol and is dropped below.
     for (k, v) in &old {
         match (k.as_str(), v) {
             ("project", toml::Value::Table(t)) => {

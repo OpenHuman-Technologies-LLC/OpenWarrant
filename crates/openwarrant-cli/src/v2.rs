@@ -258,6 +258,11 @@ enum Cmd {
         /// Off by default: every agent turn would carry them.
         #[arg(long)]
         agents: bool,
+        /// Also write `[verify]`, the blind verifier for agent claims, from
+        /// the first of claude, codex, opencode or gemini on PATH. Off by
+        /// default: the verifier is an agent that runs commands unprompted.
+        #[arg(long)]
+        verify: bool,
     },
     /// Human only: sign everything waiting on you, in one batch (§9.2).
     /// Hidden: no default command names it (#512).
@@ -684,6 +689,7 @@ const INIT_2_OPTIONS: &[&str] = &[
     "--format",
     "--namespace",
     "--agents",
+    "--verify",
     "--json",
     "--help",
     "-h",
@@ -1021,6 +1027,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             format,
             namespace,
             agents,
+            verify,
         } => match format {
             Some(f) if f != 2 => {
                 let r = Reply::not(
@@ -1031,12 +1038,24 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 );
                 ("init", r)
             }
-            _ => {
-                let mut r = verbs::init_with(
-                    &root,
-                    namespace.as_deref(),
-                    openwarrant_doc::verify::detect(),
+            _ if verify && openwarrant_doc::verify::detect().is_none() => {
+                let r = Reply::not(
+                    1,
+                    "init.no-harness",
+                    None,
+                    "init.no-harness: --verify found no claude, codex, opencode or gemini on PATH; \
+                     nothing written. Set [verify] argv in openwarrant.toml by hand"
+                        .to_owned(),
                 );
+                ("init", r)
+            }
+            _ => {
+                let verifier = if verify {
+                    openwarrant_doc::verify::detect()
+                } else {
+                    None
+                };
+                let mut r = verbs::init_with(&root, namespace.as_deref(), verifier);
                 if agents && r.code == 0 {
                     match verbs::init_agents(&root) {
                         Ok(w) if w.is_empty() => {}
