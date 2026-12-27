@@ -17,8 +17,10 @@
 # - Nothing the plugin ships names a command 2.0 does not have (`war
 #   authorize`, `war view prime`, `war start --lane`, ...); a planted one is
 #   refused by file.
-# - `.mcp.json` runs `war mcp`, which in a 2.0 repository serves the 2.0
-#   tools and none of 1.x's.
+# - The plugin starts no MCP server (the lean cut: `war init --agents` writes
+#   a repository's `.mcp.json`); a planted `mcpServers` key, or a `.mcp.json`
+#   at the plugin root, is found. `war mcp` in a 2.0 repository serves the
+#   2.0 tools and none of 1.x's.
 
 echo "== the 2.0 plugin: context loader, skills, MCP =="
 PL_T=$(mktemp -d)
@@ -190,12 +192,12 @@ if total > 512 or bad or not sys.argv[1:]:
     sys.exit(f"over budget: {total} bytes together; {bad}")
 print(total)
 PY
-mapfile -t PL_SKILLS < <(LC_ALL=C find "$REPO_ROOT/plugins/openwarrant-skills/skills/war-grill" "$REPO_ROOT/plugins/openwarrant-skills/skills/war-review" -name SKILL.md | sort)
+mapfile -t PL_SKILLS < <(LC_ALL=C find "$REPO_ROOT/plugins/openwarrant-skills/skills/war-grill" "$REPO_ROOT/plugins/openwarrant-skills/skills/war-review" "$REPO_ROOT/plugins/openwarrant-skills/skills/war-handoff" -name SKILL.md | sort)
 PL_FM=$(python3 "$PL_T/front.py" "${PL_SKILLS[@]}" 2>&1); PL_RC=$?
 mkdir -p "$PL_T/long"
 printf -- '---\nname: long\ndescription: "%s"\n---\nbody\n' "$(printf 'x%.0s' $(seq 1 300))" > "$PL_T/long/SKILL.md"
 PL_LONG=$(python3 "$PL_T/front.py" "${PL_SKILLS[@]}" "$PL_T/long/SKILL.md" 2>&1); PL_RC2=$?
-if [[ $PL_RC -eq 0 && ${#PL_SKILLS[@]} -eq 2 && $PL_RC2 -ne 0 && $PL_LONG == *"long/SKILL.md"* ]]; then
+if [[ $PL_RC -eq 0 && ${#PL_SKILLS[@]} -eq 3 && $PL_RC2 -ne 0 && $PL_LONG == *"long/SKILL.md"* ]]; then
     pl_ok "skill frontmatter is within budget" "$PL_FM bytes for ${#PL_SKILLS[@]} skills; a 300-byte description refused"
 else
     pl_fail "skill frontmatter is within budget" "exit $PL_RC: $PL_FM (${#PL_SKILLS[@]} skills); planted: exit $PL_RC2 $PL_LONG"
@@ -205,7 +207,7 @@ fi
 cat > "$PL_T/verbs.py" <<'PY'
 import json, re, sys
 VERBS = {"new", "take", "done", "ls", "log", "drop", "ask", "questions", "answer",
-         "check", "docs", "init", "sign", "upgrade", "mcp", "hook"}
+         "check", "docs", "init", "sign", "upgrade", "mcp", "hook", "brief"}
 bad = []
 for path in sys.argv[1:]:
     text = open(path, encoding="utf-8", errors="replace").read()
@@ -232,7 +234,7 @@ if bad:
     sys.exit("\n".join(bad))
 print(len(sys.argv) - 1)
 PY
-mapfile -t PL_SHIPS < <(cd "$REPO_ROOT" && LC_ALL=C find .claude-plugin plugins/openwarrant-skills/.claude-plugin plugins/openwarrant-skills/skills/war-grill plugins/openwarrant-skills/skills/war-review .claude/hooks .mcp.json -type f | sort)
+mapfile -t PL_SHIPS < <(cd "$REPO_ROOT" && LC_ALL=C find .claude-plugin plugins/openwarrant-skills/.claude-plugin plugins/openwarrant-skills/skills/war-grill plugins/openwarrant-skills/skills/war-review plugins/openwarrant-skills/skills/war-handoff .claude/hooks .claude/commands -type f | sort)
 PL_V=$(cd "$REPO_ROOT" && python3 "$PL_T/verbs.py" "${PL_SHIPS[@]}" 2>&1); PL_RC=$?
 printf -- '---\nname: x\ndescription: y\n---\nRun `war view prime --session`, then `war start --lane a`.\n' > "$PL_T/planted.md"
 PL_V2=$(python3 "$PL_T/verbs.py" "$PL_T/planted.md" 2>&1); PL_RC2=$?
@@ -251,14 +253,23 @@ for line in sys.stdin:
     names += [t["name"] for t in json.loads(line).get("result", {}).get("tools", [])]
 print(" ".join(sorted(names)))'
 }
-PL_MCP=$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["mcpServers"]["openwarrant"]; print(s["command"], *s["args"])' "$REPO_ROOT/.mcp.json" 2>&1)
+pl_starts() { # <plugin root>: what of an MCP server the plugin there would start
+    python3 -c 'import json,sys; print("mcpServers" if "mcpServers" in json.load(open(sys.argv[1])) else "")' "$1/.claude-plugin/plugin.json" 2>&1
+    [[ -e "$1/.mcp.json" ]] && echo ".mcp.json"
+}
+PL_MCP=$(pl_starts "$REPO_ROOT")
+mkdir -p "$PL_T/planted-plugin/.claude-plugin"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["mcpServers"]="./.mcp.json"; json.dump(d, open(sys.argv[2],"w"))' \
+    "$REPO_ROOT/.claude-plugin/plugin.json" "$PL_T/planted-plugin/.claude-plugin/plugin.json"
+echo '{}' >"$PL_T/planted-plugin/.mcp.json"
+PL_MCP_PLANT=$(pl_starts "$PL_T/planted-plugin" | tr '\n' ' ')
 PL_TOOLS2=$(pl_tools "$PL_R")
 PL_TOOLS1=$(pl_tools "$PL_ONE")
-if [[ $PL_MCP == "war mcp" && " $PL_TOOLS2 " == *" war_ask "* && " $PL_TOOLS2 " != *" war_start "* \
-    && " $PL_TOOLS1 " == *" war_start "* ]]; then
-    pl_ok ".mcp.json serves the 2.0 tools" "war mcp in 2.0: $PL_TOOLS2; the same server in 1.x serves war_start"
+if [[ -z ${PL_MCP//[[:space:]]/} && $PL_MCP_PLANT == "mcpServers .mcp.json " && " $PL_TOOLS2 " == *" war_ask "* \
+    && " $PL_TOOLS2 " != *" war_start "* && " $PL_TOOLS1 " == *" war_start "* ]]; then
+    pl_ok "the plugin starts no MCP server; war mcp serves 2.0" "planted: $PL_MCP_PLANT; war mcp in 2.0: $PL_TOOLS2; in 1.x it serves war_start"
 else
-    pl_fail ".mcp.json serves the 2.0 tools" "'$PL_MCP'; 2.0: '$PL_TOOLS2'; 1.x: '$(cut -c1-120 <<<"$PL_TOOLS1")'"
+    pl_fail "the plugin starts no MCP server; war mcp serves 2.0" "'$PL_MCP'; planted '$PL_MCP_PLANT'; 2.0: '$PL_TOOLS2'; 1.x: '$(cut -c1-120 <<<"$PL_TOOLS1")'"
 fi
 
 pl_end

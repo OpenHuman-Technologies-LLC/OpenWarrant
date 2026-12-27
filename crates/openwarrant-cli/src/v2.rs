@@ -49,7 +49,8 @@ enum Cmd {
         /// A path glob this work may change (repeat).
         #[arg(long, value_name = "GLOB")]
         owns: Vec<String>,
-        /// A command that must pass to finish (repeat).
+        /// A command that must pass to finish (repeat), beside
+        /// openwarrant.toml's `[done] run`, which runs before every item's own.
         #[arg(long, value_name = "CMD")]
         done: Vec<String>,
         /// A rule a blind verifier must find true on the finished tree (repeat).
@@ -78,6 +79,18 @@ enum Cmd {
         /// item to work on.
         #[arg(long)]
         objective: bool,
+        /// A handoff: the one file an implementer works from. Its objective
+        /// and numbered items (`## 1. Title`), each with `check:` lines;
+        /// written open, from a template `war check` refuses until filled.
+        #[arg(long, conflicts_with_all = ["release", "objective", "done", "worktree"])]
+        handoff: bool,
+    },
+    /// The current item of each open handoff, with the checks the release
+    /// tag runs and the spec sections it links. Writes nothing.
+    Brief {
+        /// Every open handoff whole.
+        #[arg(long)]
+        all: bool,
     },
     /// The item to work on, whole: objectives, the spec index and open work,
     /// and last the item with the spec sections it links to (`work/next`
@@ -96,7 +109,10 @@ enum Cmd {
         #[arg(long)]
         full: bool,
     },
-    /// Evaluate [done]: close it, or say what fails or waits.
+    /// Evaluate [done], after openwarrant.toml's [done] run: close it, or
+    /// say what fails or waits. With no id and nothing held, every item
+    /// whose last `## Progress` line says done, and every handoff whose
+    /// items all say done, in order.
     Done {
         id: Option<String>,
         /// How long to wait for a verifier or `run` commands still going
@@ -237,6 +253,11 @@ enum Cmd {
         format: Option<u8>,
         #[arg(long, value_name = "NS")]
         namespace: Option<String>,
+        /// Also put war in front of agents: a block in AGENTS.md, the finder
+        /// `work/next`, and each harness's question capture and MCP server.
+        /// Off by default: every agent turn would carry them.
+        #[arg(long)]
+        agents: bool,
     },
     /// Human only: sign everything waiting on you, in one batch (§9.2).
     /// Hidden: no default command names it (#512).
@@ -364,7 +385,6 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
     }
     let record = Utf8Path::from_path(root).is_some_and(crate::session_usage::enabled);
     repo.usage = record.then_some(crate::session_usage::spent_since);
-    repo.context = record.then_some(crate::session_usage::context_now);
     repo.on_worktree = Some(crate::worktree_seed::after_take);
     repo.verify_start = Some(crate::verify_job::start);
     let me = lease::detect();
@@ -424,18 +444,6 @@ pub fn exec_via(root: &Path, verb: &Verb, via: openwarrant_doc::ask::Via) -> Rep
         },
         _ => reply,
     };
-    let fresh = openwarrant_doc::run::fresh(&repo, &me);
-    let took =
-        matches!(verb, Verb::Take { .. }) || matches!(verb, Verb::New(a) if !a.open && !fresh);
-    if took && reply.code == 0 {
-        let note = openwarrant_doc::plan::done_note(&repo, &me);
-        if !note.is_empty() {
-            if !reply.text.ends_with('\n') {
-                reply.text.push('\n');
-            }
-            reply.text.push_str(note);
-        }
-    }
     // A verifier that finished after its call stopped waiting: said once.
     for (label, kind) in openwarrant_doc::job::ready(&repo.git) {
         if !reply.text.ends_with('\n') && !reply.text.is_empty() {
@@ -670,9 +678,16 @@ fn scan(args: &[OsString]) -> (Option<PathBuf>, Vec<String>) {
     (root, words)
 }
 
-const ONLY_2: &[&str] = &["take", "log", "drop", "accept"];
+const ONLY_2: &[&str] = &["take", "log", "drop", "accept", "brief"];
 /// The options of `war init` on 2.0; any other means 1.x.
-const INIT_2_OPTIONS: &[&str] = &["--format", "--namespace", "--json", "--help", "-h"];
+const INIT_2_OPTIONS: &[&str] = &[
+    "--format",
+    "--namespace",
+    "--agents",
+    "--json",
+    "--help",
+    "-h",
+];
 const NEW_FLAGS_2: &[&str] = &[
     "--owns",
     "--done",
@@ -682,6 +697,7 @@ const NEW_FLAGS_2: &[&str] = &[
     "--open",
     "--distinct",
     "--worktree",
+    "--handoff",
 ];
 
 /// Run `war` as 2.0 when the repository is on 2.0, or for `war init` where
@@ -714,6 +730,17 @@ pub fn intercept() -> Option<ExitCode> {
             == Some("seed")
     {
         return Some(crate::worktree_seed::hook(&start));
+    }
+    // `war hook tag`: git's reference-transaction hook, the release gate.
+    if first == Some("hook")
+        && words
+            .iter()
+            .filter(|w| !w.starts_with('-'))
+            .nth(1)
+            .map(String::as_str)
+            == Some("tag")
+    {
+        return Some(crate::release_hook::hook(&start));
     }
     // `war hook verify <dir>`: a blind verifier `war done` left running.
     let mut bare = words.iter().filter(|w| !w.starts_with('-'));
@@ -836,19 +863,25 @@ fn upgrade1(args: Vec<OsString>, root: &Path) -> ExitCode {
             keep_signing,
         },
     );
-    if !dry_run {
-        install_seed_hook(&root, &r);
-    }
+    install_seed_hook(&root, &r, dry_run);
     print("upgrade", &r, cli.json)
 }
 
 /// After `war init` or `war upgrade` succeeded: the post-checkout hook that
 /// seeds a new worktree's cargo build dir, and one line on stderr when it
 /// changed or could not be put in place.
-fn install_seed_hook(root: &Path, r: &Reply) {
-    if r.code == 0
-        && let Some(line) = crate::worktree_seed::install(root)
-    {
+fn install_seed_hook(root: &Path, r: &Reply, dry: bool) {
+    if r.code != 0 {
+        return;
+    }
+    // A dry run says what the run would, and writes nothing (plant 405).
+    let seed = if dry {
+        None
+    } else {
+        crate::worktree_seed::install(root)
+    };
+    let lines = [seed, crate::release_hook::install(root, dry)];
+    for line in lines.into_iter().flatten() {
         eprintln!("{line}");
     }
 }
@@ -908,6 +941,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             worktree,
             release,
             objective,
+            handoff,
         } => {
             let a = NewArgs {
                 title,
@@ -921,9 +955,16 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 worktree,
                 release,
                 objective,
+                handoff,
             };
             ("new", exec(&root, &Verb::New(a)))
         }
+        Cmd::Brief { all } => (
+            "brief",
+            Repo::open(&root)
+                .and_then(|repo| openwarrant_doc::handoff::brief(&repo, all))
+                .unwrap_or_else(verbs::refused),
+        ),
         Cmd::Take { id, worktree, full } => {
             ("take", exec(&root, &Verb::Take { id, worktree, full }))
         }
@@ -976,7 +1017,11 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             ),
             Err(r) => ("docs", verbs::refused(r)),
         },
-        Cmd::Init { format, namespace } => match format {
+        Cmd::Init {
+            format,
+            namespace,
+            agents,
+        } => match format {
             Some(f) if f != 2 => {
                 let r = Reply::not(
                     1,
@@ -986,14 +1031,23 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 );
                 ("init", r)
             }
-            _ => (
-                "init",
-                verbs::init_with(
+            _ => {
+                let mut r = verbs::init_with(
                     &root,
                     namespace.as_deref(),
                     openwarrant_doc::verify::detect(),
-                ),
-            ),
+                );
+                if agents && r.code == 0 {
+                    match verbs::init_agents(&root) {
+                        Ok(w) if w.is_empty() => {}
+                        Ok(w) => r
+                            .text
+                            .push_str(&format!("for agents: wrote {}\n", w.join(", "))),
+                        Err(e) => r = verbs::refused(e),
+                    }
+                }
+                ("init", r)
+            }
         },
         Cmd::Ask {
             question,
@@ -1069,7 +1123,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         }
     };
     if sets_up {
-        install_seed_hook(&root, &reply);
+        install_seed_hook(&root, &reply, false);
     }
     print(name, &reply, cli.json)
 }

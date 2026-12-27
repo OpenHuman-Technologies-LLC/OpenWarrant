@@ -165,6 +165,18 @@ fn the_ledger_lists_the_owners_items_and_observes_the_integrated_branch() {
     // `war ls` leads with the same line.
     let ls = verbs::ls(&repo, false, &me()).text;
     assert!(ls.starts_with("acceptance: 1 of 2 PASS"), "{ls}");
+    // Refused: `war ls` observes nothing (alpha.23: the list is checked at
+    // the gate). A commit that breaks the check leaves it on the last one.
+    std::fs::remove_file(repo.root.join("greet.txt")).unwrap();
+    commit(&repo.root, "greet gone");
+    let ls = verbs::ls(&repo, false, &me()).text;
+    assert!(
+        ls.starts_with("acceptance: 1 of 2 PASS; 1 no check on main@"),
+        "{ls}"
+    );
+    assert!(!ls.contains("observing"), "{ls}");
+    let l = ledger(&repo);
+    assert!(l.contains("AC-1 FAIL"), "`war accept` observes it: {l}");
 }
 
 #[test]
@@ -531,7 +543,8 @@ fn two_ledgers_are_listed_and_observed_independently() {
         "{ls}"
     );
     // A ledger already observed at its head is not observed again when
-    // another ledger's checks move; its own new check is.
+    // another ledger's checks move; its own new check is, by `war accept`
+    // (alpha.23: adding a check observes nothing).
     let observed = |id: &str| {
         chain(&repo, id)
             .matches("ext.accept.event: observed")
@@ -539,8 +552,11 @@ fn two_ledgers_are_listed_and_observed_independently() {
     };
     let before = observed(&ids[0]);
     assert_eq!(add(&repo, "OB-2", "true", &[]).code, 0);
+    ledger(&repo);
     assert_eq!(observed(&ids[0]), before, "{}", chain(&repo, &ids[0]));
     assert_eq!(add(&repo, "AC-2", "true", &[]).code, 0);
+    assert_eq!(observed(&ids[0]), before, "adding a check observed it");
+    ledger(&repo);
     assert_eq!(observed(&ids[0]), before + 1);
     let l = ledger(&repo);
     assert!(l.contains(&format!("{AC}2 of 2 PASS")), "{l}");
@@ -741,11 +757,14 @@ fn dies(dir: &Path) -> std::io::Result<()> {
 fn a_failed_observation_is_reported_never_left_as_observing() {
     let (_s, mut repo) = repo("");
     repo.verify_start = Some(dies);
-    // Adding the check starts the first job; nothing has failed yet.
+    // Adding the check observes nothing; `war accept` starts the first
+    // job, and nothing has failed yet.
     let r = add(&repo, "AC-1", "test -f greet.txt", &[]);
     assert_eq!(r.code, 0, "{}", r.text);
-    assert!(!r.text.contains("failed"), "{}", r.text);
-    assert!(r.text.contains("observing main@"), "{}", r.text);
+    assert!(!r.text.contains("observing"), "{}", r.text);
+    let first = ledger(&repo);
+    assert!(!first.contains("failed"), "{first}");
+    assert!(first.contains("observing main@"), "{first}");
     // It died without a result: asking again says why, and starts it again.
     let again = ledger(&repo);
     assert!(

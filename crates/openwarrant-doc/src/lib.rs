@@ -24,6 +24,7 @@ pub mod capture;
 mod dup;
 mod eval;
 mod git;
+pub mod handoff;
 pub mod history;
 mod id;
 pub mod job;
@@ -161,6 +162,30 @@ impl Doc {
     pub fn phase(&self, phase: Phase) -> Option<&Table> {
         self.header.get(phase.key()).and_then(Value::as_table)
     }
+    /// This document with `runs`, openwarrant.toml's `[done] run` (alpha.23:
+    /// the repository's checks, named once), before its own `[done] run`,
+    /// less its own already among them; and each merged command's key,
+    /// `repo.run[i]` or its own `done.run[i]`. None without `[done]`.
+    pub fn with_runs(&self, runs: &[Value]) -> Option<(Doc, Vec<String>)> {
+        let mut d = self.clone();
+        let done = d.header.get_mut("done")?.as_table_mut()?;
+        let own = match done.get("run") {
+            Some(Value::Array(a)) => a.clone(),
+            v => v.cloned().into_iter().collect(),
+        };
+        let mut keys: Vec<String> = (0..runs.len()).map(|i| format!("repo.run[{i}]")).collect();
+        let mut all = runs.to_vec();
+        for (i, v) in own
+            .into_iter()
+            .enumerate()
+            .filter(|(_, v)| !runs.contains(v))
+        {
+            keys.push(format!("done.run[{i}]"));
+            all.push(v);
+        }
+        done.insert("run".into(), Value::Array(all));
+        Some((d, keys))
+    }
 
     /// Check the header against §3.3 and §4. `stored` documents (already in
     /// `work/`) must carry an id; a document offered to `war new` need not.
@@ -210,9 +235,12 @@ impl Doc {
             }
         }
         usage::Budget::of(self)?;
+        // A handoff's items carry its checks (`handoff::lint`), so its own [done] is optional.
+        let handoff = crate::handoff::is_handoff(self);
         match self.phase(Phase::Done) {
+            None if handoff => {}
             None => return refuse("header.done-missing", "[done] is required (§3.3)"),
-            Some(t) if t.keys().all(|k| k == "pin" || k == "timeout") => {
+            Some(t) if !handoff && t.keys().all(|k| k == "pin" || k == "timeout") => {
                 return refuse("header.done-empty", "[done] needs at least one condition");
             }
             _ => {}

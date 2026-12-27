@@ -99,7 +99,7 @@ pub fn who(s: &Session) -> String {
     format!("{}:{}", s.harness, s.id)
 }
 
-fn stamp(e: Event, me: &Session) -> Event {
+pub(crate) fn stamp(e: Event, me: &Session) -> Event {
     e.with("by", &who(me)).with("at", &utc(lease::now()))
 }
 
@@ -127,6 +127,9 @@ pub struct NewArgs {
     /// `--objective`: `kind = "objective"`, shown first by `war next` and
     /// never offered as the item to work on.
     pub objective: bool,
+    /// `--handoff`: `kind = "handoff"`, the one file an implementer works
+    /// from (crate::handoff), written open with its template.
+    pub handoff: bool,
 }
 
 /// A new document's header, written through `toml_edit` (§3.3).
@@ -149,6 +152,8 @@ fn header_text(id: &str, a: &NewArgs) -> String {
         d["kind"] = value("release");
     } else if a.objective {
         d["kind"] = value("objective");
+    } else if a.handoff {
+        d["kind"] = value(crate::handoff::KIND);
     }
     let mut done = toml_edit::Table::new();
     if !a.done.is_empty() {
@@ -163,7 +168,9 @@ fn header_text(id: &str, a: &NewArgs) -> String {
         ext["accept"] = Item::Table(accept);
         done["ext"] = Item::Table(ext);
     }
-    d["done"] = Item::Table(done);
+    if !(a.handoff && done.is_empty()) {
+        d["done"] = Item::Table(done);
+    }
     d.to_string()
 }
 
@@ -209,7 +216,7 @@ pub fn new(repo: &Repo, a: &NewArgs, me: &Session) -> Reply {
 }
 
 fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
-    if a.done.is_empty() && a.prove.is_empty() && !a.review && !a.release {
+    if a.done.is_empty() && a.prove.is_empty() && !a.review && !a.release && !a.handoff {
         return Err(Refusal::new(
             "header.done-missing",
             "a document needs at least one [done] condition (§3.3)",
@@ -223,7 +230,13 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
     let title = a.title.trim();
     let taken = repo.taken_ids(&idx, &open);
     let id = mint_id(repo.ns(), title, &nanos.to_string(), &who(me), &taken);
-    let text = format!("+++\n{}+++\n{}", header_text(&id, a), crate::next::SKELETON);
+    let body = if a.handoff {
+        let rel = format!("{}/{}.md", repo.work_dir(), crate::slug_from_title(title));
+        crate::handoff::skeleton(&rel)
+    } else {
+        crate::next::SKELETON.to_owned()
+    };
+    let text = format!("+++\n{}+++\n{body}", header_text(&id, a));
     let candidate = Doc::parse(&text)?;
     candidate.validate(true)?;
     let docs: Vec<Doc> = open.iter().map(|o| o.doc.clone()).collect();
@@ -250,7 +263,7 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
         .with("slug", &candidate.slug);
     // In a new worktree the file is written there, after the take makes it;
     // otherwise here, before the take, so the take's base holds it.
-    let open = a.open || crate::run::fresh(repo, me);
+    let open = a.open || a.handoff || crate::run::fresh(repo, me);
     let worktree = match (&a.worktree, open) {
         (Some(path), false) => Some(path.clone().unwrap_or_else(|| default_worktree(repo, &id))),
         _ => None,
@@ -459,7 +472,8 @@ impl<'a> Subject<'a> {
             performer,
             ground: Some(ground),
         };
-        evaluator.evaluate(&self.o.doc, phase)
+        let runs = self.repo.config.get("done").and_then(|d| d.get("run"));
+        evaluator.evaluate_with(&self.o.doc, phase, runs.and_then(Value::as_array))
     }
 }
 
@@ -629,7 +643,7 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
             Err(Refusal::new(
                 "done.which",
                 format!(
-                    "this session ({}) holds no work here{held}; war done <id>",
+                    "this session ({}) holds no work here and none claims done{held}",
                     who(me)
                 ),
             ))
@@ -642,21 +656,78 @@ fn which(repo: &Repo, open: &[Open], me: &Session) -> Result<String, Refusal> {
 }
 
 pub fn done(repo: &Repo, target: Option<&str>, me: &Session) -> Reply {
-    done_inner(repo, target, me).unwrap_or_else(refused)
+    done_inner(repo, target, me, true).unwrap_or_else(refused)
 }
 
-fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, Refusal> {
+/// `war done` with nothing held (alpha.23: one implementer takes nothing):
+/// every item here claimed done under its `## Progress`, and every handoff
+/// whose items all say done, each after the
+/// items it names in `after` and a release last, judged as `war done <id>`
+/// judges it; then where things stand once. None when none claims done.
+fn done_claimed(repo: &Repo, open: &[Open], me: &Session) -> Option<Reply> {
+    let order = crate::next::order(repo);
+    let mut left: Vec<(bool, String, String, Vec<&str>)> = open
+        .iter()
+        .filter(|o| o.here && !o.foreign)
+        .filter(|o| {
+            crate::next::claim_text(&o.doc.body).is_some() || crate::handoff::finished(&o.doc)
+        })
+        .filter_map(|o| {
+            let release = o.doc.header.get("kind").and_then(toml::Value::as_str) == Some("release");
+            Some((
+                release,
+                order(&o.rel),
+                o.doc.id()?.to_owned(),
+                strings(&o.doc, "after"),
+            ))
+        })
+        .collect();
+    left.sort();
+    let (mut text, mut code) = (String::new(), 0);
+    while !left.is_empty() {
+        let ready = |r: &(bool, String, String, Vec<&str>)| {
+            !r.3.iter().any(|a| left.iter().any(|x| x.2 == *a))
+        };
+        let i = left.iter().position(ready).unwrap_or(0);
+        let (_, _, id, _) = left.remove(i);
+        let r = done_inner(repo, Some(&id), me, false).unwrap_or_else(refused);
+        code = code.max(r.code);
+        text.push_str(&r.text);
+    }
+    (!text.is_empty()).then(|| {
+        text.push_str(&state(repo, me));
+        Reply {
+            text,
+            code,
+            rule: None,
+            id: None,
+        }
+    })
+}
+
+fn done_inner(
+    repo: &Repo,
+    target: Option<&str>,
+    me: &Session,
+    tail: bool,
+) -> Result<Reply, Refusal> {
     let idx = repo.index()?;
     let (open, _) = repo.open_docs(&idx)?;
     let id = match target {
         Some(t) => repo.full_id(t),
-        // Nothing held: a plan review still running is what is left to finish.
+        // Nothing held: the work claimed done, else a plan review still running.
         None => match which(repo, &open, me) {
             Ok(id) => id,
-            Err(r) => return crate::plan::collect(repo, me).ok_or(r),
+            Err(r) => {
+                let left = || crate::plan::collect(repo, me);
+                return done_claimed(repo, &open, me).or_else(left).ok_or(r);
+            }
         },
     };
     let o = find(repo, &idx, &open, &id, me)?;
+    if crate::handoff::is_handoff(&o.doc) {
+        return crate::handoff::done(repo, o, &id, me);
+    }
     let deadline = std::time::Instant::now() + repo.wait;
     if !o.here {
         let place = lease::lease(&repo.git, &id)?.map_or_else(
@@ -798,7 +869,9 @@ fn done_inner(repo: &Repo, target: Option<&str>, me: &Session) -> Result<Reply, 
             if !r.text.is_empty() && !r.text.ends_with('\n') {
                 r.text.push('\n');
             }
-            r.text.push_str(&state(repo, me));
+            if tail {
+                r.text.push_str(&state(repo, me));
+            }
             Ok(r)
         }
         State::Waiting => {
@@ -874,12 +947,12 @@ pub(crate) fn cap(s: &str, n: usize) -> String {
 /// folded, the lease ended, and a `work/<id>` branch that only marked the
 /// take (checked out nowhere, merged into HEAD) deleted. Pushing the branch
 /// and the record (§8.5) is a later stage.
-fn close(repo: &Repo, id: &str, rel: &str, e: &Event, message: &str) -> Result<(), Refusal> {
+pub(crate) fn close(repo: &Repo, id: &str, rel: &str, e: &Event, msg: &str) -> Result<(), Refusal> {
     record::append(&repo.git, id, e)?;
     let path = repo.root.join(rel);
     if !rel.is_empty() && path.is_file() {
         std::fs::remove_file(&path).map_err(|e| Refusal::new("close.io", e.to_string()))?;
-        repo.git.commit_paths(&[rel], message)?;
+        repo.git.commit_paths(&[rel], msg)?;
     }
     record::fold(&repo.git, id)?;
     lease::release(&repo.git, id)?;
@@ -1071,7 +1144,7 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         let mut text = crate::accept::line(repo).unwrap_or_default();
         for (_, id, o, d) in &rows {
             let _ = write!(text, "{id} {d}: {}", cap(o.doc.title().unwrap_or(""), 60));
-            text.push_str(&crate::next::tag(o, id, d.state == State::Open));
+            text.push_str(&crate::next::tag(o, d.state == State::Open));
             let after = strings(&o.doc, "after");
             if graph && !after.is_empty() {
                 let _ = write!(text, " <- {}", after.join(", "));
@@ -1085,7 +1158,7 @@ pub fn ls_with(repo: &Repo, graph: bool, meter: bool, me: &Session) -> Reply {
         match rows.iter().find(ready) {
             Some((_, id, o, _)) => {
                 let t = cap(o.doc.title().unwrap_or(""), 60);
-                let _ = writeln!(text, "next: war take {id} ({t})");
+                let _ = writeln!(text, "next: {id} ({t})");
             }
             None if rows.is_empty() => {
                 text.push_str("next: war new \"<title>\" --done \"<test command>\"\n");
@@ -1114,16 +1187,10 @@ fn state(repo: &Repo, me: &Session) -> String {
         let _ = writeln!(out, "{l}");
     }
     if rows.len() > STATE_ROWS {
-        let _ = writeln!(out, "  … {} more; war ls", rows.len() - STATE_ROWS);
+        let _ = writeln!(out, "  … {} more", rows.len() - STATE_ROWS);
     }
     for l in next {
         let _ = writeln!(out, "{l}");
-        let take = l
-            .strip_prefix("next: war take ")
-            .and_then(|r| r.split(' ').next());
-        if let Some(line) = take.and_then(|id| usage::context_line(repo, me, id)) {
-            out.push_str(&line);
-        }
     }
     out
 }
@@ -1295,42 +1362,7 @@ pub fn forget(repo: &Repo, me: &Session) {
 
 // ── init --format 2 ────────────────────────────────────────────────────────
 
-pub use crate::brief::AGENT_BLOCK;
-
-const BEGIN: &str = "<!-- openwarrant:begin -->";
-const END: &str = "<!-- openwarrant:end -->";
-
-/// `text` with its block set to [`AGENT_BLOCK`]: the lines between the
-/// markers replaced, or the block appended. Bytes outside are kept.
-pub fn upsert_block(text: &str) -> Result<String, Refusal> {
-    let begins = text.lines().filter(|l| l.trim() == BEGIN).count();
-    let ends = text.lines().filter(|l| l.trim() == END).count();
-    match (begins, ends) {
-        (0, 0) => {
-            let sep = match text {
-                "" => "",
-                t if t.ends_with("\n\n") => "",
-                t if t.ends_with('\n') => "\n",
-                _ => "\n\n",
-            };
-            Ok(format!("{text}{sep}{AGENT_BLOCK}"))
-        }
-        (1, 1) => {
-            let b = text.find(BEGIN).expect("counted");
-            let e = text[b..].find(END).map(|i| b + i).ok_or_else(|| {
-                Refusal::new("init.block", "the end marker comes before the begin marker")
-            })?;
-            let after = text[e + END.len()..]
-                .strip_prefix('\n')
-                .unwrap_or(&text[e + END.len()..]);
-            Ok(format!("{}{AGENT_BLOCK}{after}", &text[..b]))
-        }
-        _ => Err(Refusal::new(
-            "init.block",
-            "AGENTS.md holds a broken or second openwarrant block",
-        )),
-    }
-}
+pub use crate::brief::{AGENT_BLOCK, init_agents, upsert_block};
 
 /// A namespace from a directory name: its letters and digits, upper case,
 /// starting at the first letter, at most 4; `WK` when there are none.
@@ -1423,16 +1455,6 @@ pub fn init_with(
                 kept = crate::history::baseline(root)?;
             }
         }
-        // #515: native question capture, into this repository only.
-        let (capture, _) = crate::capture::plan(root, true);
-        crate::capture::apply(root, &capture)?;
-        let agents = root.join("AGENTS.md");
-        let old = std::fs::read_to_string(&agents).unwrap_or_default();
-        let new = upsert_block(&old)?;
-        if new != old {
-            std::fs::write(&agents, new).map_err(|e| Refusal::new("init.io", e.to_string()))?;
-            wrote.push("AGENTS.md");
-        }
         // §8.5: the record travels with the remote once it is fetched.
         if git.ok(&["remote", "get-url", "origin"])? {
             let fetch = git
@@ -1450,15 +1472,7 @@ pub fn init_with(
                 )?;
             }
         }
-        // alpha.22: the arrival read, readable with no install.
-        let finder = crate::next::install(root)?;
         let ns = Repo::open(root).map_or(ns, |r| r.ns().to_owned());
-        let capture =
-            (!capture.is_empty()).then(|| format!("{} question capture files", capture.len()));
-        let wrote: Vec<&str> = (wrote.into_iter())
-            .chain(finder.iter().map(String::as_str))
-            .chain(capture.as_deref())
-            .collect();
         Ok(Reply::ok(
             None,
             match wrote.as_slice() {

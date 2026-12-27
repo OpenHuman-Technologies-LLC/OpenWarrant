@@ -2,7 +2,7 @@
   "name": "openwarrant",
   "displayName": "OpenWarrant",
   "version": "1.0.0-alpha.22",
-  "description": "OpenWarrant 2.0, all optional: the war MCP server and a session-start hook that puts the work document a session holds in front of the agent (silent when it holds none). Ordinary coding needs none of it.",
+  "description": "OpenWarrant 2.0, all optional: /war puts the current handoff item back in front of an agent that lost its place (war brief), and a session-start hook shows the work document a session holds (silent when it holds none). Ordinary coding needs none of it; the MCP server is opt-in (war init --agents).",
   "author": {
     "name": "OpenWarrant"
   },
@@ -13,9 +13,8 @@
     "openwarrant",
     "warrant",
     "progress",
-    "sdk",
-    "mcp"
+    "sdk"
   ],
   "hooks": "./.claude/hooks/hooks.json",
-  "mcpServers": "./.mcp.json"
+  "commands": "./.claude/commands/"
 }

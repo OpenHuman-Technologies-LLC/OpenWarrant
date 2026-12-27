@@ -28,7 +28,7 @@ f2 "$R" s1 done "$L435_A"; L435_DONE=$F2_OUT; L435_DONE_RC=$F2_RC
 f2 "$R" s2 ls; L435_LS=$F2_OUT
 L435_WANT="$L435_A done"$'\n'"$L435_LS"
 if [[ $L435_DONE_RC == 0 && "$L435_DONE" == "$L435_WANT" \
-    && "$(tail -1 <<<"$L435_DONE")" == "next: war take $L435_B (Publish the release)" ]]; then
+    && "$(tail -1 <<<"$L435_DONE")" == "next: $L435_B (Publish the release)" ]]; then
     f2_ok "a closing done ends with the state" "'$L435_A done', ls's rows, then the next: line naming $L435_B"
 else
     f2_fail "a closing done ends with the state" "exit $L435_DONE_RC '$L435_DONE'; ls '$L435_LS'"
@@ -62,9 +62,9 @@ f2 "$R" s1 new "The one that closes" --owns 'z/**' --done true; L435_Z=$(f2_id "
 f2 "$R" s1 done "$L435_Z"; L435_MANY=$F2_OUT
 f2 "$R" s2 ls; L435_LS2=$F2_OUT
 L435_ROWS=$(grep -c ' open: ' <<<"$L435_MANY")
-if [[ $L435_ROWS == 8 && "$L435_MANY" == *$'\n''  … 2 more; war ls'$'\n''next: war take '* \
+if [[ $L435_ROWS == 8 && "$L435_MANY" == *$'\n''  … 2 more'$'\n''next: '* \
     && $(grep -c ' open: ' <<<"$L435_LS2") == 10 ]]; then
-    f2_ok "many open: 8 rows and a count" "8 of 10 rows, '… 2 more; war ls'; ls prints 10"
+    f2_ok "many open: 8 rows and a count" "8 of 10 rows, '… 2 more'; ls prints 10"
 else
     f2_fail "many open: 8 rows and a count" "$L435_ROWS rows: '$L435_MANY'"
 fi

@@ -46,25 +46,6 @@ pub fn judged(done: &mut Table, prove: &[String], review: bool) {
     }
 }
 
-/// What `war done` does, said once per session and checkout, on its first
-/// take: an agent learns it from the tool instead of probing it.
-pub const DONE_NOTE: &str = "war done: runs [done] on the change since the take; records paths \
-outside `owns`; agent claims go to a blind verifier that judges only those claims.\n";
-
-/// [`DONE_NOTE`] the first time `me` takes work in this checkout, else "".
-/// Added by the CLI after repeat suppression, so it never makes a repeat
-/// look like a change.
-pub fn done_note(repo: &Repo, me: &Session) -> &'static str {
-    let Some(seen) = crate::verbs::seen_path(repo, me) else {
-        return "";
-    };
-    let mark = seen.with_extension("done-note");
-    if mark.exists() || std::fs::write(&mark, "").is_err() {
-        return "";
-    }
-    DONE_NOTE
-}
-
 // ── the plan review ────────────────────────────────────────────────────────
 //
 // When `war done` closes the last open document, the tool runs one blind

@@ -4,7 +4,8 @@
 # G21, G28, G29).
 #
 # Each claim beside its refusal:
-# - init --format 2, new, done, ls, log: one call starts the work and one
+# - init --format 2 writes no agent files and init --agents writes the block;
+#   new, done, ls, log: one call starts the work and one
 #   finishes it. Refused: a duplicate (similar intent) and overlapping owns
 #   at new, each naming the other id; --distinct admits the similar one.
 # - A failing run refuses done and prints its last lines, stderr included;
@@ -17,7 +18,7 @@
 #   `ext.limits.outside`. A missing signature waits.
 # - Every successful reply is at most 200 bytes (take's body and a closing
 #   done's state lines aside, plant 435), the
-#   agent block at most 6 lines, help lists only the 2.0 verbs. The budget
+#   agent block at most 6 lines, help lists only the 2.0 verbs (brief among them). The budget
 #   reader refuses a planted 201-byte reply, a 7-line block and an extra verb.
 # - war mcp serves the two tools the CLI cannot replace (#532); war mcp --all
 #   serves the six verbs and the question tools (#515), and its text is the
@@ -32,6 +33,10 @@ f2_repo "$R"
 L4_OK=()  # the raw output files of every successful reply
 L4_OK+=("$F2_RAW")
 L4_INIT_RC=$F2_RC; L4_INIT=$F2_OUT
+# The lean cut: plain init puts nothing in front of an agent; --agents writes the block.
+L4_BARE=$([[ -e "$R/AGENTS.md" || -e "$R/work/next" ]] && echo wrote || echo bare)
+f2 "$R" "" init --agents
+L4_INIT+=" / $F2_OUT"; [[ $F2_RC == 0 && $L4_BARE == bare ]] || L4_INIT_RC="$F2_RC$L4_BARE"
 
 # ── init: config, block, help ──────────────────────────────────────────────
 L4_BLOCK=$(awk '/<!-- openwarrant:begin -->/{f=1} f{print} /<!-- openwarrant:end -->/{f=0}' "$R/AGENTS.md")
@@ -46,7 +51,7 @@ else
 fi
 
 l4_section() { awk '$0 == "Commands:" {f=1; next} /^[^ ]/ || /^$/ {f=0} f && /^  [a-z]/ {print $1}' <<<"$1" | tr '\n' ' ' | sed 's/ $//'; }
-L4_WANT="new next take done ls log drop run accept ask questions answer check init upgrade"
+L4_WANT="new brief next take done ls log drop run accept ask questions answer check init upgrade"
 f2 "$R" "" --help
 L4_HELP=$F2_OUT
 L4_PLANTED=$(sed 's/^  check /  frob     A planted verb\n  check /' <<<"$L4_HELP")
@@ -57,8 +62,6 @@ else
 fi
 
 # ── the loop: one call to start, one to finish ─────────────────────────────
-# A session's first take adds one line on what `war done` does.
-L4_NOTE="war done: runs [done] on the change since the take; records paths outside \`owns\`; agent claims go to a blind verifier that judges only those claims."
 f2 "$R" perf new "Refresh expired tokens" --owns 'src/**' --done 'test -f src/a.txt'
 L4_NEW=$F2_OUT; L4_NEW_RC=$F2_RC; L4_OK+=("$F2_RAW")
 L4_ID=$(f2_id "$L4_NEW")
@@ -70,7 +73,7 @@ L4_DONE=$F2_HEAD; L4_DONE_RC=$F2_RC; L4_OK+=("$F2_HEAD_RAW")
 L4_LEFT=$(find "$R/work" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)
 L4_CHAIN=$(f2_git "$R" for-each-ref --format='%(refname)' "refs/ow/$L4_ID" | wc -l)
 L4_ARCH=$(f2_git "$R" log --format=%s refs/ow/archive 2>/dev/null | grep -c "ow-archive: $L4_ID")
-if [[ $L4_NEW_RC == 0 && "$L4_NEW" == "$L4_ID taken"$'\n'"$L4_NOTE" && "$L4_LS1" == *"$L4_ID taken: Refresh expired tokens"* \
+if [[ $L4_NEW_RC == 0 && "$L4_NEW" == "$L4_ID taken" && "$L4_LS1" == *"$L4_ID taken: Refresh expired tokens"* \
     && $L4_DONE_RC == 0 && "$L4_DONE" == "$L4_ID done" && $L4_LEFT == 0 && $L4_CHAIN == 0 && $L4_ARCH == 1 ]]; then
     f2_ok "one call starts, one finishes" "'$L4_NEW' then '$L4_DONE'; file removed, chain folded into the archive"
 else
@@ -245,12 +248,12 @@ if [[ $F2_RC == 0 && "$(head -1 <<<"$L4_MCP")" == "war_answer war_ask war_done w
 else
     f2_fail "war mcp serves the verbs, same bytes" "exit $F2_RC: $L4_MCP; default: $L4_MCP2; cmp $(cmp "$L4_CLI_LS" "$F2_T/mcp-ls.txt" 2>&1)"
 fi
-# A session's first take says, once, what `war done` does (Argos 0.8 trial 1); its next take does not.
+# No take explains `war done` (alpha.23: the guidance is the handoff, given once at the start).
 f2 "$R" perf new "Second item" --owns 'src2/**' --done 'true' --open; L4_ID2=$(f2_id "$F2_OUT")
 f2 "$R" perf take "$L4_ID2"; L4_TAKE2=$F2_OUT
-f2 "$R" perf drop "$L4_ID2" "only here to show the note is said once"
-if [[ "$L4_NEW" == "$L4_ID taken"$'\n'"$L4_NOTE" && "$L4_TAKE2" == "$L4_ID2 taken: Second item"* && "$L4_TAKE2" != *"war done: runs"* ]]; then
-    f2_ok "the first take says what done does, once" "first: '${L4_NEW//$'\n'/ | }'; next take: '${L4_TAKE2%%$'\n'*}'"
+f2 "$R" perf drop "$L4_ID2" "only here to show a take says no guidance"
+if [[ "$L4_NEW" == "$L4_ID taken" && "$L4_TAKE2" == "$L4_ID2 taken: Second item"* && "$L4_TAKE2" != *"war done"* ]]; then
+    f2_ok "no take explains war done" "first: '$L4_NEW'; next take: '${L4_TAKE2%%$'\n'*}'"
 else
-    f2_fail "the first take says what done does, once" "first '$L4_NEW'; next take '$L4_TAKE2'"
+    f2_fail "no take explains war done" "first '$L4_NEW'; next take '$L4_TAKE2'"
 fi

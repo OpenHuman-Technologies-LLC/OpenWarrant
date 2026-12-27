@@ -5,9 +5,9 @@ reads it and keeps its record in git. This repository runs on
 [Format 2.0](docs/format/FORMAT-2.0.md).
 
 <!-- openwarrant:begin -->
-Work items are `work/*.md`, one file each, whole; `spec/` says what must stay true and how it is checked.
-`war next`, or `sh work/next` with no install, prints the item to work on with its spec sections.
-Log progress under its `## Progress`; finish with `war done <id>`, or without war a line `- done at <commit>`.
+Work is in `work/*.md`. A handoff lists its items as `## 1. Title`, `## 2. Title` with `check:` lines; `spec/` holds what must stay true.
+An item's last commit finishes it, with a line `- done` under it.
+The release tag runs every check and is refused while one fails. `war brief` prints the current item.
 <!-- openwarrant:end -->
 
 ## Read what the task needs

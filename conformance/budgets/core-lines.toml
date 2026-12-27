@@ -44,7 +44,15 @@ budget = 80
 
 ["crates/openwarrant-doc/src/brief.rs"]
 # new: the session-start brief (`war hook context`), moved out of verbs.rs so verbs keeps its budget
-budget = 100
+# why: 100 -> 118 (the lean cut): `war init --agents`, the opt-in home of what
+# default init no longer writes (the block, the finder, question capture)
+budget = 118
+
+["crates/openwarrant-doc/src/handoff.rs"]
+# new 2026-12-27: the handoff (the lean cut, docs/design/lean-cut.md): one file
+# with numbered items and their checks, its lint, `war brief`, and the release
+# gate git's reference-transaction hook runs; its own module so verbs keeps its budget
+budget = 440
 
 ["crates/openwarrant-doc/src/capture.rs"]
 budget = 450
@@ -58,7 +66,9 @@ budget = 150
 # command stopped at a user's limit names the setting that set it
 # why: 650 -> 670: the ledger's release condition, and a finished command's
 # process group ended with it, its output kept
-budget = 670
+# why: 670 -> 685: the repository's own checks run first at every `war done`,
+# recorded under their own keys (alpha.23: checks named once)
+budget = 685
 
 ["crates/openwarrant-doc/src/git.rs"]
 budget = 250
@@ -89,7 +99,10 @@ budget = 380
 budget = 170
 
 ["crates/openwarrant-doc/src/lib.rs"]
-budget = 350
+# why: 350 -> 355: a document with the repository's own checks before its own
+# (alpha.23: checks named once, in openwarrant.toml's [done] run)
+# why: 355 -> 358 (the lean cut): the handoff module, and a handoff's own [done] optional
+budget = 358
 
 ["crates/openwarrant-doc/src/record.rs"]
 budget = 300
@@ -113,7 +126,8 @@ budget = 100
 # fails its first `war check`
 # why: 420 -> 425 for the paths an open document owns, which are its to write
 # and not stale before it writes them (Argos 0.8 trial 4)
-budget = 425
+# why: 425 -> 432 (the lean cut): `war check` lints a handoff's items
+budget = 432
 
 ["crates/openwarrant-doc/src/sign.rs"]
 budget = 300

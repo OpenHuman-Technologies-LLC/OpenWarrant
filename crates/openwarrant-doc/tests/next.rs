@@ -230,20 +230,14 @@ fn take_right_after_next_says_so_in_one_line_and_again_reprints() {
     next::next(&repo, &me, false);
     let t = verbs::take(&repo, &a, &me, None).text;
     assert!(t.contains("as `war next` printed them"), "{t}");
-    assert!(
-        !t.contains("This file is the whole handoff"),
-        "printed again:\n{t}"
-    );
+    assert!(!t.contains("== work/"), "printed again:\n{t}");
     // Once: the next take prints the document, as the line says.
     let t = verbs::take(&repo, &a, &me, None).text;
-    assert!(t.contains("This file is the whole handoff"), "{t}");
+    assert!(t.contains("== work/"), "{t}");
     // Refused: a session that was shown nothing gets the document whole.
     let b = id(&new(&repo, &me, "Write the user guide", "true", false));
     let t = verbs::take(&repo, &b, &session("c"), None).text;
-    assert!(
-        t.contains("== work/") && t.contains("This file is the whole handoff"),
-        "{t}"
-    );
+    assert!(t.contains("== work/"), "{t}");
 }
 
 #[test]
@@ -291,9 +285,87 @@ fn a_claim_closes_untaken_work_once_committed_and_in_this_history() {
 }
 
 #[test]
-fn init_writes_the_finder_and_a_just_recipe_once() {
+fn done_with_nothing_held_closes_every_item_claimed_done_and_only_those() {
+    let (_s, repo) = repo();
+    let me = session("a");
+    let a = id(&new(&repo, &me, "Add b", "test -f src/b.txt", false));
+    let b = id(&new(&repo, &me, "Add c", "test -f src/c.txt", false));
+    let c = id(&new(&repo, &me, "Add d", "true", false));
+    std::fs::write(repo.root.join("src/b.txt"), "b\n").unwrap();
+    append(&file(&repo, &a), "- done\n");
+    // Refused: b claims done but its check fails; c claims nothing.
+    append(&file(&repo, &b), "- done\n");
+    commit(&repo.root, "b, and two claims");
+    let r = verbs::done(&repo, None, &session("z"));
+    assert!(r.text.starts_with(&format!("{a} done\n")), "{}", r.text);
+    assert!(
+        r.text.contains(&format!("done.fail: {b} done.run[0] FAIL")),
+        "{}",
+        r.text
+    );
+    assert!(!r.text.contains(&format!("{c} done")), "{}", r.text);
+    assert_ne!(r.code, 0, "a failing claim is not a pass: {}", r.text);
+    let ls = verbs::ls(&repo, false, &me).text;
+    assert!(
+        !ls.contains(&a) && ls.contains(&b) && ls.contains(&c),
+        "{ls}"
+    );
+    // Nothing claims done any more: refused, as before.
+    std::fs::write(
+        file(&repo, &b),
+        std::fs::read_to_string(file(&repo, &b))
+            .unwrap()
+            .replace("- done\n", "- tried\n"),
+    )
+    .unwrap();
+    commit(&repo.root, "b unclaimed");
+    let r = verbs::done(&repo, None, &session("z"));
+    assert_eq!(r.rule.as_deref(), Some("done.which"), "{}", r.text);
+}
+
+#[test]
+fn the_repository_checks_run_first_under_their_own_keys() {
+    let (_s, repo) = repo();
+    let me = session("a");
+    append(
+        &repo.root.join("openwarrant.toml"),
+        "\n[done]\nrun = [\"test -f repo.ok\"]\n",
+    );
+    commit(&repo.root, "the repository's check");
+    let repo = Repo::open(&repo.root).unwrap();
+    let a = id(&new(&repo, &me, "Add b", "test -f src/b.txt", false));
+    std::fs::write(repo.root.join("src/b.txt"), "b\n").unwrap();
+    append(&file(&repo, &a), "- done\n");
+    commit(&repo.root, "b");
+    // Refused: the document's own check passes, the repository's fails.
+    let r = verbs::done(&repo, Some(&a), &me);
+    assert!(
+        r.text
+            .starts_with(&format!("done.fail: {a} repo.run[0] FAIL")),
+        "{}",
+        r.text
+    );
+    std::fs::write(repo.root.join("repo.ok"), "").unwrap();
+    commit(&repo.root, "repo ok");
+    let r = verbs::done(&repo, Some(&a), &me);
+    assert!(r.text.starts_with(&format!("{a} done")), "{}", r.text);
+    let log = verbs::log(&repo, std::slice::from_ref(&a)).text;
+    assert!(log.contains("key: repo.run[0]"), "{log}");
+    assert!(log.contains("key: done.run[0]"), "{log}");
+}
+
+#[test]
+fn only_init_agents_writes_the_finder_and_a_just_recipe_once() {
     let (_s, repo) = repo();
     let script = repo.root.join("work/next");
+    // The lean cut: plain `war init` puts nothing in front of an agent.
+    assert!(!script.exists() && !repo.root.join("AGENTS.md").exists());
+    std::fs::write(repo.root.join("justfile"), "build:\n    cargo build\n").unwrap();
+    let wrote = verbs::init_agents(&repo.root).unwrap();
+    assert!(
+        wrote.iter().any(|w| w == "work/next") && wrote.iter().any(|w| w == "AGENTS.md"),
+        "{wrote:?}"
+    );
     let text = std::fs::read_to_string(&script).unwrap();
     assert!(
         text.starts_with("#!/bin/sh") && !text.contains("@VERSION@"),
@@ -307,21 +379,19 @@ fn init_writes_the_finder_and_a_just_recipe_once() {
             0o111
         );
     }
-    std::fs::write(repo.root.join("justfile"), "build:\n    cargo build\n").unwrap();
-    let r = verbs::init(&repo.root, Some("OW"));
-    assert!(
-        r.text.contains("justfile") && !r.text.contains("work/next"),
-        "{}",
-        r.text
-    );
     let just = std::fs::read_to_string(repo.root.join("justfile")).unwrap();
     assert!(
         just.contains("next *args:\n    @sh work/next {{args}}"),
         "{just}"
     );
-    // Refused: a second init writes neither again.
-    let r = verbs::init(&repo.root, Some("OW"));
-    assert!(!r.text.contains("justfile"), "{}", r.text);
+    // Refused: a second run writes neither again.
+    let wrote = verbs::init_agents(&repo.root).unwrap();
+    assert!(
+        !wrote
+            .iter()
+            .any(|w| w.contains("justfile") || w == "work/next"),
+        "{wrote:?}"
+    );
 }
 
 #[test]
@@ -330,6 +400,8 @@ fn ls_and_next_offer_the_same_item_in_the_order_the_files_were_added() {
     let me = session("a");
     // Written by hand and committed together, as a writer hands them over:
     // the ids run against the paths, so an order by id would pick the last.
+    // `war init` makes no `work/` (the lean cut), so the writer does.
+    std::fs::create_dir_all(repo.root.join("work")).unwrap();
     for (path, id, title, kind) in [
         ("a-goal.md", "OW-AAAA", "The goal", "kind = \"objective\"\n"),
         ("b-first.md", "OW-ZZZZ", "First step", ""),
@@ -343,11 +415,11 @@ fn ls_and_next_offer_the_same_item_in_the_order_the_files_were_added() {
     }
     commit(&repo.root, "handoff");
     let ls = verbs::ls(&repo, false, &me).text;
-    assert!(ls.contains("next: war take OW-ZZZZ (First step)"), "{ls}");
+    assert!(ls.contains("next: OW-ZZZZ (First step)"), "{ls}");
     let next = next::next(&repo, &me, false).text;
     assert!(next.contains("Next: OW-ZZZZ First step"), "{next}");
     // Refused: the objective, oldest of all, is offered by neither.
-    assert!(!ls.contains("next: war take OW-AAAA") && !next.contains("Next: OW-AAAA"));
+    assert!(!ls.contains("next: OW-AAAA") && !next.contains("Next: OW-AAAA"));
     // The order is the listing's too, not only the pick.
     assert!(
         ls.find("OW-ZZZZ").unwrap() < ls.find("OW-MMMM").unwrap(),

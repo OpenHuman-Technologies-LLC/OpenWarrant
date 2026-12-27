@@ -16,6 +16,7 @@ f2_scratch L419
 R="$L419/repo"
 mkdir -p "$R"
 f2_repo "$R"
+f2 "$R" "" init --agents  # the block is opt-in (the lean cut); its budget still holds
 
 # The caps, in bytes. Raising one is a decision: the model pays it every turn.
 L419_TOOLS=900       # war mcp
@@ -83,7 +84,7 @@ fi
 l419_how() { grep -oiE '\b(first|then|next,|always|remember|make sure|be sure|please|do not|don.t|before you|try again|run it again|call it again|your own question tool)\b' "$1" | sort -u | tr '\n' ' '; }
 f2 "$R" "" --help
 cat "$L419/all.tools" "$L419/all.instr" "$L419/block" "$F2_RAW" >"$L419/read"
-for v in new take done ls log drop ask questions answer check; do
+for v in new brief take done ls log drop ask questions answer check; do
     f2 "$R" "" "$v" --help; cat "$F2_RAW" >>"$L419/read"
 done
 { cat "$L419/read"; echo "First call war_take, then run it again."; } >"$L419/read.planted"

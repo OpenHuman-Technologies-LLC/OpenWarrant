@@ -290,7 +290,7 @@ fn ls_ends_with_next_and_a_repeat_is_unchanged_for_one_session_only() {
     let ls = verbs::ls(&repo, false, &me);
     assert!(
         ls.text
-            .ends_with(&format!("next: war take {id} (Write the changelog)\n")),
+            .ends_with(&format!("next: {id} (Write the changelog)\n")),
         "{}",
         ls.text
     );
@@ -541,18 +541,13 @@ fn the_brief_is_the_held_document_within_budget_and_nothing_else() {
     let text = text.replacen("+++\n", "+++\ncontext = [\"src/a.txt\"]\n", 1);
     std::fs::write(&path, format!("{text}MARKER-BODY why it matters.\n")).unwrap();
     let brief = brief::held(&repo, &me, brief::BUDGET);
+    // The skeleton `war new` writes is its sections only, the empty ones
+    // left out.
     assert_eq!(
         brief,
         format!(
             "OpenWarrant: this session holds {id}: Refresh expired tokens ({rel})\n\
-             context: src/a.txt\n{}## Progress\nMARKER-BODY why it matters.\n",
-            // The skeleton `war new` writes, its empty sections left out.
-            openwarrant_doc::next::SKELETON
-                .split("\n\n## ")
-                .next()
-                .unwrap()
-                .to_owned()
-                + "\n\n"
+             context: src/a.txt\n## Progress\nMARKER-BODY why it matters.\n"
         )
     );
     // Refusals: another session, open work nobody took, and closed work
@@ -734,7 +729,7 @@ fn the_last_close_reviews_the_plan_once_and_the_next_plan_starts_after_it() {
     let d = verbs::done(&repo, Some(&a), &me);
     let want = format!("{a} done\n{}", state(&repo, &me));
     assert_eq!((d.code, d.text.as_str()), (0, want.as_str()));
-    assert!(want.contains(&format!("next: war take {b} ")), "{want}");
+    assert!(want.contains(&format!("next: {b} ")), "{want}");
     assert_eq!(calls(&ctl), 0, "a document is still open: no plan review");
 
     assert_eq!(verbs::take(&repo, &b, &me, None).code, 0);

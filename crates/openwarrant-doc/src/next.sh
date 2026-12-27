@@ -136,7 +136,6 @@ if [ -d spec ]; then
     echo
   fi
 fi
-if [ -n "${OW_ACCEPT:-}" ]; then echo "$OW_ACCEPT"; echo; fi
 
 next= open= yours=
 nl='
@@ -152,7 +151,7 @@ while IFS=$us read -r f id title kind after claimed; do
   [ "$kind" = objective ] && continue
   [ "$f" = "$next" ] && continue
   note= by=$(holder "$id") on=$(blocker "$after")
-  if [ -n "$claimed" ]; then note=" [claimed done: war done $id checks and closes it]"
+  if [ -n "$claimed" ]; then note=" [claimed done]"
   elif [ -n "$by" ]; then note=" [taken by $by]"
   elif [ -n "$on" ]; then note=" [after $on]"
   elif [ -z "$next" ]; then next=$f; continue
@@ -166,7 +165,6 @@ if [ -n "$open" ]; then printf 'Open:\n%s\n' "$open"; fi
 if [ -n "$next" ]; then
   line=$(printf '%s\n' "$all" | awk -v FS="$us" -v f="$next" '$1 == f { print $2 " " $3 }')
   if [ -n "$yours" ]; then echo "Yours: $line ($next)"
-  elif [ -n "${OW_VIA_WAR:-}" ]; then echo "Next: $line ($next); take it: war take ${line%% *}"
   else echo "Next: $line ($next)"; fi
   echo; task "$next"
 elif [ -z "$all" ]; then
@@ -176,8 +174,6 @@ else
 fi
 
 [ -n "${OW_VIA_WAR:-}" ] && exit 0
-echo
-echo "This list cannot see who has taken what (war next can). Record progress under the item's ## Progress; without war, finish with a line: - done at <commit>"
 command -v war >/dev/null 2>&1 && exit 0
 url=https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/releases/download/@TAG@/install.sh
 sum=@SHA256@
@@ -191,6 +187,4 @@ if [ -t 0 ] && [ -t 1 ]; then
   got=$( (sha256sum "$tmp" 2>/dev/null || shasum -a 256 "$tmp") | cut -d' ' -f1)
   [ "$got" = "$sum" ] || { rm -f "$tmp"; echo "install.sh checksum $got, want $sum: not installed" >&2; exit 1; }
   OW_VERSION=@TAG@ bash "$tmp"; rm -f "$tmp"
-else
-  echo "Optional, to add takes and checks: curl -fsSLo /tmp/war-install.sh $url && echo '$sum  /tmp/war-install.sh' | sha256sum -c - && OW_VERSION=@TAG@ bash /tmp/war-install.sh"
 fi
