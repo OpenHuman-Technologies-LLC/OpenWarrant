@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Question routing (#515): each harness's native question, captured by the
-# file `war init --format 2` installs, answered by `war answer`, and returned
+# file `war init --agents` installs, answered by `war answer`, and returned
 # the way that harness reads it. Payloads are the shapes the #515 spike saw.
 #
 # Claims, each beside its refusal:
@@ -19,6 +19,8 @@ f2_scratch L417
 R="$L417/repo"
 mkdir -p "$R"
 f2_repo "$R"
+f2 "$R" "" init --agents  # capture is opt-in (the lean cut)
+[[ $F2_RC == 0 ]] || { printf 'PLANT SETUP FAILED: war init --agents: %s\n' "$F2_OUT" >&2; exit 9; }
 
 # l417_bg NAME SESSION STDIN CMD...: CMD in R, orphaned, in the background;
 # its output in $L417/NAME, its status in $L417/NAME.rc.

@@ -1,6 +1,6 @@
 ---
 name: war-grill
-description: Grill the user about a plan with Matt Pocock's grilling, asking each round through the question dialog, then offer to write the result as a work document.
+description: Matt Pocock's grilling, one round at a time in the question dialog, then an offer to write a handoff.
 disable-model-invocation: true
 ---
 

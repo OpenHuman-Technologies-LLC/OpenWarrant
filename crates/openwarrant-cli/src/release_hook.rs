@@ -90,15 +90,16 @@ fn write_hook(path: &Path) -> io::Result<()> {
 }
 
 /// `war init` and `war upgrade`: put [`HOOK`] in place. The line to print, or
-/// None when nothing changed.
+/// None when nothing changed; with `dry`, the same line and nothing written
+/// (`war upgrade --dry-run` says what the run would).
 #[must_use]
-pub fn install(root: &Path) -> Option<String> {
+pub fn install(root: &Path, dry: bool) -> Option<String> {
     let dir = hooks_dir(root)?;
     let path = dir.join("reference-transaction");
     let said = |e: io::Error| Some(format!("release hook not installed: {e}"));
-    let line = match std::fs::read_to_string(&path).ok().as_deref() {
+    let (line, chain) = match std::fs::read_to_string(&path).ok().as_deref() {
         Some(t) if t == HOOK => return None,
-        Some(t) if t.contains(MARK) => "release hook updated".to_owned(),
+        Some(t) if t.contains(MARK) => ("release hook updated".to_owned(), false),
         Some(_) if dir.join(CHAINED).exists() => {
             return Some(format!(
                 "release hook not installed: {} is not ours and {CHAINED} exists; \
@@ -106,14 +107,15 @@ pub fn install(root: &Path) -> Option<String> {
                 path.display()
             ));
         }
-        Some(_) => {
-            if let Err(e) = std::fs::rename(&path, dir.join(CHAINED)) {
-                return said(e);
-            }
-            format!("release hook installed: a release tag runs the handoff's checks; the existing hook runs first, as {CHAINED}")
-        }
-        None => "release hook installed: a release tag runs the handoff's checks and is refused while one fails".to_owned(),
+        Some(_) => (format!("release hook installed: a release tag runs the handoff's checks; the existing hook runs first, as {CHAINED}"), true),
+        None => ("release hook installed: a release tag runs the handoff's checks and is refused while one fails".to_owned(), false),
     };
+    if dry {
+        return Some(line);
+    }
+    if chain && let Err(e) = std::fs::rename(&path, dir.join(CHAINED)) {
+        return said(e);
+    }
     if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| write_hook(&path)) {
         return said(e);
     }

@@ -79,8 +79,8 @@ enum Cmd {
         /// item to work on.
         #[arg(long)]
         objective: bool,
-        /// A handoff: the one file an implementer works from. Its objective,
-        /// then numbered items (`## 1. Title`), each with `check:` lines;
+        /// A handoff: the one file an implementer works from. Its objective
+        /// and numbered items (`## 1. Title`), each with `check:` lines;
         /// written open, from a template `war check` refuses until filled.
         #[arg(long, conflicts_with_all = ["release", "objective", "done", "worktree"])]
         handoff: bool,
@@ -111,7 +111,8 @@ enum Cmd {
     },
     /// Evaluate [done], after openwarrant.toml's [done] run: close it, or
     /// say what fails or waits. With no id and nothing held, every item
-    /// whose last `## Progress` line says done, in order.
+    /// whose last `## Progress` line says done, and every handoff whose
+    /// items all say done, in order.
     Done {
         id: Option<String>,
         /// How long to wait for a verifier or `run` commands still going
@@ -862,23 +863,24 @@ fn upgrade1(args: Vec<OsString>, root: &Path) -> ExitCode {
             keep_signing,
         },
     );
-    if !dry_run {
-        install_seed_hook(&root, &r);
-    }
+    install_seed_hook(&root, &r, dry_run);
     print("upgrade", &r, cli.json)
 }
 
 /// After `war init` or `war upgrade` succeeded: the post-checkout hook that
 /// seeds a new worktree's cargo build dir, and one line on stderr when it
 /// changed or could not be put in place.
-fn install_seed_hook(root: &Path, r: &Reply) {
+fn install_seed_hook(root: &Path, r: &Reply, dry: bool) {
     if r.code != 0 {
         return;
     }
-    let lines = [
-        crate::worktree_seed::install(root),
-        crate::release_hook::install(root),
-    ];
+    // A dry run says what the run would, and writes nothing (plant 405).
+    let seed = if dry {
+        None
+    } else {
+        crate::worktree_seed::install(root)
+    };
+    let lines = [seed, crate::release_hook::install(root, dry)];
     for line in lines.into_iter().flatten() {
         eprintln!("{line}");
     }
@@ -1121,7 +1123,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         }
     };
     if sets_up {
-        install_seed_hook(&root, &reply);
+        install_seed_hook(&root, &reply, false);
     }
     print(name, &reply, cli.json)
 }

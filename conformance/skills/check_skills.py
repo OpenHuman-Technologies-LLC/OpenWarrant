@@ -2,7 +2,7 @@
 """Structural skill/discovery audit only; this does not simulate a model.
 
 The core plugin ships no skill. The optional `openwarrant-skills` plugin
-carries Matt Pocock's skills unchanged (bytes pinned by VENDORED.md) and two
+carries Matt Pocock's skills unchanged (bytes pinned by VENDORED.md) and three
 user-only wrappers that keep the house rules.
 """
 from pathlib import Path
@@ -10,7 +10,7 @@ import hashlib,json,re,sys
 ROOT=Path(__file__).resolve().parents[2]
 PLUGIN=ROOT/'plugins/openwarrant-skills'
 VENDORED_SKILLS={'grilling','grill-me','code-review'}
-WRAPPERS={'war-grill','war-review'}
+WRAPPERS={'war-grill','war-review','war-handoff'}
 
 def vendored_table():
     rows={}

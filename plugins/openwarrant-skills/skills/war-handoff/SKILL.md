@@ -1,6 +1,7 @@
 ---
 name: war-handoff
-description: How an OpenWarrant handoff file is laid out, for writing one or for pulling only what you need from one. Use when writing a handoff for another agent, or when working from a work/*.md file with kind = "handoff".
+description: How a handoff file is laid out: to write one, or to read only the item needed.
+disable-model-invocation: true
 ---
 
 A handoff is one file, `work/<slug>.md`, that a writer leaves for an implementer.

@@ -192,12 +192,12 @@ if total > 512 or bad or not sys.argv[1:]:
     sys.exit(f"over budget: {total} bytes together; {bad}")
 print(total)
 PY
-mapfile -t PL_SKILLS < <(LC_ALL=C find "$REPO_ROOT/plugins/openwarrant-skills/skills/war-grill" "$REPO_ROOT/plugins/openwarrant-skills/skills/war-review" -name SKILL.md | sort)
+mapfile -t PL_SKILLS < <(LC_ALL=C find "$REPO_ROOT/plugins/openwarrant-skills/skills/war-grill" "$REPO_ROOT/plugins/openwarrant-skills/skills/war-review" "$REPO_ROOT/plugins/openwarrant-skills/skills/war-handoff" -name SKILL.md | sort)
 PL_FM=$(python3 "$PL_T/front.py" "${PL_SKILLS[@]}" 2>&1); PL_RC=$?
 mkdir -p "$PL_T/long"
 printf -- '---\nname: long\ndescription: "%s"\n---\nbody\n' "$(printf 'x%.0s' $(seq 1 300))" > "$PL_T/long/SKILL.md"
 PL_LONG=$(python3 "$PL_T/front.py" "${PL_SKILLS[@]}" "$PL_T/long/SKILL.md" 2>&1); PL_RC2=$?
-if [[ $PL_RC -eq 0 && ${#PL_SKILLS[@]} -eq 2 && $PL_RC2 -ne 0 && $PL_LONG == *"long/SKILL.md"* ]]; then
+if [[ $PL_RC -eq 0 && ${#PL_SKILLS[@]} -eq 3 && $PL_RC2 -ne 0 && $PL_LONG == *"long/SKILL.md"* ]]; then
     pl_ok "skill frontmatter is within budget" "$PL_FM bytes for ${#PL_SKILLS[@]} skills; a 300-byte description refused"
 else
     pl_fail "skill frontmatter is within budget" "exit $PL_RC: $PL_FM (${#PL_SKILLS[@]} skills); planted: exit $PL_RC2 $PL_LONG"
