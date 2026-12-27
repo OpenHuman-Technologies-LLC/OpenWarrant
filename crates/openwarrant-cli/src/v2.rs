@@ -110,9 +110,9 @@ enum Cmd {
         full: bool,
     },
     /// Evaluate [done], after openwarrant.toml's [done] run: close it, or
-    /// say what fails or waits. With no id and nothing held, every item
-    /// whose last `## Progress` line says done, and every handoff whose
-    /// items all say done, in order.
+    /// say what fails or waits. With no id and nothing held: every handoff
+    /// whose items all have a `- done` line under them, and every ticket
+    /// whose last `## Progress` line says done, in order.
     Done {
         id: Option<String>,
         /// How long to wait for a verifier or `run` commands still going

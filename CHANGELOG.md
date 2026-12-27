@@ -14,6 +14,19 @@ Notable changes to OpenWarrant. Format loosely follows
   with `init.no-harness`, writing nothing, when no harness is on PATH. Unconfigured, an agent claim stays UNKNOWN with
   `no verifier: set [verify] argv in openwarrant.toml`, as before.
 
+### Fixed (Argos 0.8 trial 9 round 3)
+
+- **`war --help` names a handoff's done line.** `war done`'s summary said "every item whose last `## Progress` line
+  says done", which is a ticket's form. A writer and an implementer both followed it, and the implementer spent
+  36 steps (10.4M tokens) finding out why its `- done` did not count. It now names the handoff's `- done` line
+  first.
+- **A `## Progress` under a handoff's item stays in the item.** It used to end the item, so a `- done` under it
+  counted for none. Every other `## ` heading still ends an item.
+- **A link written from the root says so.** A markdown link is read from its document's directory, so
+  `[s](docs/s.md)` in `work/` is `work/docs/s.md`. When the path is there from the root, `war check` now says
+  that and how to write it, not only "no such file". The writer that met the bare message spent a third of its
+  run probing the checker.
+
 ## [1.0.0-alpha.23] — 2026-12-27
 
 alpha.23 takes war out of the implementer's loop (the lean cut; `docs/design/lean-cut.md`, `docs/releases/alpha23.md`).

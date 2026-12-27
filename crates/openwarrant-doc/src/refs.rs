@@ -37,6 +37,10 @@ use std::path::{Component, Path, PathBuf};
 /// Problems a report names before it points at the full list.
 pub const SHOWN: usize = 10;
 
+/// Why a link misses when its path is there from the repository root.
+const ROOTED: &str = "no such file beside this document; it is there from the root, \
+                      so put it in a code span or write it relative to this document";
+
 /// What a reference asks of its target beyond existing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Want {
@@ -293,7 +297,17 @@ impl Resolver<'_> {
             ![self.root, dir].iter().any(|b| b.join(top).is_dir())
         };
         let Some(p) = candidates.into_iter().find(|p| p.exists()).or(tail) else {
-            return (!elsewhere).then_some("no such file");
+            // A link is read from its document's directory, as a markdown
+            // viewer reads it. Say so when the path is there from the root:
+            // a writer who only sees "no such file" probes the checker
+            // instead (Argos 0.8 trial 9 round 3: a third of a writer's run).
+            let from_root = from == From::Dir
+                && inside(self.root, self.root, &path).is_some_and(|p| p.exists());
+            return if from_root {
+                Some(ROOTED)
+            } else {
+                (!elsewhere).then_some("no such file")
+            };
         };
         match want {
             Want::Exists => None,
@@ -540,6 +554,28 @@ mod tests {
         assert_eq!(anchor("§4.2 `run`: commands"), "42-run-commands");
         let a = anchors("# A\n## A\n```\n# not\n```\n### B #\n");
         assert_eq!(a, ["a", "a-1", "b"]);
+    }
+
+    #[test]
+    fn a_link_from_the_root_says_so_and_a_missing_file_stays_missing() {
+        let root = std::env::temp_dir().join(format!("ow-refs-rooted-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("docs/notes")).unwrap();
+        std::fs::create_dir_all(root.join("work")).unwrap();
+        std::fs::write(
+            root.join("docs/notes/scope.md"),
+            "# Scope\n\n## 4. Checks\n",
+        )
+        .unwrap();
+        let body = "[a](docs/notes/scope.md#4-checks)\n\
+                    [b](../docs/notes/scope.md#4-checks)\n\
+                    `docs/notes/scope.md#4-checks`\n\
+                    [c](docs/notes/gone.md)\n";
+        std::fs::write(root.join("work/h.md"), body).unwrap();
+        let (got, read) = stale(&root, &["work/h.md".to_owned()], &[]);
+        let why: Vec<(usize, &str)> = got.iter().map(|s| (s.line, s.why)).collect();
+        assert_eq!(read, 4);
+        assert_eq!(why, [(1, ROOTED), (4, "no such file")]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
