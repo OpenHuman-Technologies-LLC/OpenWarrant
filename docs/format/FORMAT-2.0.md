@@ -58,19 +58,31 @@ Why, decisions, notes.
 | `owns` | array of globs | no | paths this work may change (§6.2, §11.1) |
 | `after` | array of ids | no | documents that must be done before this one may be taken |
 | `context` | array of strings | no | pointers an agent reads first: `path`, `path:line`, `path#heading`, or an id |
-| `kind` | string | no | a label for views (`decision`, `release`, `requirement`, …). It changes no rule. |
+| `kind` | string | no | a label for views (`decision`, `release`, `requirement`, …). It changes no rule, except `handoff` (§3.4). |
 | `supersedes` | id | no | this document replaces another, which becomes `superseded` |
 | `reopens` | id | no | this document continues a finished one |
 | `amends` | id | no | this document changes files pinned by another (§4.6) |
 | `distinct` | string | no | why this is not a duplicate of a similar document (§6.3) |
 | `limits` | table | no | autonomy limits (§11.1) |
 | `start` | table | no | conditions to take the work (§4) |
-| `done` | table | yes, at least one condition | conditions to finish the work (§4) |
+| `done` | table | yes, at least one condition; optional in a handoff (§3.4) | conditions to finish the work (§4) |
 | `ext` | table | no | extensions, `[ext.<name>]` (§13) |
 
 Module keys: `satisfies` (§12.1) and `budget` (§12.4).
 
 A reader MUST keep unknown keys when it rewrites a header, and SHOULD keep comments and key order. It MUST NOT reject a document only because of an unknown key outside `[start]` and `[done]`.
+
+### 3.4 Handoffs
+
+A handoff (`kind = "handoff"`) is the one file a writer leaves for an implementer. Its body holds the objective and what the writer learned, then numbered items, each finished separately. It is built to be read with standard tools: every item is reachable by one `grep` or `sed`, and nothing requires the reference tool.
+
+- **Items** are level-2 headings `## <n>. <title>`, numbered 1, 2, … in the order they are to be done. An item runs from its heading to the next `#` or `##` heading. Headings inside code fences are not items.
+- **Checks** are lines inside an item that read `check: <command>` (a leading `- ` is allowed). Each is a `run` command (§4.2), evaluated in the repository's root. An item MUST have at least one, and none may be empty.
+- **Done** is a list line inside an item whose text starts with the word `done` (`- done`, `- done at <commit>: …`), written in the item's last commit. An item without one is not finished.
+- **`[done]`** is optional in a handoff: its items carry its checks. A `[done] run` in the header, and the repository's (§11), apply to the whole handoff and are evaluated before the items' checks.
+- The body SHOULD start with one line saying how to read it (list the items, print one), and SHOULD link spec sections (`spec/<area>.md#<heading>`) instead of copying them.
+
+While a handoff is open, a release tag (§11, `[release]`) is refused unless it names the checked-out commit over a clean tree, and while the handoff has an item without `done`, or while any of its checks, or `[done] run`, does not PASS on the tagged tree. The reference tool enforces this in git's `reference-transaction` hook, in the `prepared` phase, so the refusal is the output of the command that made the tag. A PASS is reused per tree (§8.4).
 
 ## 4. Conditions
 
@@ -378,6 +390,7 @@ Any check that fails is FAIL, naming why: `sign.unsigned`, `sign.unlisted-key`, 
 | `[verify]` | the blind verifier (§4.4.1): `argv`, the command, and `timeout` in seconds (no default: absent, the verifier is not stopped; a document's own `timeout`, §4.8, wins). Tool behaviour, informative: the reference tool's `war done` waits for its `run` commands and the verifier only as long as its caller may (a harness ends a shell call after about two minutes); then they carry on detached and `war done` again records their result; `war done --wait` sets how long. A job over a tree the worker has since changed is stopped when the next one starts. A FAIL may leave a script that exits non-zero while the failure holds, kept as `ext.reproduce` lines of its `result` event: the worker is given it, and `war done` runs it before asking a verifier again, a script still failing being that claim's FAIL again. Its packet lists the assertions and tests the change deletes. `war init` and `war upgrade` write a default when a harness CLI is on PATH. `enabled = false` turns the verifier off, tool behaviour and informative: agent claims are UNKNOWN as if unconfigured, no plan review runs, and the reference tool counts the verifier's tokens apart (`ext.usage.verifier`, §13) so either setting's cost is measured. |
 | `[run]` | `war run <id>`, tool behaviour and informative: `argv`, an agent harness's non-interactive command, given the document's brief on stdin; `timeout` in seconds (no default: absent, a run is not stopped), the user's budget for one run; and `fresh = true`, under which an agent's session never works a document it wrote, nor a second one: `war new` leaves the document open and `war take` refuses (`take.fresh`), each naming `war run`. `fresh` binds only where a run can start, and never a person's shell. Without `argv`, the reference tool uses the `[verify]` harness with its model and its own edit-permitting arguments. `war run` waits for the run as long as its caller may (`--wait`); a caller that waits gets the run in its own checkout when no work is taken there, otherwise, and with `--wait 0`, the run works in the document's worktree. It runs under its own session; nothing about a document changes because a run did the work. |
 | `[next]` | the arrival read, tool behaviour and informative: `full = true` prints every `spec/*.md` whole instead of the index and the linked sections. |
+| `[release]` | `tags`, glob patterns (`*` only) naming release tags; default `["v*"]`, and `[]` turns the release gate off (§3.4). Tool behaviour, informative: the reference tool's `war init` installs a `reference-transaction` hook that runs the gate, keeping any hook already there, which it runs first. |
 | `[done]` | the repository's own checks, tool behaviour and informative: `run`, commands the reference tool's `war done` runs before a document's own `[done]`, named here once instead of in every document. A document's command already among them is not run twice; their results are recorded under `repo.run[<i>]`. To any other reader a document's `[done]` is exactly its header's conditions. |
 | `[accept]` | the acceptance ledger, tool behaviour and informative: `from = "<path>#<heading>"` names a numbered list the reference tool reads as requirements, `<prefix>-<n>` (`prefix`, default `AC`), with the text of their first reading in force. The list is one requirement document (§12.1) read in place, its id derived from `from` as an import's is (§13.1); its record is that id's ordinary chain (§8.1), of §8.2's event types with the ledger's own lines as `ext.accept.<field>:`; `branch` names the integrated branch (default: the main worktree's). Checks (`war accept <id> --cmd`/`--agent`) are record events: adding one is free, and dropping one, or keeping one whose named file changed, takes the verifier's PASS, or with the verifier off is recorded and named. The tool runs the live command checks on the integrated branch's head in its own checkout when asked (`war accept`) or at a release's `war done`, never on `war ls`, which reports the last observation; a run that reports no tests is UNKNOWN; `[done.ext.accept]` (§13) is PASS only when every requirement is observed PASS on the tree being closed. The reference tool also reads an array `[[accept]]`, one ledger per entry (one per spec area), each with its own `from`, `prefix` and `branch`, its own id derived from its `from` and its own chain; the prefixes are distinct, as are the lists, and an entry naming no prefix takes `AC`. `war accept <id>` acts on the ledger whose prefix the id carries, and `[done.ext.accept]` is PASS only when every requirement of every ledger is observed PASS. Other readers see that condition as UNKNOWN (§4.1). |
 | `[plan]` | `review`: the plan review, tool behaviour and informative (below). Default on whenever `[verify]` is configured; `review = false` turns it off. |

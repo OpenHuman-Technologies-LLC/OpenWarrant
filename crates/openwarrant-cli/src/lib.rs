@@ -143,6 +143,7 @@ pub mod timeline;
 pub mod tui;
 // Format 2.0's front end (#517): a 2.0 repository never reaches the 1.x
 // parser below.
+pub mod release_hook;
 pub mod types;
 pub mod upgrade;
 pub mod v2;

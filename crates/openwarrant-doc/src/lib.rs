@@ -24,6 +24,7 @@ pub mod capture;
 mod dup;
 mod eval;
 mod git;
+pub mod handoff;
 pub mod history;
 mod id;
 pub mod job;
@@ -234,9 +235,12 @@ impl Doc {
             }
         }
         usage::Budget::of(self)?;
+        // A handoff's items carry its checks (`handoff::lint`), so its own [done] is optional.
+        let handoff = crate::handoff::is_handoff(self);
         match self.phase(Phase::Done) {
+            None if handoff => {}
             None => return refuse("header.done-missing", "[done] is required (§3.3)"),
-            Some(t) if t.keys().all(|k| k == "pin" || k == "timeout") => {
+            Some(t) if !handoff && t.keys().all(|k| k == "pin" || k == "timeout") => {
                 return refuse("header.done-empty", "[done] needs at least one condition");
             }
             _ => {}

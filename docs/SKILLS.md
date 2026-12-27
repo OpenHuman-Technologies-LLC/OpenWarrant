@@ -13,6 +13,7 @@ ask for it:
 | `grilling`, `grill-me`, `code-review` | Matt Pocock's skills (mattpocock/skills at `688f28b`, MIT), unchanged; `VENDORED.md` pins each file's sha256 and the notice is `LICENSE.mattpocock` |
 | [war-grill](../plugins/openwarrant-skills/skills/war-grill/SKILL.md) | user-only: runs `grilling` with each round asked through the question dialog, then offers to write the result as a work document |
 | [war-review](../plugins/openwarrant-skills/skills/war-review/SKILL.md) | user-only: runs `code-review` with the work document as the Spec axis |
+| [war-handoff](../plugins/openwarrant-skills/skills/war-handoff/SKILL.md) | how a handoff is laid out, read with `grep` and `sed`, and written |
 
 The vendored files are updated by re-fetching at a new commit, never by
 editing. The old `war` skill is gone: a work document onboards itself and
@@ -20,7 +21,11 @@ editing. The old `war` skill is gone: a work document onboards itself and
 
 ## What else the plugin ships
 
-- The `war mcp` server (`.mcp.json`).
+- `/war`: runs `war brief`, which prints the current item of each open
+  handoff, the release gate and the spec sections the item links, for a human
+  putting a drifting agent back on its work. Nothing tells an agent to run it.
+- No MCP server. `war init --agents` writes a repository's `.mcp.json` (and
+  each harness's question capture) for a harness with no shell.
 - One hook: at session start, and again after a compaction, it puts the work
   document the session holds in front of the agent (`war hook context
   claude`, at most 2048 bytes), so the agent needs no call to find it. It

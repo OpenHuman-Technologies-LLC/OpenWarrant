@@ -99,7 +99,7 @@ pub fn who(s: &Session) -> String {
     format!("{}:{}", s.harness, s.id)
 }
 
-fn stamp(e: Event, me: &Session) -> Event {
+pub(crate) fn stamp(e: Event, me: &Session) -> Event {
     e.with("by", &who(me)).with("at", &utc(lease::now()))
 }
 
@@ -127,6 +127,9 @@ pub struct NewArgs {
     /// `--objective`: `kind = "objective"`, shown first by `war next` and
     /// never offered as the item to work on.
     pub objective: bool,
+    /// `--handoff`: `kind = "handoff"`, the one file an implementer works
+    /// from (crate::handoff), written open with its template.
+    pub handoff: bool,
 }
 
 /// A new document's header, written through `toml_edit` (§3.3).
@@ -149,6 +152,8 @@ fn header_text(id: &str, a: &NewArgs) -> String {
         d["kind"] = value("release");
     } else if a.objective {
         d["kind"] = value("objective");
+    } else if a.handoff {
+        d["kind"] = value(crate::handoff::KIND);
     }
     let mut done = toml_edit::Table::new();
     if !a.done.is_empty() {
@@ -163,7 +168,9 @@ fn header_text(id: &str, a: &NewArgs) -> String {
         ext["accept"] = Item::Table(accept);
         done["ext"] = Item::Table(ext);
     }
-    d["done"] = Item::Table(done);
+    if !(a.handoff && done.is_empty()) {
+        d["done"] = Item::Table(done);
+    }
     d.to_string()
 }
 
@@ -209,7 +216,7 @@ pub fn new(repo: &Repo, a: &NewArgs, me: &Session) -> Reply {
 }
 
 fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
-    if a.done.is_empty() && a.prove.is_empty() && !a.review && !a.release {
+    if a.done.is_empty() && a.prove.is_empty() && !a.review && !a.release && !a.handoff {
         return Err(Refusal::new(
             "header.done-missing",
             "a document needs at least one [done] condition (§3.3)",
@@ -223,7 +230,13 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
     let title = a.title.trim();
     let taken = repo.taken_ids(&idx, &open);
     let id = mint_id(repo.ns(), title, &nanos.to_string(), &who(me), &taken);
-    let text = format!("+++\n{}+++\n{}", header_text(&id, a), crate::next::SKELETON);
+    let body = if a.handoff {
+        let rel = format!("{}/{}.md", repo.work_dir(), crate::slug_from_title(title));
+        crate::handoff::skeleton(&rel)
+    } else {
+        crate::next::SKELETON.to_owned()
+    };
+    let text = format!("+++\n{}+++\n{body}", header_text(&id, a));
     let candidate = Doc::parse(&text)?;
     candidate.validate(true)?;
     let docs: Vec<Doc> = open.iter().map(|o| o.doc.clone()).collect();
@@ -250,7 +263,7 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
         .with("slug", &candidate.slug);
     // In a new worktree the file is written there, after the take makes it;
     // otherwise here, before the take, so the take's base holds it.
-    let open = a.open || crate::run::fresh(repo, me);
+    let open = a.open || a.handoff || crate::run::fresh(repo, me);
     let worktree = match (&a.worktree, open) {
         (Some(path), false) => Some(path.clone().unwrap_or_else(|| default_worktree(repo, &id))),
         _ => None,
@@ -647,14 +660,18 @@ pub fn done(repo: &Repo, target: Option<&str>, me: &Session) -> Reply {
 }
 
 /// `war done` with nothing held (alpha.23: one implementer takes nothing):
-/// every item here claimed done under its `## Progress`, each after the
+/// every item here claimed done under its `## Progress`, and every handoff
+/// whose items all say done, each after the
 /// items it names in `after` and a release last, judged as `war done <id>`
 /// judges it; then where things stand once. None when none claims done.
 fn done_claimed(repo: &Repo, open: &[Open], me: &Session) -> Option<Reply> {
     let order = crate::next::order(repo);
     let mut left: Vec<(bool, String, String, Vec<&str>)> = open
         .iter()
-        .filter(|o| o.here && !o.foreign && crate::next::claim_text(&o.doc.body).is_some())
+        .filter(|o| o.here && !o.foreign)
+        .filter(|o| {
+            crate::next::claim_text(&o.doc.body).is_some() || crate::handoff::finished(&o.doc)
+        })
         .filter_map(|o| {
             let release = o.doc.header.get("kind").and_then(toml::Value::as_str) == Some("release");
             Some((
@@ -708,6 +725,9 @@ fn done_inner(
         },
     };
     let o = find(repo, &idx, &open, &id, me)?;
+    if crate::handoff::is_handoff(&o.doc) {
+        return crate::handoff::done(repo, o, &id, me);
+    }
     let deadline = std::time::Instant::now() + repo.wait;
     if !o.here {
         let place = lease::lease(&repo.git, &id)?.map_or_else(
@@ -927,12 +947,12 @@ pub(crate) fn cap(s: &str, n: usize) -> String {
 /// folded, the lease ended, and a `work/<id>` branch that only marked the
 /// take (checked out nowhere, merged into HEAD) deleted. Pushing the branch
 /// and the record (§8.5) is a later stage.
-fn close(repo: &Repo, id: &str, rel: &str, e: &Event, message: &str) -> Result<(), Refusal> {
+pub(crate) fn close(repo: &Repo, id: &str, rel: &str, e: &Event, msg: &str) -> Result<(), Refusal> {
     record::append(&repo.git, id, e)?;
     let path = repo.root.join(rel);
     if !rel.is_empty() && path.is_file() {
         std::fs::remove_file(&path).map_err(|e| Refusal::new("close.io", e.to_string()))?;
-        repo.git.commit_paths(&[rel], message)?;
+        repo.git.commit_paths(&[rel], msg)?;
     }
     record::fold(&repo.git, id)?;
     lease::release(&repo.git, id)?;
@@ -1342,7 +1362,7 @@ pub fn forget(repo: &Repo, me: &Session) {
 
 // ── init --format 2 ────────────────────────────────────────────────────────
 
-pub use crate::brief::{AGENT_BLOCK, upsert_block};
+pub use crate::brief::{AGENT_BLOCK, init_agents, upsert_block};
 
 /// A namespace from a directory name: its letters and digits, upper case,
 /// starting at the first letter, at most 4; `WK` when there are none.
@@ -1435,16 +1455,6 @@ pub fn init_with(
                 kept = crate::history::baseline(root)?;
             }
         }
-        // #515: native question capture, into this repository only.
-        let (capture, _) = crate::capture::plan(root, true);
-        crate::capture::apply(root, &capture)?;
-        let agents = root.join("AGENTS.md");
-        let old = std::fs::read_to_string(&agents).unwrap_or_default();
-        let new = upsert_block(&old)?;
-        if new != old {
-            std::fs::write(&agents, new).map_err(|e| Refusal::new("init.io", e.to_string()))?;
-            wrote.push("AGENTS.md");
-        }
         // §8.5: the record travels with the remote once it is fetched.
         if git.ok(&["remote", "get-url", "origin"])? {
             let fetch = git
@@ -1462,15 +1472,7 @@ pub fn init_with(
                 )?;
             }
         }
-        // alpha.22: the arrival read, readable with no install.
-        let finder = crate::next::install(root)?;
         let ns = Repo::open(root).map_or(ns, |r| r.ns().to_owned());
-        let capture =
-            (!capture.is_empty()).then(|| format!("{} question capture files", capture.len()));
-        let wrote: Vec<&str> = (wrote.into_iter())
-            .chain(finder.iter().map(String::as_str))
-            .chain(capture.as_deref())
-            .collect();
         Ok(Reply::ok(
             None,
             match wrote.as_slice() {

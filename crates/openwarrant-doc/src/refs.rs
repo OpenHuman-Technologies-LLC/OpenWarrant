@@ -424,6 +424,12 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
             if let Err(r) = o.doc.validate(true) {
                 problems.push(format!("{}: {}: {}", o.rel, r.code, r.detail));
             }
+            if crate::handoff::is_handoff(&o.doc) {
+                let text = std::fs::read_to_string(repo.root.join(&o.rel)).unwrap_or_default();
+                for r in crate::handoff::lint(&o.rel, &text, &o.doc) {
+                    problems.push(format!("{}: {}", r.code, r.detail));
+                }
+            }
             if let Some(id) = o.doc.id()
                 && let Some(first) = ids.insert(id, &o.rel)
             {

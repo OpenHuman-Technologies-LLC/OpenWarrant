@@ -355,9 +355,17 @@ fn the_repository_checks_run_first_under_their_own_keys() {
 }
 
 #[test]
-fn init_writes_the_finder_and_a_just_recipe_once() {
+fn only_init_agents_writes_the_finder_and_a_just_recipe_once() {
     let (_s, repo) = repo();
     let script = repo.root.join("work/next");
+    // The lean cut: plain `war init` puts nothing in front of an agent.
+    assert!(!script.exists() && !repo.root.join("AGENTS.md").exists());
+    std::fs::write(repo.root.join("justfile"), "build:\n    cargo build\n").unwrap();
+    let wrote = verbs::init_agents(&repo.root).unwrap();
+    assert!(
+        wrote.iter().any(|w| w == "work/next") && wrote.iter().any(|w| w == "AGENTS.md"),
+        "{wrote:?}"
+    );
     let text = std::fs::read_to_string(&script).unwrap();
     assert!(
         text.starts_with("#!/bin/sh") && !text.contains("@VERSION@"),
@@ -371,21 +379,19 @@ fn init_writes_the_finder_and_a_just_recipe_once() {
             0o111
         );
     }
-    std::fs::write(repo.root.join("justfile"), "build:\n    cargo build\n").unwrap();
-    let r = verbs::init(&repo.root, Some("OW"));
-    assert!(
-        r.text.contains("justfile") && !r.text.contains("work/next"),
-        "{}",
-        r.text
-    );
     let just = std::fs::read_to_string(repo.root.join("justfile")).unwrap();
     assert!(
         just.contains("next *args:\n    @sh work/next {{args}}"),
         "{just}"
     );
-    // Refused: a second init writes neither again.
-    let r = verbs::init(&repo.root, Some("OW"));
-    assert!(!r.text.contains("justfile"), "{}", r.text);
+    // Refused: a second run writes neither again.
+    let wrote = verbs::init_agents(&repo.root).unwrap();
+    assert!(
+        !wrote
+            .iter()
+            .any(|w| w.contains("justfile") || w == "work/next"),
+        "{wrote:?}"
+    );
 }
 
 #[test]
@@ -394,6 +400,8 @@ fn ls_and_next_offer_the_same_item_in_the_order_the_files_were_added() {
     let me = session("a");
     // Written by hand and committed together, as a writer hands them over:
     // the ids run against the paths, so an order by id would pick the last.
+    // `war init` makes no `work/` (the lean cut), so the writer does.
+    std::fs::create_dir_all(repo.root.join("work")).unwrap();
     for (path, id, title, kind) in [
         ("a-goal.md", "OW-AAAA", "The goal", "kind = \"objective\"\n"),
         ("b-first.md", "OW-ZZZZ", "First step", ""),

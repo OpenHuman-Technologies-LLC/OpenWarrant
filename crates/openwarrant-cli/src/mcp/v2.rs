@@ -295,6 +295,7 @@ impl V2Server {
             worktree: None,
             release: false,
             objective: false,
+            handoff: false,
         };
         self.answer(&Verb::New(a), p.json)
     }

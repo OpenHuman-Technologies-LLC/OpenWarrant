@@ -9,6 +9,7 @@ use crate::verbs::cap;
 use crate::work::{Open, Repo};
 use crate::{Refusal, str_list};
 use std::fmt::Write as _;
+use std::path::Path;
 
 /// The most [`held`] prints: a harness adds it to the agent's context at
 /// every session start and after every compaction, unasked (§1 goal 2).
@@ -83,10 +84,9 @@ fn fit(text: String, budget: usize, rel: &str) -> String {
 /// once at the start (alpha.23: no war step while working; claims, order and
 /// checks are war's, at the gate).
 pub const AGENT_BLOCK: &str = "<!-- openwarrant:begin -->
-Work items are `work/*.md`, one at a time, in order; `spec/` says what must stay true and how it is checked.
-`sh work/next` (or `war next`) prints the next item and its spec sections.
-An item's last commit finishes it: a line `- done` under its `## Progress`.
-Checks run in the foreground; before the release tag, `war done` checks every finished item.
+Work is in `work/*.md`. A handoff lists its items as `## 1. Title`, `## 2. Title` with `check:` lines; `spec/` holds what must stay true.
+An item's last commit finishes it, with a line `- done` under it.
+The release tag runs every check and is refused while one fails. `war brief` prints the current item.
 <!-- openwarrant:end -->
 ";
 
@@ -123,4 +123,26 @@ pub fn upsert_block(text: &str) -> Result<String, Refusal> {
             "AGENTS.md holds a broken or second openwarrant block",
         )),
     }
+}
+
+/// `war init --agents`: what puts war in front of an agent on every turn, off
+/// by default since the lean cut (docs/design/lean-cut.md): the block in
+/// AGENTS.md, the finder `work/next`, and each harness's question capture
+/// and MCP server (#515). What it wrote, by path.
+pub fn init_agents(root: &Path) -> Result<Vec<String>, Refusal> {
+    let mut wrote = vec![];
+    let (capture, _) = crate::capture::plan(root, true);
+    crate::capture::apply(root, &capture)?;
+    if !capture.is_empty() {
+        wrote.push(format!("{} question capture files", capture.len()));
+    }
+    let agents = root.join("AGENTS.md");
+    let old = std::fs::read_to_string(&agents).unwrap_or_default();
+    let new = upsert_block(&old)?;
+    if new != old {
+        std::fs::write(&agents, new).map_err(|e| Refusal::new("init.io", e.to_string()))?;
+        wrote.push("AGENTS.md".to_owned());
+    }
+    wrote.extend(crate::next::install(root)?);
+    Ok(wrote)
 }

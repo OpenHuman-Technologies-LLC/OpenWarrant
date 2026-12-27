@@ -79,6 +79,18 @@ enum Cmd {
         /// item to work on.
         #[arg(long)]
         objective: bool,
+        /// A handoff: the one file an implementer works from. Its objective,
+        /// then numbered items (`## 1. Title`), each with `check:` lines;
+        /// written open, from a template `war check` refuses until filled.
+        #[arg(long, conflicts_with_all = ["release", "objective", "done", "worktree"])]
+        handoff: bool,
+    },
+    /// The current item of each open handoff, with the checks the release
+    /// tag runs and the spec sections it links. Writes nothing.
+    Brief {
+        /// Every open handoff whole.
+        #[arg(long)]
+        all: bool,
     },
     /// The item to work on, whole: objectives, the spec index and open work,
     /// and last the item with the spec sections it links to (`work/next`
@@ -240,6 +252,11 @@ enum Cmd {
         format: Option<u8>,
         #[arg(long, value_name = "NS")]
         namespace: Option<String>,
+        /// Also put war in front of agents: a block in AGENTS.md, the finder
+        /// `work/next`, and each harness's question capture and MCP server.
+        /// Off by default: every agent turn would carry them.
+        #[arg(long)]
+        agents: bool,
     },
     /// Human only: sign everything waiting on you, in one batch (§9.2).
     /// Hidden: no default command names it (#512).
@@ -660,9 +677,16 @@ fn scan(args: &[OsString]) -> (Option<PathBuf>, Vec<String>) {
     (root, words)
 }
 
-const ONLY_2: &[&str] = &["take", "log", "drop", "accept"];
+const ONLY_2: &[&str] = &["take", "log", "drop", "accept", "brief"];
 /// The options of `war init` on 2.0; any other means 1.x.
-const INIT_2_OPTIONS: &[&str] = &["--format", "--namespace", "--json", "--help", "-h"];
+const INIT_2_OPTIONS: &[&str] = &[
+    "--format",
+    "--namespace",
+    "--agents",
+    "--json",
+    "--help",
+    "-h",
+];
 const NEW_FLAGS_2: &[&str] = &[
     "--owns",
     "--done",
@@ -672,6 +696,7 @@ const NEW_FLAGS_2: &[&str] = &[
     "--open",
     "--distinct",
     "--worktree",
+    "--handoff",
 ];
 
 /// Run `war` as 2.0 when the repository is on 2.0, or for `war init` where
@@ -704,6 +729,17 @@ pub fn intercept() -> Option<ExitCode> {
             == Some("seed")
     {
         return Some(crate::worktree_seed::hook(&start));
+    }
+    // `war hook tag`: git's reference-transaction hook, the release gate.
+    if first == Some("hook")
+        && words
+            .iter()
+            .filter(|w| !w.starts_with('-'))
+            .nth(1)
+            .map(String::as_str)
+            == Some("tag")
+    {
+        return Some(crate::release_hook::hook(&start));
     }
     // `war hook verify <dir>`: a blind verifier `war done` left running.
     let mut bare = words.iter().filter(|w| !w.starts_with('-'));
@@ -836,9 +872,14 @@ fn upgrade1(args: Vec<OsString>, root: &Path) -> ExitCode {
 /// seeds a new worktree's cargo build dir, and one line on stderr when it
 /// changed or could not be put in place.
 fn install_seed_hook(root: &Path, r: &Reply) {
-    if r.code == 0
-        && let Some(line) = crate::worktree_seed::install(root)
-    {
+    if r.code != 0 {
+        return;
+    }
+    let lines = [
+        crate::worktree_seed::install(root),
+        crate::release_hook::install(root),
+    ];
+    for line in lines.into_iter().flatten() {
         eprintln!("{line}");
     }
 }
@@ -898,6 +939,7 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             worktree,
             release,
             objective,
+            handoff,
         } => {
             let a = NewArgs {
                 title,
@@ -911,9 +953,16 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 worktree,
                 release,
                 objective,
+                handoff,
             };
             ("new", exec(&root, &Verb::New(a)))
         }
+        Cmd::Brief { all } => (
+            "brief",
+            Repo::open(&root)
+                .and_then(|repo| openwarrant_doc::handoff::brief(&repo, all))
+                .unwrap_or_else(verbs::refused),
+        ),
         Cmd::Take { id, worktree, full } => {
             ("take", exec(&root, &Verb::Take { id, worktree, full }))
         }
@@ -966,7 +1015,11 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
             ),
             Err(r) => ("docs", verbs::refused(r)),
         },
-        Cmd::Init { format, namespace } => match format {
+        Cmd::Init {
+            format,
+            namespace,
+            agents,
+        } => match format {
             Some(f) if f != 2 => {
                 let r = Reply::not(
                     1,
@@ -976,14 +1029,23 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
                 );
                 ("init", r)
             }
-            _ => (
-                "init",
-                verbs::init_with(
+            _ => {
+                let mut r = verbs::init_with(
                     &root,
                     namespace.as_deref(),
                     openwarrant_doc::verify::detect(),
-                ),
-            ),
+                );
+                if agents && r.code == 0 {
+                    match verbs::init_agents(&root) {
+                        Ok(w) if w.is_empty() => {}
+                        Ok(w) => r
+                            .text
+                            .push_str(&format!("for agents: wrote {}\n", w.join(", "))),
+                        Err(e) => r = verbs::refused(e),
+                    }
+                }
+                ("init", r)
+            }
         },
         Cmd::Ask {
             question,

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Question routing (#515): the capture files `war init --format 2` installs
+# Question routing (#515): the capture files `war init --format 2 --agents` installs
 # into the repository, and that `war upgrade` recognizes and removes.
 #
 # Claims, each beside its refusal:
@@ -39,7 +39,7 @@ printf '{\n  "permissions": {"allow": ["Bash(ls)"]},\n  "hooks": {"PreToolUse": 
     >"$R/.claude/settings.json"
 printf 'model = "owner-model"\n' >"$R/.codex/config.toml"
 f2_git "$R" init -q -b main && f2_git "$R" add -A && f2_git "$R" commit -qm seed
-f2 "$R" "" init --format 2; L418_INIT=$F2_OUT; L418_INIT_RC=$F2_RC
+f2 "$R" "" init --format 2 --agents; L418_INIT=$F2_OUT; L418_INIT_RC=$F2_RC
 L418_FILES=(.claude/settings.json .mcp.json .opencode/plugins/openwarrant-ask.js .codex/hooks.json
     .codex/config.toml .agents/hooks.json .gemini/settings.json)
 L418_MISSING=""

@@ -88,6 +88,8 @@ mod progress_viewer;
 mod question_integrity_cli;
 #[path = "records_cli.rs"]
 mod records_cli;
+#[path = "release_hook_cli.rs"]
+mod release_hook_cli;
 #[path = "render_cli.rs"]
 mod render_cli;
 #[path = "root_flag.rs"]

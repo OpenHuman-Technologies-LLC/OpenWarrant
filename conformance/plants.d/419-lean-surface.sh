@@ -16,6 +16,7 @@ f2_scratch L419
 R="$L419/repo"
 mkdir -p "$R"
 f2_repo "$R"
+f2 "$R" "" init --agents  # the block is opt-in (the lean cut); its budget still holds
 
 # The caps, in bytes. Raising one is a decision: the model pays it every turn.
 L419_TOOLS=900       # war mcp

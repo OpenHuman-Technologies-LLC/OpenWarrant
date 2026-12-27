@@ -6,6 +6,19 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+The lean cut (alpha.23; `docs/design/lean-cut.md`, `docs/releases/alpha23.md`): war leaves the implementer's loop.
+
+### Added
+
+- **The handoff** (Format 2.0 §3.4): `war new --handoff` writes one file of numbered items, each with `check:` lines and finished by a `- done` line in its last commit. It reads with `grep` and `sed`; `war check` lints it.
+- **The release gate**: `war init` installs git's `reference-transaction` hook. While a handoff is open, a tag matching `[release] tags` (default `v*`) is refused unless it names HEAD over a clean tree, every item is done, and every check passes. A pass is reused per tree.
+- **`war brief`**, and `/war` in the Claude Code plugin: the current item of each open handoff, for re-orienting a drifting agent.
+- **`war init --agents`**: the AGENTS.md block, `work/next` and each harness's question capture and `.mcp.json`, now opt-in.
+
+### Changed
+
+- `war init` writes `openwarrant.toml` and the hooks only. The plugin starts no MCP server.
+
 ### Fixed
 
 - **A killed acceptance observation no longer stops every one after it** (Argos 0.8 trial 8). A newer `war accept` stops a running observation with SIGKILL; caught mid-checkout, it left git's `index.lock` in the shared checkout, so every later observation failed while `war accept` went on printing "observing". An observation now holds a lock the kernel releases when its process dies (`<common dir>/ow/accept/lock`), so one runs at a time and a git lock it finds in the checkout is a dead one's, removed before the checkout.

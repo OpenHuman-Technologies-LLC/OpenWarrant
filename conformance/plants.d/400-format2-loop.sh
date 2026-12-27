@@ -4,7 +4,8 @@
 # G21, G28, G29).
 #
 # Each claim beside its refusal:
-# - init --format 2, new, done, ls, log: one call starts the work and one
+# - init --format 2 writes no agent files and init --agents writes the block;
+#   new, done, ls, log: one call starts the work and one
 #   finishes it. Refused: a duplicate (similar intent) and overlapping owns
 #   at new, each naming the other id; --distinct admits the similar one.
 # - A failing run refuses done and prints its last lines, stderr included;
@@ -17,7 +18,7 @@
 #   `ext.limits.outside`. A missing signature waits.
 # - Every successful reply is at most 200 bytes (take's body and a closing
 #   done's state lines aside, plant 435), the
-#   agent block at most 6 lines, help lists only the 2.0 verbs. The budget
+#   agent block at most 6 lines, help lists only the 2.0 verbs (brief among them). The budget
 #   reader refuses a planted 201-byte reply, a 7-line block and an extra verb.
 # - war mcp serves the two tools the CLI cannot replace (#532); war mcp --all
 #   serves the six verbs and the question tools (#515), and its text is the
@@ -32,6 +33,10 @@ f2_repo "$R"
 L4_OK=()  # the raw output files of every successful reply
 L4_OK+=("$F2_RAW")
 L4_INIT_RC=$F2_RC; L4_INIT=$F2_OUT
+# The lean cut: plain init puts nothing in front of an agent; --agents writes the block.
+L4_BARE=$([[ -e "$R/AGENTS.md" || -e "$R/work/next" ]] && echo wrote || echo bare)
+f2 "$R" "" init --agents
+L4_INIT+=" / $F2_OUT"; [[ $F2_RC == 0 && $L4_BARE == bare ]] || L4_INIT_RC="$F2_RC$L4_BARE"
 
 # ── init: config, block, help ──────────────────────────────────────────────
 L4_BLOCK=$(awk '/<!-- openwarrant:begin -->/{f=1} f{print} /<!-- openwarrant:end -->/{f=0}' "$R/AGENTS.md")
@@ -46,7 +51,7 @@ else
 fi
 
 l4_section() { awk '$0 == "Commands:" {f=1; next} /^[^ ]/ || /^$/ {f=0} f && /^  [a-z]/ {print $1}' <<<"$1" | tr '\n' ' ' | sed 's/ $//'; }
-L4_WANT="new next take done ls log drop run accept ask questions answer check init upgrade"
+L4_WANT="new brief next take done ls log drop run accept ask questions answer check init upgrade"
 f2 "$R" "" --help
 L4_HELP=$F2_OUT
 L4_PLANTED=$(sed 's/^  check /  frob     A planted verb\n  check /' <<<"$L4_HELP")
