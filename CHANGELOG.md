@@ -6,6 +6,13 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.24] — 2026-12-27
+
+alpha.24 fixes what Argos 0.8 trial 9 measured on alpha.23 (`docs/releases/alpha24.md`). The war handoff tied a
+plain handoff (66.2M tokens against 68.7M, with checks within one per run), and both of its costliest detours came
+from war itself: its help text named a ticket's done line, and a link message left out how links resolve. The
+blind verifier also becomes opt-in.
+
 ### Changed
 
 - **The blind verifier is opt-in.** Plain `war init` and `war upgrade` no longer write a `[verify]` table when a
@@ -14,7 +21,7 @@ Notable changes to OpenWarrant. Format loosely follows
   with `init.no-harness`, writing nothing, when no harness is on PATH. Unconfigured, an agent claim stays UNKNOWN with
   `no verifier: set [verify] argv in openwarrant.toml`, as before.
 
-### Fixed (Argos 0.8 trial 9 round 3)
+### Fixed (Argos 0.8 trial 9)
 
 - **`war --help` names a handoff's done line.** `war done`'s summary said "every item whose last `## Progress` line
   says done", which is a ticket's form. A writer and an implementer both followed it, and the implementer spent

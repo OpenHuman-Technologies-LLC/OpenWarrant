@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# OpenWarrant 1.0.0-alpha.23: the next work item, whole, with no install (sh, git, awk).
+# OpenWarrant 1.0.0-alpha.24: the next work item, whole, with no install (sh, git, awk).
 #   sh work/next           objectives, the spec index, open items, then the next item
 #   sh work/next --full    every spec/*.md whole instead of the index
 #                          (always, when openwarrant.toml says [next] full = true)
@@ -175,10 +175,10 @@ fi
 
 [ -n "${OW_VIA_WAR:-}" ] && exit 0
 command -v war >/dev/null 2>&1 && exit 0
-url=https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/releases/download/v1.0.0-alpha.23/install.sh
+url=https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/releases/download/v1.0.0-alpha.24/install.sh
 sum=f6a74f793ec78a0d64e53b8ea67e0cb4e804dc6186e144ee1e9b9f9d1d86812e
 if [ -t 0 ] && [ -t 1 ]; then
-  printf 'war v1.0.0-alpha.23 is not installed (optional; these files are all the work needs). Install it now? [y/N] '
+  printf 'war v1.0.0-alpha.24 is not installed (optional; these files are all the work needs). Install it now? [y/N] '
   read -r yes || yes=
   case $yes in y | Y | yes) ;; *) exit 0 ;; esac
   [ -n "$sum" ] || { echo "this copy pins no checksum; install by hand: $url" >&2; exit 1; }
@@ -186,5 +186,5 @@ if [ -t 0 ] && [ -t 1 ]; then
   curl -fsSL "$url" -o "$tmp" || { rm -f "$tmp"; echo "could not download $url" >&2; exit 1; }
   got=$( (sha256sum "$tmp" 2>/dev/null || shasum -a 256 "$tmp") | cut -d' ' -f1)
   [ "$got" = "$sum" ] || { rm -f "$tmp"; echo "install.sh checksum $got, want $sum: not installed" >&2; exit 1; }
-  OW_VERSION=v1.0.0-alpha.23 bash "$tmp"; rm -f "$tmp"
+  OW_VERSION=v1.0.0-alpha.24 bash "$tmp"; rm -f "$tmp"
 fi
