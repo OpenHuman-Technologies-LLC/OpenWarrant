@@ -194,6 +194,35 @@ fn a_release_tag_is_refused_until_every_item_is_done_and_every_check_passes() {
     // The same tree again: the passes are reused, nothing reruns.
     let out = ok(&r.git(&["tag", "v1.0.1"]));
     assert!(out.contains("passed on this tree before"), "{out}");
+    assert!(!out.contains("FAILed on this tree before"), "{out}");
+}
+
+#[test]
+fn a_pass_after_a_fail_on_the_same_tree_says_so() {
+    // Argos 0.8 trial 9 round 2: refused on a tree, then passed on the same
+    // tree under another environment. The tag is made; the pass says so.
+    let r = repo(None);
+    let (_, path) = handoff(&r);
+    let t = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, t.replace("test -f wave.txt", "test -f .git/ready")).unwrap();
+    mark_done(&path);
+    r.write("greet.txt", "hi\n");
+    r.commit("done, with a check outside the tree");
+    let out = no(&r.git(&["tag", "-a", "v1.0.0", "-m", "release"]));
+    assert!(out.contains("FAIL  test -f .git/ready"), "{out}");
+    std::fs::write(r.dir.join(".git/ready"), "").unwrap();
+    let out = ok(&r.git(&["tag", "-a", "v1.0.0", "-m", "release"]));
+    assert!(
+        out.contains("PASS  test -f .git/ready") && out.contains("(FAILed on this tree before)"),
+        "{out}"
+    );
+    assert!(!out.contains("greet.txt  0s  (FAILed"), "{out}");
+    let pass = std::fs::read_dir(r.dir.join(".git/ow/pass"))
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .find(|p| p.starts_with("test -f .git/ready\n"))
+        .unwrap();
+    assert!(pass.ends_with("after a FAIL on this tree\n"), "{pass}");
 }
 
 #[test]

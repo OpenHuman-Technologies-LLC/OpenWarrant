@@ -26,6 +26,11 @@ Notable changes to OpenWarrant. Format loosely follows
   `[s](docs/s.md)` in `work/` is `work/docs/s.md`. When the path is there from the root, `war check` now says
   that and how to write it, not only "no such file". The writer that met the bare message spent a third of its
   run probing the checker.
+- **A pass after a FAIL on the same tree says so.** The release hook keeps a FAIL by command and tree
+  (`.git/ow/fail/`). A later PASS of that command on that tree prints `(FAILed on this tree before)`, and its pass
+  file records it. The tag is still made, because judging a flaky check is not the hook's job, but "every check
+  passed" now shows when the result rested on more than the tree. In trial 9 round 2, a check failed on a tree and
+  then passed on the same tree under `env -u WAYLAND_DISPLAY`.
 
 ## [1.0.0-alpha.23] — 2026-12-27
 
