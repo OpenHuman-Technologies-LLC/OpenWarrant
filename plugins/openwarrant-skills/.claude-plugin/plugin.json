@@ -1,7 +1,7 @@
 {
   "name": "openwarrant-skills",
   "displayName": "OpenWarrant skills",
-  "version": "1.0.0-alpha.23",
+  "version": "1.0.0-alpha.24",
   "description": "Optional: Matt Pocock's grilling, grill-me and code-review unchanged, plus /war-grill, /war-review and war-handoff (how a handoff file is laid out).",
   "author": {
     "name": "OpenWarrant"
