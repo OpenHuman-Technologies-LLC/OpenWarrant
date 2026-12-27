@@ -6,7 +6,11 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
-The lean cut (alpha.23; `docs/design/lean-cut.md`, `docs/releases/alpha23.md`): war leaves the implementer's loop.
+## [1.0.0-alpha.23] — 2026-12-27
+
+alpha.23 takes war out of the implementer's loop (the lean cut; `docs/design/lean-cut.md`, `docs/releases/alpha23.md`).
+Argos 0.8 trial 8 measured why war lost to a plain handoff: every agent step re-sends the whole session, and war's
+own steps, run by the implementer, cost 13–17M tokens a round. A handoff is now one file, and the release tag is its gate.
 
 ### Added
 
