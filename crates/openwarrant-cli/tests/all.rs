@@ -58,6 +58,8 @@ mod gate_tree_reads;
 mod inbox_classify;
 #[path = "inbox_cli.rs"]
 mod inbox_cli;
+#[path = "init_verify_cli.rs"]
+mod init_verify_cli;
 #[path = "json_envelope.rs"]
 mod json_envelope;
 #[path = "live_updates_cli.rs"]

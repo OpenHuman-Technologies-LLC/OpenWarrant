@@ -66,8 +66,8 @@ pub const DIFF_CAP: usize = 48 * 1024;
 pub const REASON_CAP: usize = 600;
 /// Set in the verifier's environment: the writing verbs refuse under it.
 pub const MARK: &str = "OPENWARRANT_VERIFIER";
-/// `OPENWARRANT_VERIFY_DETECT=off` writes no default `[verify]` (plants and
-/// tests, which must never reach a model).
+/// `OPENWARRANT_VERIFY_DETECT=off`: [`detect`] finds no harness, so `war init
+/// --verify` refuses (plants and tests, which must never reach a model).
 pub const DETECT_OFF: &str = "OPENWARRANT_VERIFY_DETECT";
 /// Stdout kept from the verifier: far more than a verdict needs.
 const STDOUT_CAP: usize = 1024 * 1024;

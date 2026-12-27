@@ -6,6 +6,14 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The blind verifier is opt-in.** Plain `war init` and `war upgrade` no longer write a `[verify]` table when a
+  harness CLI is on PATH: the default verifier is an agent that runs commands unprompted (for Claude Code, Bash with
+  `--permission-mode dontAsk`). `war init --verify` writes it, into a new or an existing configuration, and refuses
+  with `init.no-harness`, writing nothing, when no harness is on PATH. Unconfigured, an agent claim stays UNKNOWN with
+  `no verifier: set [verify] argv in openwarrant.toml`, as before.
+
 ## [1.0.0-alpha.23] — 2026-12-27
 
 alpha.23 takes war out of the implementer's loop (the lean cut; `docs/design/lean-cut.md`, `docs/releases/alpha23.md`).
