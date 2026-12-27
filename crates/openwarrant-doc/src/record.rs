@@ -310,25 +310,51 @@ pub fn after_blocker(git: &Git, after: &[&str]) -> Result<Option<Blocker>, Refus
 
 /// Reused PASS results keyed by (command, tree), local under the common git
 /// dir (§8.4). A record write changes no tree, so it stales nothing; a
-/// source change does.
+/// source change does. A FAIL is kept beside them (`fail/`), so a PASS of
+/// the same command on the same tree says the result rests on more than the
+/// tree (Argos 0.8 trial 9 round 2: refused, then passed under another
+/// environment on the same tree).
 pub struct PassCache {
     dir: PathBuf,
+    fails: PathBuf,
 }
 
 impl PassCache {
     pub fn open(git: &Git) -> Result<PassCache, Refusal> {
         Ok(PassCache {
             dir: git.local_dir("pass")?,
+            fails: git.local_dir("fail")?,
         })
     }
-    fn path(&self, cmd: &str, tree: &str) -> PathBuf {
-        let key = Sha256::digest(format!("{cmd}\0{tree}"));
-        self.dir.join(hex(&key))
+    fn key(cmd: &str, tree: &str) -> String {
+        hex(&Sha256::digest(format!("{cmd}\0{tree}")))
     }
     pub fn hit(&self, cmd: &str, tree: &str) -> bool {
-        self.path(cmd, tree).exists()
+        self.dir.join(Self::key(cmd, tree)).exists()
     }
-    pub fn store(&self, cmd: &str, tree: &str) {
-        let _ = std::fs::write(self.path(cmd, tree), format!("{cmd}\n{tree}\n"));
+    /// Keep a PASS; the note a report adds to it: empty, or that this
+    /// command FAILed on this tree before.
+    pub fn store(&self, cmd: &str, tree: &str) -> &'static str {
+        let again = self.fails.join(Self::key(cmd, tree)).exists();
+        let after = if again {
+            "after a FAIL on this tree\n"
+        } else {
+            ""
+        };
+        let _ = std::fs::write(
+            self.dir.join(Self::key(cmd, tree)),
+            format!("{cmd}\n{tree}\n{after}"),
+        );
+        if again {
+            "  (FAILed on this tree before)"
+        } else {
+            ""
+        }
+    }
+    pub fn fail(&self, cmd: &str, tree: &str) {
+        let _ = std::fs::write(
+            self.fails.join(Self::key(cmd, tree)),
+            format!("{cmd}\n{tree}\n"),
+        );
     }
 }

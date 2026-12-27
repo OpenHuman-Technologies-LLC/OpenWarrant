@@ -472,11 +472,12 @@ fn verdict(
         let t = Instant::now();
         say(&match crate::eval::sh(c, &repo.root, None, None) {
             Ok((true, _)) => {
-                cache.store(c, &tree);
-                format!("PASS  {c}  {}s", t.elapsed().as_secs())
+                let again = cache.store(c, &tree);
+                format!("PASS  {c}  {}s{again}", t.elapsed().as_secs())
             }
             Ok((false, out)) => {
                 failed += 1;
+                cache.fail(c, &tree);
                 let mut tail: Vec<&str> = out.lines().rev().take(12).collect();
                 tail.reverse();
                 let mut line = format!("FAIL  {c}  {}s", t.elapsed().as_secs());
