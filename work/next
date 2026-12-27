@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# OpenWarrant 1.0.0-alpha.22: the next work item, whole, with no install (sh, git, awk).
+# OpenWarrant 1.0.0-alpha.23: the next work item, whole, with no install (sh, git, awk).
 #   sh work/next           objectives, the spec index, open items, then the next item
 #   sh work/next --full    every spec/*.md whole instead of the index
 #                          (always, when openwarrant.toml says [next] full = true)
@@ -136,7 +136,6 @@ if [ -d spec ]; then
     echo
   fi
 fi
-if [ -n "${OW_ACCEPT:-}" ]; then echo "$OW_ACCEPT"; echo; fi
 
 next= open= yours=
 nl='
@@ -152,7 +151,7 @@ while IFS=$us read -r f id title kind after claimed; do
   [ "$kind" = objective ] && continue
   [ "$f" = "$next" ] && continue
   note= by=$(holder "$id") on=$(blocker "$after")
-  if [ -n "$claimed" ]; then note=" [claimed done: war done $id checks and closes it]"
+  if [ -n "$claimed" ]; then note=" [claimed done]"
   elif [ -n "$by" ]; then note=" [taken by $by]"
   elif [ -n "$on" ]; then note=" [after $on]"
   elif [ -z "$next" ]; then next=$f; continue
@@ -166,7 +165,6 @@ if [ -n "$open" ]; then printf 'Open:\n%s\n' "$open"; fi
 if [ -n "$next" ]; then
   line=$(printf '%s\n' "$all" | awk -v FS="$us" -v f="$next" '$1 == f { print $2 " " $3 }')
   if [ -n "$yours" ]; then echo "Yours: $line ($next)"
-  elif [ -n "${OW_VIA_WAR:-}" ]; then echo "Next: $line ($next); take it: war take ${line%% *}"
   else echo "Next: $line ($next)"; fi
   echo; task "$next"
 elif [ -z "$all" ]; then
@@ -176,13 +174,11 @@ else
 fi
 
 [ -n "${OW_VIA_WAR:-}" ] && exit 0
-echo
-echo "This list cannot see who has taken what (war next can). Record progress under the item's ## Progress; without war, finish with a line: - done at <commit>"
 command -v war >/dev/null 2>&1 && exit 0
-url=https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/releases/download/v1.0.0-alpha.22/install.sh
+url=https://github.com/OpenHuman-Technologies-LLC/OpenWarrant/releases/download/v1.0.0-alpha.23/install.sh
 sum=f6a74f793ec78a0d64e53b8ea67e0cb4e804dc6186e144ee1e9b9f9d1d86812e
 if [ -t 0 ] && [ -t 1 ]; then
-  printf 'war v1.0.0-alpha.22 is not installed (optional; these files are all the work needs). Install it now? [y/N] '
+  printf 'war v1.0.0-alpha.23 is not installed (optional; these files are all the work needs). Install it now? [y/N] '
   read -r yes || yes=
   case $yes in y | Y | yes) ;; *) exit 0 ;; esac
   [ -n "$sum" ] || { echo "this copy pins no checksum; install by hand: $url" >&2; exit 1; }
@@ -190,7 +186,5 @@ if [ -t 0 ] && [ -t 1 ]; then
   curl -fsSL "$url" -o "$tmp" || { rm -f "$tmp"; echo "could not download $url" >&2; exit 1; }
   got=$( (sha256sum "$tmp" 2>/dev/null || shasum -a 256 "$tmp") | cut -d' ' -f1)
   [ "$got" = "$sum" ] || { rm -f "$tmp"; echo "install.sh checksum $got, want $sum: not installed" >&2; exit 1; }
-  OW_VERSION=v1.0.0-alpha.22 bash "$tmp"; rm -f "$tmp"
-else
-  echo "Optional, to add takes and checks: curl -fsSLo /tmp/war-install.sh $url && echo '$sum  /tmp/war-install.sh' | sha256sum -c - && OW_VERSION=v1.0.0-alpha.22 bash /tmp/war-install.sh"
+  OW_VERSION=v1.0.0-alpha.23 bash "$tmp"; rm -f "$tmp"
 fi

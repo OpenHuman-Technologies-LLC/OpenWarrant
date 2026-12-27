@@ -38,6 +38,10 @@ From the work on alpha.23 before the cut:
 - Replies during work lost their notes, meters and `war take` hints.
 - The skeleton has no onboarding lines.
 
+Fixed (Argos 0.8 trial 8, PR #573):
+- A killed acceptance observation no longer leaves git's `index.lock` behind and stops every observation after it.
+- A failed observation is reported as UNKNOWN with the last line it wrote, never left as "observing".
+
 Compatibility:
 - **Format 2.0** gains §3.4, handoffs (a `kind` with a rule; `[done]` optional in one), and an informative `[release]` row in §11. Documents without numbered items read as before.
 - **The record** gains result keys `repo.run[<i>]`.
