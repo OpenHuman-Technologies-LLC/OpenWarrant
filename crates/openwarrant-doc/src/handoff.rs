@@ -104,11 +104,8 @@ fn says_done(l: &str) -> bool {
 /// counts (Argos 0.8 trial 9 round 3: a `## Progress` ended item 1, and the
 /// implementer spent 36 steps finding out why its `- done` did not count).
 fn progress(l: &str) -> bool {
-    l.strip_prefix("## ").is_some_and(|t| {
-        t.trim()
-            .trim_end_matches(':')
-            .eq_ignore_ascii_case("progress")
-    })
+    let t = l.strip_prefix("## ").unwrap_or_default().trim();
+    t.trim_end_matches(':').eq_ignore_ascii_case("progress")
 }
 
 /// `check: cmd` (or `- check: cmd`): Some(cmd), empty when nothing follows.

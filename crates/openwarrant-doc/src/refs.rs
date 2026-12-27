@@ -301,13 +301,9 @@ impl Resolver<'_> {
             // viewer reads it. Say so when the path is there from the root:
             // a writer who only sees "no such file" probes the checker
             // instead (Argos 0.8 trial 9 round 3: a third of a writer's run).
-            let from_root = from == From::Dir
+            let rooted = from == From::Dir
                 && inside(self.root, self.root, &path).is_some_and(|p| p.exists());
-            return if from_root {
-                Some(ROOTED)
-            } else {
-                (!elsewhere).then_some("no such file")
-            };
+            return (!elsewhere).then_some(if rooted { ROOTED } else { "no such file" });
         };
         match want {
             Want::Exists => None,
