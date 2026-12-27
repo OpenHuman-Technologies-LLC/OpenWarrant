@@ -99,6 +99,15 @@ fn says_done(l: &str) -> bool {
     })
 }
 
+/// `## Progress`: a ticket's section, which an implementer used to tickets
+/// also writes under a handoff's item. It stays in the item, so its `- done`
+/// counts (Argos 0.8 trial 9 round 3: a `## Progress` ended item 1, and the
+/// implementer spent 36 steps finding out why its `- done` did not count).
+fn progress(l: &str) -> bool {
+    let t = l.strip_prefix("## ").unwrap_or_default().trim();
+    t.trim_end_matches(':').eq_ignore_ascii_case("progress")
+}
+
 /// `check: cmd` (or `- check: cmd`): Some(cmd), empty when nothing follows.
 fn check(l: &str) -> Option<&str> {
     let l = l.trim_start();
@@ -130,7 +139,7 @@ pub fn items(body: &str) -> Vec<Item<'_>> {
                 done: false,
             });
             open = true;
-        } else if !fence && (l.starts_with("## ") || l.starts_with("# ")) {
+        } else if !fence && (l.starts_with("## ") || l.starts_with("# ")) && !progress(l) {
             open = false;
         }
         let Some(item) = out.last_mut().filter(|_| open) else {
@@ -520,6 +529,22 @@ mod tests {
         assert_eq!((items[1].n, items[1].done, items[1].empty), (2, false, 1));
         assert_eq!(items[1].checks, ["cargo test url", "cargo test bar"]);
         assert!(items[1].text.contains("## 3. not a heading"));
+    }
+
+    #[test]
+    fn a_progress_heading_stays_in_its_item_and_any_other_heading_ends_it() {
+        let body = "## 1. Tabs\ncheck: cargo test tabs\n\n## Progress\n- done\n\n\
+                    ## 2. URL bar\ncheck: cargo test url\n\n## Notes\n- done is not here\n\n\
+                    ## 3. Copy\ncheck: cargo test copy\n## progress:\n- done at 3f2c1ab\n";
+        let got = items(body);
+        let done: Vec<(u32, bool)> = got.iter().map(|i| (i.n, i.done)).collect();
+        assert_eq!(done, [(1, true), (2, false), (3, true)]);
+        // A `## Progress` before any item belongs to none.
+        assert!(
+            items("## Progress\n- done\n\n## 1. Tabs\ncheck: x\n")
+                .iter()
+                .all(|i| !i.done)
+        );
     }
 
     #[test]
