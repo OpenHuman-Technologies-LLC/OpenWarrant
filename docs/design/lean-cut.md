@@ -66,7 +66,7 @@ A document without `## N.` items is a single item, as today. Existing documents 
 1. The tagged commit must be `HEAD` and the tree clean. Otherwise it refuses and says why: checks run on what is tagged, not on uncommitted edits.
 2. Every open handoff's items must all be done. A release over unfinished items is the false completion the trials count.
 3. It runs `[done] run`, then each item's checks, in the work tree, one line per check (`PASS`/`FAIL`, time, a failure's last lines).
-4. A pass is recorded under `.git/ow/checks/<tree>/<command hash>`. A retry skips what already passed on that tree, so a tag interrupted by a harness timeout continues where it stopped, without polling.
+4. A pass is recorded as `.git/ow/pass/<sha256 of the command and the tree>`, a file holding the command and the tree. A retry skips what already passed on that tree, so a tag interrupted by a harness timeout continues where it stopped, without polling.
 5. On any failure it exits non-zero, and git aborts the tag.
 
 Humans can still bypass it (`git -c core.hooksPath=/dev/null tag`), deliberately. `war check` reports a release tag with no recorded pass on its tree, so a bypass is visible afterwards.
