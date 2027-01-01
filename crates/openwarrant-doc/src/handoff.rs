@@ -614,7 +614,9 @@ mod tests {
             "**Read**",
             "**Decisions**",
             "**Traps**",
+            "**Not checked here**",
             "war check --baseline",
+            "named by the scope's own number",
         ] {
             assert!(body.contains(asked), "{asked}: {body}");
         }

@@ -69,9 +69,10 @@ So `war new --handoff` now writes a contract template (`crates/openwarrant-doc/s
 - **Read**: the exact regions to read and the interfaces to use;
 - **Decisions**: choices that are costly to reverse, with reasons;
 - **Traps**: what fails before any work, and what was ruled out;
+- **Not checked here**: each of the scope's acceptance checks that no `check:` can run on the machine, with the path from the input to the effect in the running program;
 - one item with the scope's checks when the work fits one session, and otherwise one handoff per fresh session, each with its own checks and the interfaces it leaves.
 
-The template asks for nothing the scope does not: no branches, worktrees, reports or re-runs, because the release tag runs every check. It gives no numbered steps, and at least one check drives the built program the way a user would. The reading line tells the implementer to work in one pass: write each unit whole, then run the checks together.
+The template asks for nothing the scope does not: no branches, worktrees, reports or re-runs, because the release tag runs every check. It gives no numbered steps. Each of the scope's acceptance checks sits under the item that settles it, by the scope's own number. Where a behaviour shows only in the built program, a check drives it the way a user would and observes that behaviour. A check that only shows the program starts does not count; the behaviour goes under **Not checked here**. The first pilot (Argos 0.8, 2027-01-01) used 83 implementer steps against trial 10's war mean of 142. But its one live check only showed the window opening, and the judge failed five behaviours that only the running window shows. Trial 10's handoffs had covered those with per-check items and a live-wiring item. The reading line tells the implementer to work in one pass: write each unit whole, then run the checks together.
 
 `war check --baseline` runs every check once on the untouched tree and keeps each result under `.git/ow/baseline/`. A check the work should make pass ought to FAIL there. A check that should stay green and FAILs there is a trap for the handoff to name. At the release tag, a FAIL says how the same command ended before the work. A baseline is never reused as a PASS (FORMAT-2.0 §8.4).
 
