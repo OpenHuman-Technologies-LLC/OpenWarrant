@@ -5,10 +5,18 @@
 //! `- done` line written in its last commit.
 //!
 //! Nothing here asks the implementer for a step, because every agent step
-//! re-sends its whole context. `war brief` prints the current item for a human,
-//! or for an agent that is lost. `war check` lints the file. Git's
+//! re-sends its whole context. The template (`handoff/template.md`) asks the
+//! writer for a contract, not a procedure: the checks, the regions to read,
+//! the costly decisions and the traps, and nothing the scope does not ask
+//! (Argos 0.8: every handoff of trials 9 and 10 added a gate ritual that cost
+//! the implementer 12-14M tokens at the end; `audit/WASTE.md`). `war brief`
+//! prints the current item. `war check` lints the file, and `war check
+//! --baseline` runs its checks once before any work ([`baseline`]). Git's
 //! `reference-transaction` hook ([`gate`]) runs the checks when a release tag
 //! is made, and refuses the tag while one fails.
+
+mod baseline;
+pub use baseline::run as baseline;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -26,28 +34,19 @@ pub const KIND: &str = "handoff";
 /// to go on; a strong one can skip it.
 pub fn read_line(rel: &str) -> String {
     format!(
-        "Read: `grep -n '^## ' {rel}` lists the items in order; \
-         `sed -n '/^## 2\\./,/^## [0-9]/p' {rel}` prints item 2. \
-         An item is finished by a `- done` line under it, in its last commit. \
-         The release tag runs every `check:` and is refused while one fails."
+        "Read: this file once, whole (`grep -n '^## ' {rel}` lists its items). \
+         Work in one pass: read what it points to, write each unit whole, then run \
+         the checks together, with quiet output. An item is finished by a `- done` \
+         line under it, in its last commit. The release tag runs every `check:` and \
+         is refused while one fails, so nothing else needs re-running or reporting \
+         unless the scope asks."
     )
 }
 
-/// The body `war new --handoff` writes: a template, which `war check` refuses
-/// until its item has a check.
+/// The body `war new --handoff` writes: the template, which `war check`
+/// refuses until its item has a check.
 pub fn skeleton(rel: &str) -> String {
-    format!(
-        "{}\n\n\
-         What is true when every item is done, and what you learned planning it: \
-         where things are, what to reuse, what was ruled out, and decisions with \
-         reasons. Link spec sections (`spec/<area>.md#<heading>`) instead of \
-         pasting them.\n\n\
-         ## 1. The first item\n\n\
-         Where:\n\
-         check:\n\
-         Out of scope:\n",
-        read_line(rel)
-    )
+    include_str!("handoff/template.md").replace("{read}", &read_line(rel))
 }
 
 pub fn is_handoff(doc: &Doc) -> bool {
@@ -305,6 +304,22 @@ fn runs(repo: &Repo, doc: &Doc) -> Vec<String> {
     out
 }
 
+/// Every command the gate runs for `docs`, in order, once each: each
+/// document's `[done] run` (the repository's first), then its items' checks.
+fn commands(repo: &Repo, docs: &[&Open]) -> Vec<String> {
+    let mut cmds: Vec<String> = vec![];
+    for o in docs {
+        let checks = items(&o.doc.body)
+            .into_iter()
+            .flat_map(|i| i.checks)
+            .map(str::to_owned);
+        cmds.extend(runs(repo, &o.doc).into_iter().chain(checks));
+    }
+    let mut seen = std::collections::HashSet::new();
+    cmds.retain(|c| seen.insert(c.clone()));
+    cmds
+}
+
 /// The tag patterns `[release] tags` names: `v*` when unset, none when `[]`.
 fn patterns(repo: &Repo) -> Vec<String> {
     match repo.config.get("release").and_then(|r| r.get("tags")) {
@@ -442,21 +457,13 @@ fn verdict(
     docs: &[&Open],
     say: &mut dyn FnMut(&str),
 ) -> Result<Result<String, (&'static str, String)>, Refusal> {
-    let (mut cmds, mut open): (Vec<String>, Vec<String>) = (vec![], vec![]);
+    let mut open: Vec<String> = vec![];
     for o in docs {
-        let items = items(&o.doc.body);
-        for it in items.iter().filter(|i| !i.done) {
+        for it in items(&o.doc.body).iter().filter(|i| !i.done) {
             open.push(format!("{} item {} ({})", o.rel, it.n, it.title));
         }
-        let checks = items
-            .iter()
-            .flat_map(|i| i.checks.iter().map(|c| (*c).to_owned()));
-        for c in runs(repo, &o.doc).into_iter().chain(checks) {
-            if !cmds.contains(&c) {
-                cmds.push(c);
-            }
-        }
     }
+    let cmds = commands(repo, docs);
     if !open.is_empty() {
         let why = format!("no `- done` line under {}", open.join(", "));
         return Ok(Err(("tag.unfinished", why)));
@@ -480,7 +487,8 @@ fn verdict(
                 cache.fail(c, &tree);
                 let mut tail: Vec<&str> = out.lines().rev().take(12).collect();
                 tail.reverse();
-                let mut line = format!("FAIL  {c}  {}s", t.elapsed().as_secs());
+                let note = baseline::note(repo, c);
+                let mut line = format!("FAIL  {c}  {}s{note}", t.elapsed().as_secs());
                 for l in tail.iter().filter(|l| !l.trim().is_empty()) {
                     let _ = write!(line, "\n      {l}");
                 }
@@ -595,6 +603,30 @@ mod tests {
             .map(|r| r.code)
             .collect();
         assert_eq!(rules, ["handoff.empty-check", "handoff.no-check"]);
+    }
+
+    #[test]
+    fn the_template_asks_for_a_contract_and_starts_with_the_reading_line() {
+        let body = skeleton("work/h.md");
+        assert!(body.starts_with("Read: this file once, whole (`grep -n '^## ' work/h.md`"));
+        assert!(!body.contains("{read}"), "{body}");
+        for asked in [
+            "**Read**",
+            "**Decisions**",
+            "**Traps**",
+            "war check --baseline",
+        ] {
+            assert!(body.contains(asked), "{asked}: {body}");
+        }
+        assert!(
+            body.contains("Ask for nothing the scope does not"),
+            "{body}"
+        );
+        assert_eq!(
+            items(&body).len(),
+            1,
+            "one item when the work fits one session"
+        );
     }
 
     #[test]

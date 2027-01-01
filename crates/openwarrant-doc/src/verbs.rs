@@ -274,7 +274,9 @@ fn new_inner(repo: &Repo, a: &NewArgs, me: &Session) -> Result<Reply, Refusal> {
     record::append(&repo.git, &id, &created)?;
     if open {
         let mut text = format!("{id} open");
-        if crate::run::fresh(repo, me) {
+        if a.handoff {
+            text = format!("{text}: committed {rel}; `war check` says what it lacks");
+        } else if crate::run::fresh(repo, me) {
             let _ = write!(
                 text,
                 ": `war run {id}` works it in a fresh session given only this document"

@@ -6,6 +6,32 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+### Changed (Argos 0.8 trials 9 and 10, `audit/WASTE.md`)
+
+- **`war new --handoff` writes a contract, not a procedure.** The template asks for the checks, the exact regions
+  to read, the costly decisions and the traps. It asks for nothing the scope does not: no branches, worktrees,
+  reports or re-runs, because the release tag runs every check. It gives no numbered steps, uses one item when the
+  work fits one session, and splits bigger work into one handoff per fresh session. Every handoff in the trials was
+  a 10–34-item procedure with a gate ritual copied from earlier releases. That ritual cost the implementer 12–14M
+  tokens at peak context, and solo, with no handoff, used 19M in all.
+- **The reading line says how to work:** in one pass, writing each unit whole, then running the checks together.
+- **`war new --handoff` says it committed the template and where.** A writer that saw only `WAR-9YBT open`
+  spent six steps checking whether `work/` was git-ignored.
+
+### Added
+
+- **`war check --baseline`** runs every check of the open handoffs once on the untouched tree. A check that should
+  stay green and fails there is a trap to name in the handoff. Each result is kept under `.git/ow/baseline/`, and at
+  the release tag a FAIL says how the same command ended before the work. A baseline is never reused as a PASS. In
+  trial 10 round 1, the base's live-window test failed under the desktop's display, and the implementer spent 12
+  steps proving the failure was not its own.
+
+### Fixed
+
+- **An open handoff may name the files its work will create.** `war check` no longer calls them stale
+  (`no such file`); the same path named outside a handoff still is. The trial 10 writer wrote two probe files to
+  learn how to mention new files.
+
 ## [1.0.0-alpha.24] — 2026-12-27
 
 alpha.24 fixes what Argos 0.8 trial 9 measured on alpha.23 (`docs/releases/alpha24.md`). The war handoff tied a

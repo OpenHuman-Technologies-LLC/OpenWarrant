@@ -54,6 +54,13 @@ budget = 118
 # gate git's reference-transaction hook runs; its own module so verbs keeps its budget
 budget = 440
 
+# new 2027-01-01: `war check --baseline` (alpha.25, owner decision 2027-01-01):
+# every check of the open handoffs run once before any work, each result kept,
+# and the release gate's note beside a FAIL (audit/WASTE.md, cause 3); its own
+# module, so handoff.rs keeps its budget
+["crates/openwarrant-doc/src/handoff/baseline.rs"]
+budget = 70
+
 ["crates/openwarrant-doc/src/capture.rs"]
 budget = 450
 

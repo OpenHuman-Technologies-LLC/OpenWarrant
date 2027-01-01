@@ -27,6 +27,7 @@
 //! as `-`, a repeated heading `-1`, `-2`, …). A heading on a file that is
 //! not markdown is not checked.
 
+use crate::handoff::is_handoff;
 use crate::verbs::Reply;
 use crate::work::Repo;
 use crate::{Doc, Refusal, path_in, str_list, valid_id};
@@ -434,7 +435,7 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
             if let Err(r) = o.doc.validate(true) {
                 problems.push(format!("{}: {}: {}", o.rel, r.code, r.detail));
             }
-            if crate::handoff::is_handoff(&o.doc) {
+            if is_handoff(&o.doc) {
                 let text = std::fs::read_to_string(repo.root.join(&o.rel)).unwrap_or_default();
                 for r in crate::handoff::lint(&o.rel, &text, &o.doc) {
                     problems.push(format!("{}: {}", r.code, r.detail));
@@ -449,7 +450,7 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
                 ));
             }
         }
-        let (stale_refs, count, left) = if refs {
+        let (mut stale_refs, count, left) = if refs {
             let here: Vec<&str> = open
                 .iter()
                 .filter(|o| o.here && !o.foreign)
@@ -460,6 +461,9 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
         } else {
             (vec![], 0, 0)
         };
+        // An open handoff names the files its work will create (Argos 0.8 trial 10).
+        let hands = |f: &str| open.iter().any(|o| o.rel == f && is_handoff(&o.doc));
+        stale_refs.retain(|s| s.why != "no such file" || !hands(&s.file));
         if problems.is_empty() && stale_refs.is_empty() {
             let what = match (refs, left) {
                 (false, _) => String::new(),
@@ -494,15 +498,13 @@ pub fn check(repo: &Repo, refs: bool, more: Option<More>) -> Reply {
             if problems.is_empty() {
                 rule = "check.stale-refs";
             }
-            let files = {
-                let mut f: Vec<&str> = stale_refs.iter().map(|s| s.file.as_str()).collect();
-                f.dedup();
-                f.len()
-            };
+            let mut files: Vec<&str> = stale_refs.iter().map(|s| s.file.as_str()).collect();
+            files.dedup();
             let _ = writeln!(
                 text,
-                "check.stale-refs: {} stale reference(s) in {files} file(s); full list: {shown}",
-                stale_refs.len()
+                "check.stale-refs: {} stale reference(s) in {} file(s); full list: {shown}",
+                stale_refs.len(),
+                files.len()
             );
             for s in stale_refs.iter().take(SHOWN) {
                 let _ = writeln!(text, "  {}:{} {} ({})", s.file, s.line, s.target, s.why);
