@@ -1,6 +1,8 @@
 {read}
 
-The objective in one sentence, linking the scope (`docs/<scope>.md#<heading>`) instead of restating it. Replace the rest of this paragraph and the next: they are for the writer. The implementer re-reads this whole file on every step, so every line costs it once per step. Write only what saves it work:
+The objective in one sentence, linking the scope (`docs/<scope>.md#<heading>`) instead of restating it.
+
+Everything from here to `## 1.` is for the writer: replace it with the handoff. The implementer re-reads this whole file on every step, so every line costs it once per step. Write only what saves it work:
 
 - **Read**: the exact regions the work touches (`path:120-180`) and the interfaces to use, so it reads those and nothing else.
 - **Decisions**: choices that are costly to reverse, one line each, with the reason.
