@@ -15,7 +15,10 @@ Notable changes to OpenWarrant. Format loosely follows
   work fits one session, and splits bigger work into one handoff per fresh session. Every handoff in the trials was
   a 10–34-item procedure with a gate ritual copied from earlier releases. That ritual cost the implementer 12–14M
   tokens at peak context, and solo, with no handoff, used 19M in all.
-- **The reading line says how to work:** in one pass, writing each unit whole, then running the checks together.
+- **The reading line says how to work:** read only the line ranges the handoff names, not the files around them,
+  and each reference under Not checked here before writing that path; write each unit whole, then run the checks
+  together. In the second alpha.25 pilot the implementer read every named file whole. Those reads were half its
+  cost, because each later step re-reads them.
 - **`war new --handoff` says it committed the template and where.** A writer that saw only `WAR-9YBT open`
   spent six steps checking whether `work/` was git-ignored.
 

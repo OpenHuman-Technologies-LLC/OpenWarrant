@@ -35,11 +35,12 @@ pub const KIND: &str = "handoff";
 pub fn read_line(rel: &str) -> String {
     format!(
         "Read: this file once, whole (`grep -n '^## ' {rel}` lists its items). \
-         Work in one pass: read what it points to, write each unit whole, then run \
-         the checks together, with quiet output. An item is finished by a `- done` \
-         line under it, in its last commit. The release tag runs every `check:` and \
-         is refused while one fails, so nothing else needs re-running or reporting \
-         unless the scope asks."
+         Then read only the line ranges it names, not the files around them, and \
+         each reference under Not checked here before writing that path. Write each \
+         unit whole, then run the checks together, quietly. An item is finished by \
+         a `- done` line under it, in its last commit. The release tag runs every \
+         `check:` and is refused while one fails, so nothing else needs re-running \
+         or reporting unless the scope asks."
     )
 }
 
