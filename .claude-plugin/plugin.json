@@ -1,7 +1,7 @@
 {
   "name": "openwarrant",
   "displayName": "OpenWarrant",
-  "version": "1.0.0-alpha.24",
+  "version": "1.0.0-alpha.25",
   "description": "OpenWarrant 2.0, all optional: /war puts the current handoff item back in front of an agent that lost its place (war brief), and a session-start hook shows the work document a session holds (silent when it holds none). Ordinary coding needs none of it; the MCP server is opt-in (war init --agents).",
   "author": {
     "name": "OpenWarrant"
