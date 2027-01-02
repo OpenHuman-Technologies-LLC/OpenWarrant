@@ -6,11 +6,18 @@ Notable changes to OpenWarrant. Format loosely follows
 
 ## [Unreleased]
 
+## [1.0.0-alpha.25] — 2027-01-01
+
+alpha.25 makes a handoff a contract, not a procedure (`docs/releases/alpha25.md`). Argos 0.8 trial 10 tied in both
+pairs: every handoff was a 10–34-item procedure ending in a gate ritual copied from earlier releases, and the
+handoff arms took 126–205 steps against solo's 70–113. Three pilots on trial 10's frozen source shaped the template;
+the third kept a step cut and failed no scope check.
+
 ### Changed (Argos 0.8 trials 9 and 10, `audit/WASTE.md`)
 
 - **`war new --handoff` writes a contract, not a procedure.** The template asks for the checks, the exact regions
   to read, the costly decisions, the traps, and the scope's acceptance checks that no `check:` can run on the
-  machine, with the path each takes through the running program. It asks for nothing the scope does not: no branches, worktrees,
+  machine, with the path each takes through the running program and the working code to copy at each step. It asks for nothing the scope does not: no branches, worktrees,
   reports or re-runs, because the release tag runs every check. It gives no numbered steps, uses one item when the
   work fits one session, and splits bigger work into one handoff per fresh session. Every handoff in the trials was
   a 10–34-item procedure with a gate ritual copied from earlier releases. That ritual cost the implementer 12–14M
