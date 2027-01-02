@@ -236,6 +236,11 @@ enum Cmd {
         /// Skip the stale-reference check.
         #[arg(long)]
         no_refs: bool,
+        /// Run every check of the open handoffs once on this tree, before
+        /// any work, and keep each result: one that fails here and should stay
+        /// green is a trap to name in the handoff.
+        #[arg(long, conflicts_with = "no_refs")]
+        baseline: bool,
     },
     /// Refresh the generated blocks in committed markdown (runs their commands).
     #[command(hide = true)]
@@ -1001,7 +1006,13 @@ fn main2(args: Vec<OsString>, root: PathBuf) -> ExitCode {
         Cmd::Log { query, full } => ("log", exec(&root, &Verb::Log { query, full })),
         Cmd::Drop { id, why } => ("drop", exec(&root, &Verb::Drop { id, why })),
         Cmd::Run { id, wait } => ("run", exec(&root, &Verb::Run { id, wait })),
-        Cmd::Check { no_refs } => match Repo::open(&root) {
+        Cmd::Check { baseline: true, .. } => (
+            "check",
+            Repo::open(&root)
+                .and_then(|repo| openwarrant_doc::handoff::baseline(&repo))
+                .unwrap_or_else(verbs::refused),
+        ),
+        Cmd::Check { no_refs, .. } => match Repo::open(&root) {
             Ok(mut repo) => match crate::interop::f2::load(&root, repo.ns(), &repo.config) {
                 Ok(docs) => {
                     repo.imported = docs;

@@ -59,6 +59,23 @@ Out of scope: …
 
 A document without `## N.` items is a single item, as today. Existing documents keep working.
 
+### A contract, not a procedure (alpha.25)
+
+Argos 0.8 trials 9 and 10 measured what a handoff written to the first template cost (`audit/WASTE.md` in the trial records). Every handoff, war's and plain, was a numbered procedure of 10–34 items and 45–84 KB. Each ended in a gate ritual copied from the repository's earlier releases: a lane branch, a re-run of every check, and an acceptance table. The scope asked for none of it, and the ritual cost the implementer 12–14M tokens at peak context. The implementer took 2.3× solo's steps for about the same code read and written. The handoff saved no exploration (539K characters read before the first edit, against solo's 551K).
+
+So `war new --handoff` now writes a contract template (`crates/openwarrant-doc/src/handoff/template.md`):
+
+- the objective, linking the scope;
+- **Read**: the exact regions to read and the interfaces to use;
+- **Decisions**: choices that are costly to reverse, with reasons;
+- **Traps**: what fails before any work, and what was ruled out;
+- **Not checked here**: each of the scope's acceptance checks that no `check:` can run on the machine, with the path from the input to the effect in the running program, and for each step the working code to copy (`path:lines`), including which callback creates what. In the second pilot, the handoff traced the clipboard path and pointed at the toolkit's example. The implementer never opened it, and created the data device in a callback that never fires for the seat present at start-up. Copy then failed live in both checks, and no test could see it;
+- one item with the scope's checks when the work fits one session, and otherwise one handoff per fresh session, each with its own checks and the interfaces it leaves.
+
+The template asks for nothing the scope does not: no branches, worktrees, reports or re-runs, because the release tag runs every check. It gives no numbered steps. Each of the scope's acceptance checks sits under the item that settles it, by the scope's own number. Where a behaviour shows only in the built program, a check drives it the way a user would and observes that behaviour. A check that only shows the program starts does not count; the behaviour goes under **Not checked here**. The first pilot (Argos 0.8, 2027-01-01) used 83 implementer steps against trial 10's war mean of 142. But its one live check only showed the window opening, and the judge failed five behaviours that only the running window shows. Trial 10's handoffs had covered those with per-check items and a live-wiring item. The reading line tells the implementer to work in one pass: write each unit whole, then run the checks together.
+
+`war check --baseline` runs every check once on the untouched tree and keeps each result under `.git/ow/baseline/`. A check the work should make pass ought to FAIL there. A check that should stay green and FAILs there is a trap for the handoff to name. At the release tag, a FAIL says how the same command ended before the work. A baseline is never reused as a PASS (FORMAT-2.0 §8.4).
+
 ## The release gate (git hook)
 
 `war init` installs `.git/hooks/reference-transaction`, chaining any hook already there. In the `prepared` phase, for a new ref under `refs/tags/` that matches `[release] tags` (default `v*`):

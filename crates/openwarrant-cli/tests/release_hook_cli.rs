@@ -296,3 +296,68 @@ fn an_existing_hook_runs_first_and_can_still_refuse() {
     let out = no(&r.git(&["tag", "nightly-2"]));
     assert!(!r.tags().contains("nightly-2"), "{out}");
 }
+
+#[test]
+fn new_says_it_committed_the_template_and_a_handoff_may_name_files_to_create() {
+    let r = repo(None);
+    let out = ok(&r.war(&["new", "--handoff", "Ship a greeting"]));
+    assert!(out.contains("committed work/ship-a-greeting.md"), "{out}");
+    let r = repo(None);
+    let (_, path) = handoff(&r);
+    let t = std::fs::read_to_string(&path).unwrap();
+    // A path under a directory the repository has, so it is checked at all.
+    r.write("docs/a.md", "# a\n");
+    let named = t.replace("Where: greet.txt", "Where: `docs/greet.md`, new");
+    std::fs::write(&path, named).unwrap();
+    r.commit("a file the work will create");
+    let out = ok(&r.war(&["check"]));
+    assert!(out.starts_with("exit Some(0)\nok: "), "{out}");
+    // The same missing file named outside a handoff is still stale.
+    r.write("NOTES.md", "See `docs/greet.md`.\n");
+    r.commit("notes");
+    let out = no(&r.war(&["check"]));
+    assert!(
+        out.contains("NOTES.md:1 docs/greet.md (no such file)"),
+        "{out}"
+    );
+    assert!(!out.contains("ship-a-greeting.md:"), "{out}");
+}
+
+#[test]
+fn a_baseline_keeps_each_checks_result_and_the_gate_says_how_it_ended_before() {
+    // Argos 0.8 trial 10 round 1: a check that fails before any work, for a
+    // reason the work does not touch, cost the implementer 12 steps.
+    let r = repo(None);
+    let (_, path) = handoff(&r);
+    let t = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, t.replace("test -f wave.txt", "test -f README.md")).unwrap();
+    r.commit("a check that passes before the work");
+    let out = ok(&r.war(&["check", "--baseline"]));
+    assert!(out.contains("FAIL  test -f greet.txt"), "{out}");
+    assert!(out.contains("PASS  test -f README.md"), "{out}");
+    assert!(
+        out.contains("1 of 2 checks do not PASS before any work"),
+        "{out}"
+    );
+    assert!(out.contains("is a trap"), "{out}");
+    // The baseline is no PASS to reuse: the gate still runs both.
+    mark_done(&path);
+    std::fs::remove_file(r.dir.join("README.md")).unwrap();
+    r.commit("done, with README gone and no greeting");
+    let out = no(&r.git(&["tag", "-a", "v1.0.0", "-m", "release"]));
+    assert!(
+        out.contains("FAIL  test -f greet.txt")
+            && out.contains("(it also failed before any work, on tree"),
+        "{out}"
+    );
+    assert!(
+        out.contains("FAIL  test -f README.md")
+            && out.contains("(it PASSed before the work, on tree"),
+        "{out}"
+    );
+    assert!(!out.contains("passed on this tree before"), "{out}");
+    // No handoff with a check: nothing to run, said so.
+    let bare = repo(None);
+    let out = no(&bare.war(&["check", "--baseline"]));
+    assert!(out.contains("baseline.none"), "{out}");
+}
